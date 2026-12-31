@@ -56,7 +56,9 @@ def tell(kind, title, text):
 
 
 exe, bad = os.path.abspath(sys.argv[1]), 0
-tell('notice', 'desktop', ' '.join(open_desktop()))
+open_desktop()
+# The suites send their own mouse messages. The real pointer must not lie over the window, as Windows then adds its own.
+u.SetCursorPos(u.GetSystemMetrics(0) - 1, u.GetSystemMetrics(1) - 1)
 for suite in sys.argv[2:]:
     name, *part = suite.split(':'); base = tempfile.mkdtemp(prefix='vyre-'); [os.makedirs(os.path.join(base, d)) for d in ('shots', 'tillagg')]
     # The folder belongs to the administrators, and the suite is not one of them.

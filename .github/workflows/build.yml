@@ -24,8 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [new, old]
-        suites: ['idle', 'idle idle']
+        code: [new]
+        suites: ['ui ui', 'layout:rader layout:rader', 'layout:mappar layout:mappar']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
