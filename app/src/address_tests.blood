@@ -70,5 +70,8 @@ test "addresses are shown without noise" {
     assert display("https://www.svt.se/nyheter")=="svt.se/nyheter"
     assert display("http://example.com/")=="http://example.com"
     assert display(START)==""
+    // A name before the host is a way to make one site look like another.
+    assert display("https://www.bank.example:login@evil.example/a@b")=="evil.example/a@b" && display("http://bank.example@evil.example/")=="http://evil.example"
+    assert display("https://a@b@evil.example")=="evil.example" && display("https://evil.example/@bank.example")=="evil.example/@bank.example" && display("https://evil.example?@bank.example")=="evil.example?@bank.example"
     assert short_name("https://www.youtube.com/watch?v=1")=="youtube.com"
 }

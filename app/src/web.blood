@@ -213,6 +213,20 @@ fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
 }
 
 // ------------------------------------------------------------- What events carry
+// The number of the way to a page. It stays the same when the address is sent on.
+fn web_trip(c:u64,e:Event,start:bool) -> u64 needs { Sys } {
+    if e.held!=0 || e.c==0 { return 0 }
+    put64(c+OUT,0)
+    if com(c,e.c,if start {9} else {5},[c+OUT])<0 { return 0 }
+    get64(c+OUT)
+}
+// Why no page came: 0 nothing to tell, 1 no contact with the site, 2 its
+// certificate is wrong. A stopped page and one that became a file are no trouble.
+fn web_trouble(c:u64,e:Event) -> i32 needs { Sys } {
+    if e.held!=0 || e.c==0 { return 0 }
+    let why=com_int(c,e.c,4)
+    if why>=1 && why<=5 && why!=3 {2} else if why==3 || why>=6 && why<=8 || why>=10 && why<=13 || why==15 {1} else {0}
+}
 fn web_loaded(c:u64,e:Event) -> bool needs { Sys } { e.held==0 && e.c!=0 && com_int(c,e.c,3)!=0 }
 fn web_word(c:u64,e:Event) -> str needs { Sys } { if e.c==0 {""} else {com_read(c,e.c,5)} }
 // 0 when the whole engine has stopped, 1 when only the page has.
@@ -277,7 +291,8 @@ fn stop_request(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let request=com_object(c,args,3)
     let url=com_read(c,request,3)
     com_drop(c,request)
-    if !shield_blocks(b.shield,url,b.tabs[i].url) || site_paused(b,b.tabs[i].url) { return }
+    let page=aim_of(b.tabs[i])
+    if !shield_blocks(b.shield,url,page) || site_paused(b,page) { return }
     let reason=raw_text("Shield")
     let none=raw_text("")
     put64(c+OUT,0)

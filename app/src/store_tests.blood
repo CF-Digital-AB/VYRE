@@ -66,3 +66,6 @@ test "folders come back with their tabs" {
     let v=settings_read(settings_write(Settings { tabs:"vänster", side:300 }))
     assert v.tabs=="vänster" && v.side==300 && settings_read("flikar=x\nsidbredd=9999").side==480
 }
+test "a name cannot turn the text around" {
+    assert clean("faktura\u{202E}fdp.exe",100)=="fakturafdp.exe" && clean("\u{2067}a\u{2069}\u{200F}b\u{061C}\u{0085}c",100)=="abc" && clean("räksmörgås 新 👍",100)=="räksmörgås 新 👍"
+}

@@ -282,8 +282,8 @@ fn close_panel(mut b:Browser) needs { Sys } {
     let _=Sys.show(b.panel_window,0)
     redraw_bar(b)
 }
-fn toast(mut b:Browser,s:str) needs { Sys } {
-    b.panel=Panel { kind:.Toast, lines:[Line { icon:"\u{E7FC}", title:s.clone() }] }
+fn toast(mut b:Browser,s:str,icon:str="\u{E7FC}") needs { Sys } {
+    b.panel=Panel { kind:.Toast, lines:[Line { icon:icon.clone(), title:s.clone() }] }
     show_panel(b)
     let _=Sys.timer(b.hwnd,3,3500,0)
 }

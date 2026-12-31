@@ -607,6 +607,10 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
 
 // ------------------------------------------------------------- What events carry
 fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.b==0 }
+// 1 when VYRE's own error page is what the tab shows.
+fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.b==2 {1} else {0} }
+// WebKit has no number for the way to a page. What it tells comes in order.
+fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
 fn web_word(_c:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
 // Only the process of the page stops. The rest of the engine is VYRE itself.
 fn web_crash(_c:u64,_e:Event) -> i32 needs { Sys } { 1 }
@@ -714,6 +718,7 @@ pub fn vyre_page_arrived(_o:u64,_s:u64,view:u64,_go:u64) {
         if page==0 { return }
         put32(page+PAGE_OWN,0)
         web_told(c,view,true)
+        if get32(page+PAGE_WRONG)!=0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,2) }
     }
 }
 @c_fn("vyre_page_loaded")

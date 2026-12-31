@@ -38,7 +38,8 @@ fn clean(s:str,cap:u64) -> str {
     let out=""
     for c in s.chars() {
         if out.len()>=cap { break }
-        if c<32 || c==127 || c==0x2028 || c==0x2029 { continue }
+        // Some turn the text around, so that it reads as something else.
+        if c<32 || c>=127 && c<160 || c==0x61c || c==0x200e || c==0x200f || c>=0x2028 && c<=0x202e || c>=0x2066 && c<=0x2069 { continue }
         out.push(std.text.from_scalar(c))
     }
     out

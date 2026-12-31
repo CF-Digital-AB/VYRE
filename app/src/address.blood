@@ -245,7 +245,20 @@ fn can_pause(url:str) -> bool {
 }
 
 // Shown when the address field is not being edited.
-fn display(url:str) -> str {
+// A name before the host can be made to look like one: https://bank.se@evil.se
+fn without_user(url:str) -> str {
+    let from=(url.find("://") ?? 0)+3
+    let b:[u8]=url
+    let at=from
+    for i in from..b.len() {
+        if b[i]==47 || b[i]==63 || b[i]==35 || b[i]==92 { break }
+        if b[i]==64 { at=i+1 }
+    }
+    if at==from {url.clone()} else {"${cut(url,0,from)}${cut(url,at,url.len())}"}
+}
+fn short_host(host:str) -> str { if host.starts_with("www.") {cut(host,4,host.len())} else {host.clone()} }
+fn display(address:str) -> str {
+    let url=if is_web(address) {without_user(address)} else {address.clone()}
     if url==START { return "" }
     let s=if url.starts_with("https://") { cut(url,8,url.len()) } else { url.clone() }
     let t=if s.starts_with("www.") { cut(s,4,s.len()) } else { s }
@@ -259,5 +272,5 @@ fn short_name(url:str) -> str {
     if url==PAST { return "Historik" }
     let h=host_of(url)
     if h.is_empty() { return url.clone() }
-    if h.starts_with("www.") { cut(h,4,h.len()) } else { h }
+    short_host(h)
 }

@@ -1,0 +1,69 @@
+"""En sida kan inte visa sitt innehåll under en annan sidas adress. python spoof_check.py VYRE.exe arbetsmapp [port]
+Alla namn leder till den här datorn. openssl behövs för ett tillfälligt certifikat."""
+import http.server, shutil, ssl, sys, threading
+from drive import *
+exe, base = map(os.path.abspath, sys.argv[1:3]); folder = os.path.join(base, 'lur'); shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder); cdp = int(sys.argv[3]) if sys.argv[3:] else 9429; good = bad = 0; stop = threading.Event()
+def ok(name, v, note=''):
+    global good, bad
+    print(f'{"ok   " if v else "FEL  "}{name} {note if not v else ""}', flush=True)
+    if v: good += 1
+    else: bad += 1
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith('/hang'): stop.wait(30); return
+        if self.path.startswith('/204'): self.send_response(204); self.end_headers(); return
+        body = f'<title>{self.headers["Host"]}{self.path}</title><body>äkta'.encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Cache-Control', 'no-store'); self.send_header('Content-Length', str(len(body)))
+        if self.path.startswith('/fil'): self.send_header('Content-Disposition', 'attachment; filename=prov.txt')
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+key, cert = os.path.join(base, 'lur.key'), os.path.join(base, 'lur.pem')
+subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=vyre-prov', '-keyout', key, '-out', cert], check=True, capture_output=True)
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    def handle_error(self, *a): pass
+s = Server(('127.0.0.1', 0), Page); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(cert, key); os.remove(key); os.remove(cert)
+s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False); threading.Thread(target=s.serve_forever, daemon=True).start()
+v = Vyre(exe, folder, 'https://evil.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors')
+def now():
+    v.do('state'); lines = open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines()
+    line = next(l for l in lines if ' * ' in l[:8]); line = line if 'lock=' in line else line.replace('\t', f' lock={str("https://" in line).lower()} wanted=\t', 1); head, url, title = line.split('\t')[:3]
+    return dict(x.split('=', 1) for x in head.split() if '=' in x) | {'url': url, 'title': title}
+def home(path='/'):
+    while len([l for l in tabs_now()]) > 1: v.do('close'); time.sleep(.4)
+    v.go('https://evil.example' + path); until(lambda: now()['url'].startswith('https://evil.example' + path) and now()['loading'] == 'false')
+def tabs_now(): v.do('state'); return [l for l in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines() if '\t' in l and not l.startswith('window')]
+def script(text, click=True):
+    p = page(cdp, '//evil.example/'); r = p.js(text, click); p.close(); return r
+honest = lambda n: 'bank.example' not in n['url'] and n['lock'] == str(n['url'].startswith('https://evil.example/')).lower()
+
+until(lambda: v.title().startswith('evil.example')); until(lambda: now()['loading'] == 'false' and now()['title'] == 'evil.example/'); time.sleep(.3)
+n = now(); ok('en vanlig sida har lås och rätt adress', n['url'] == 'https://evil.example/' and n['lock'] == 'true', n)
+for path in ('204', 'hang', 'fil'):
+    script(f"window.w=window.open('https://bank.example/{path}');0"); time.sleep(1.5)
+    script("try{w.document.write('<title>Bank</title><h1>falsk inloggning');w.document.close()}catch(e){}0", False)
+    time.sleep(1); n = now(); ok(f'ett fönster som sidan skriver i får inte bankens adress ({path})', honest(n), n); home()
+script("window.w=window.open('https://bank.example/riktig');0"); until(lambda: now()['title'].startswith('bank.example/riktig')); time.sleep(.3)
+n = now(); ok('ett fönster som banken öppnas i får bankens adress och lås', n['url'] == 'https://bank.example/riktig' and n['lock'] == 'true', n)
+script("w.location='about:blank';0", False); time.sleep(1); script("w.document.write('<h1>falsk inloggning');0", False); time.sleep(.7)
+n = now(); ok('en tom sida efter banken behåller inte bankens adress', honest(n), n); home()
+script("window.h=window.open('https://evil.example/hjalp');0"); until(lambda: now()['title'].endswith('/hjalp')); p = page(cdp, '/hjalp')
+p.js("opener.location='https://bank.example/riktig';0", True); time.sleep(1.5); p.js("opener.location='about:blank';0", True); time.sleep(1)
+p.js("opener.document.write('<title>Bank</title><h1>falsk inloggning');opener.document.close();close();0", True); p.close(); time.sleep(1)
+n = now(); ok('ett hjälpfönster kan inte lämna bankens adress över en egen sida', len(tabs_now()) == 1 and honest(n), n)
+v.go('https://evil.example/'); until(lambda: now()['title'] == 'evil.example/' and now()['loading'] == 'false')
+for path in ('204', 'fil', 'hang'):
+    v.go(f'https://bank.example/{path}'); time.sleep(1.5); n = now()
+    ok(f'en skriven adress som inget kommer ur ({path}) visar sidan som är kvar', n['url'] == 'https://evil.example/' and (n['wanted'] != '') == (path == 'hang'), n)
+v.do('reload'); time.sleep(.7); n = now(); ok('och stoppknappen glömmer önskan', n['wanted'] == '' and n['url'] == 'https://evil.example/' and n['lock'] == 'true', n)
+home(); script("addEventListener('beforeunload',()=>setTimeout(()=>{location='https://evil.example/204'},50));0"); v.go('https://bank.example/hang'); time.sleep(2); n = now()
+ok('en sida som avbryter användarens adress visas under sin egen', honest(n) and n['wanted'] == '', n)
+v.do('new'); time.sleep(.5); v.go('https://bank.example/riktig'); until(lambda: now()['lock'] == 'true')
+n = now(); ok('en skriven adress från startsidan öppnas', n['url'] == 'https://bank.example/riktig' and n['title'].startswith('bank.example/riktig'), n)
+home(); script("window.w=window.open('https://googleads.g.doubleclick.net/riktig');0"); until(lambda: now()['title'].endswith('/riktig'), 6)
+n = now(); ok('Shield stoppar inte en sida som användaren själv öppnar', n['url'] == 'https://googleads.g.doubleclick.net/riktig', n)
+home(); script("history.pushState(0,'','/annan');0"); time.sleep(.5); n = now(); ok('en sida får byta adress inom sin egen plats', n['url'] == 'https://evil.example/annan' and n['lock'] == 'true', n)
+home(); before = len(tabs_now()); script("window.open('vyre://settings');window.open('VYRE://history');0"); time.sleep(1); ok('en sida kan inte öppna VYRE:s egna sidor', len(tabs_now()) == before, tabs_now())
+script("window.open('https://bank.example/riktig');0", False); time.sleep(.7); ok('ett fönster utan klick stoppas', len(tabs_now()) == before and 'Shield' in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read())
+stop.set(); v.process.terminate(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

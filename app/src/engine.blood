@@ -147,6 +147,8 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     if b.tabs[i].life==.Away { return }
     let trail=full_trail(b.tabs[i])
+    let wanted=b.tabs[i].wanted.clone()
+    let shown=b.tabs[i].shown
     let controller=b.tabs[i].controller
     let view=b.tabs[i].view
     b.tabs[i].life=.Away
@@ -158,6 +160,15 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
         if k<trail.at { b.tabs[i].before.push(trail.urls[k].clone()) }
         else if k>trail.at { b.tabs[i].after.push(trail.urls[k].clone()) }
     }
+    if !wanted.is_empty() {
+        // It was on its way somewhere, and goes there when it is opened again.
+        if shown { b.tabs[i].before.push(b.tabs[i].url.clone()); b.tabs[i].after=[] }
+        b.tabs[i].url=wanted
+        b.tabs[i].wanted=""
+    }
+    b.tabs[i].shown=false
+    b.tabs[i].broken=false
+    b.tabs[i].trip=0
     b.tabs[i].seen=Trail {}
     b.tabs[i].loading=false
     b.tabs[i].sound=false
@@ -233,8 +244,11 @@ fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
         }
         b.tabs[i].loading=true
         b.tabs[i].started=Sys.ticks()
+        // The page that is shown can stop the way to the new one, so the address
+        // field follows the engine and not the wish.
+        if still_blank(b.tabs[i]) { b.tabs[i].url=url.clone(); b.tabs[i].wanted="" } else { b.tabs[i].wanted=url.clone() }
+        b.tabs[i].trip=0
         if b.tabs[i].ready { web_go(b.core,b.tabs[i].view,url) }
-        b.tabs[i].url=url.clone()
     } else {
         if b.tabs[i].life==.Away || own_page(was) {
             if was.is_empty() {

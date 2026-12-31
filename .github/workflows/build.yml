@@ -77,7 +77,7 @@ jobs:
           - part: window
             suites: ui layout:rader layout:mappar settings:utseende
           - part: tabs
-            suites: tabs save keys
+            suites: tabs save keys spoof
           - part: names
             suites: names:meny names:smal names:vanster stuck
           - part: pages

@@ -433,6 +433,18 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
     draw_field(b,k)
 }
 
+// The end of a text that is too wide, after three dots.
+fn fit_end(k:Ink,s:str,font:u64,room:i32) -> str needs { Sys } {
+    let b:[u8]=s
+    let from:u64=0
+    let to=b.len()
+    while from<to {
+        let at=(from+to)/2
+        while at<to && b[at]>=128 && b[at]<192 { at=at+1 }
+        if width_of(k,"…${cut(s,at,b.len())}",font)>room && at<to { from=at+1 } else if at<to { to=at } else { break }
+    }
+    "…${cut(s,to,b.len())}"
+}
 fn draw_field(b:Browser,k:Ink) needs { Sys } {
     let p=paper(b.dark)
     let t=b.tabs[b.current]
@@ -447,30 +459,42 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
     if t.url==SETUP && !typing { sign="\u{E713}" }
     else if t.url==PAST && !typing { sign="\u{E81C}" }
     else if !start && !typing {
-        sign=if secure(t.url) {"\u{E72E}"} else if is_web(t.url) {"\u{E7BA}"} else {"\u{E774}"}
-        if is_web(t.url) && !secure(t.url) { color=0xc0722b }
+        let wrong=is_web(t.url) && (!secure(t.url) || b.doubted.contains(host_of(t.url)))
+        sign=if locked(b,t) {"\u{E72E}"} else if wrong {"\u{E7BA}"} else {"\u{E774}"}
+        if wrong { color=0xc0722b }
     }
     glyph(k,sign,b.fonts.icon,color,f.x+px(b,8),f.y,px(b,26),f.h)
     if typing { return }
     let x=f.x+px(b,40)
     let end=if own {f.x+f.w-px(b,12)} else {f.x+f.w-px(b,98)}
-    if !b.notice.is_empty() { label(k,b.notice,b.fonts.normal,p.accent,x,f.y,end-x,f.h,LEFT) }
+    if own && !b.notice.is_empty() { label(k,b.notice,b.fonts.normal,p.accent,x,f.y,end-x,f.h,LEFT) }
     else if start { let name=engine_name(b.settings.engine); label(k,fill(tr(b,"Sök med %1 eller skriv en adress"),[name.clone()]),b.fonts.normal,p.muted,x,f.y,end-x,f.h,LEFT) }
     else {
-        // The host stands out, so it is easy to see whose page it is.
+        // The host stands out, so it is easy to see whose page it is. It stays
+        // when there is something to tell, because pages can cause that.
+        let going=t.shown && !t.wanted.is_empty() && host_of(t.wanted)!=host_of(t.url)
+        let word=if !b.notice.is_empty() {b.notice.clone()} else if going {fill(tr(b,"Öppnar %1…"),[short_name(t.wanted)])} else {""}
         let whole=display(t.url)
-        let host=host_of(t.url)
-        let name=if host.starts_with("www.") {cut(host,4,host.len())} else {host}
+        let name=short_host(host_of(t.url))
         let at=whole.find(name) ?? whole.len()
-        if name.is_empty() || at+name.len()>whole.len() { label(k,whole,b.fonts.normal,p.text,x,f.y,end-x,f.h,LEFT) }
+        let lead=if name.is_empty() || at+name.len()>whole.len() {""} else {cut(whole,0,at)}
+        let room=if word.is_empty() {end-x} else {(end-x)*6/10}
+        if name.is_empty() { label(k,whole,b.fonts.normal,p.text,x,f.y,room,f.h,LEFT); x=x+std.num.min(room,width_of(k,whole,b.fonts.normal)) }
+        else if width_of(k,"$lead$name",b.fonts.normal)>room {
+            // Whose page it is stands at the end of the host.
+            let tail=fit_end(k,name,b.fonts.normal,room)
+            label(k,tail,b.fonts.normal,p.text,x,f.y,room,f.h,LEFT)
+            x=x+room
+        }
         else {
-            let parts=[cut(whole,0,at),name.clone(),cut(whole,at+name.len(),whole.len())]
+            let parts=[lead.clone(),name.clone(),if word.is_empty() {cut(whole,at+name.len(),whole.len())} else {""}]
             for i in 0..3 {
                 label(k,parts[i],b.fonts.normal,if i==1 {p.text} else {p.muted},x,f.y,end-x,f.h,LEFT)
                 x=x+width_of(k,parts[i],b.fonts.normal)
                 if x>=end { break }
             }
         }
+        if !word.is_empty() { label(k,word,b.fonts.normal,p.accent,x+px(b,14),f.y,end-x-px(b,14),f.h,LEFT) }
     }
     if own { return }
     let s=shield_area(b)
