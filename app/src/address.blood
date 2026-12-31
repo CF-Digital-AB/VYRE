@@ -137,6 +137,8 @@ fn resolve(input:str,engine:str) -> str {
     }
     if low.starts_with("file:///") || low.starts_with("view-source:http") || low.starts_with("edge://") || low.starts_with("blob:http") { return v }
     if low.len()>3 && low.byte(1)==58 && low.byte(2)==92 { return file_url(v) }
+    // A folder that another computer shares.
+    if low.starts_with("\\\\") && looks_like_share(low) { return file_url(v).replace("file://///","file://") }
     // javascript: and data: from the clipboard are a known trick, so they are
     // searched for instead of being run.
     if !v.contains(" ") && looks_like_host(v) {
@@ -145,6 +147,13 @@ fn resolve(input:str,engine:str) -> str {
         return place
     }
     search_url(engine,v)
+}
+fn looks_like_share(path:str) -> bool {
+    let p=path.split("\\")
+    if p.len()<4 || p[2].is_empty() || p[3].is_empty() { return false }
+    let host:[u8]=p[2]
+    for c in host { if !std.text.is_ascii_alnum(c) && c!=45 && c!=46 && c!=95 { return false } }
+    true
 }
 fn file_url(path:str) -> str {
     let out="file:///"

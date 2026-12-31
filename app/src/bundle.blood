@@ -1,0 +1,148 @@
+namespace vyre
+
+// What a setup program carries with it. The setup program is VYRE.exe with the
+// files of a finished VYRE after its last part. tools/package.py writes it:
+//
+//   16 bytes   BUNDLE_MARK
+//    8 bytes   the length of the list
+//   32 bytes   SHA-256 of the list
+//              the list, and then the files one after the other
+//
+// The first line of the list is the version. Each of the others is the SHA-256
+// of a file, its size and its place in the folder. Nothing is written before
+// all of it has been read and found to be right.
+const BUNDLE_MARK: str = "VYRE-PAKET-1\r\n\0\0"
+const BUNDLE_HEAD: u64 = 56
+const BUNDLE_MOST: u64 = 134217728
+const PROGRAM: str = "VYRE.exe"
+// The names of what was installed, so that nothing else is ever removed.
+const FILE_LIST: str = "filer.txt"
+
+struct Piece { path:str, at:u64, size:u64, digest:str }
+// `fault` says what is wrong with it. It is empty when nothing is.
+struct Bundle { version:str="", pieces:Vec<Piece> =[], fault:str="" }
+
+fn little(data:[u8],at:u64,n:u64) -> u64 {
+    let v:u64=0
+    let i=n
+    while i>0 { i=i-1; v=v*256+data[at+i].to_u64() }
+    v
+}
+// Where the parts of a Windows program end. 0 means that it is not one.
+// Only the first bytes of the file are needed.
+fn program_end(data:[u8]) -> u64 {
+    if data.len()<64 || data[0]!=77 || data[1]!=90 { return 0 }
+    let pe=little(data,60,4)
+    if pe+24>data.len() || little(data,pe,4)!=0x4550 { return 0 }
+    let parts=little(data,pe+6,2)
+    let table=pe+24+little(data,pe+20,2)
+    if parts==0 || table+parts*40>data.len() { return 0 }
+    let end:u64=0
+    for i in 0..parts { end=std.num.max(end,little(data,table+i*40+16,4)+little(data,table+i*40+20,4)) }
+    end
+}
+fn marked(data:[u8],at:u64) -> bool {
+    let mark:[u8]=BUNDLE_MARK
+    if at+mark.len()>data.len() { return false }
+    for i in 0..mark.len() { if data[at+i]!=mark[i] { return false } }
+    true
+}
+fn digest_of(data:[u8]) -> str { let d=std.crypto.sha256(data); std.enc.hex_str(d) }
+
+// Only plain names below the folder itself. Windows gives a special meaning to
+// some names, to colons, and to dots and spaces at the end.
+fn safe_path(path:str) -> bool {
+    if path.is_empty() || path.len()>180 || lower(path)==FILE_LIST { return false }
+    for part in path.split("/") {
+        if part.is_empty() || part.starts_with(".") || part.ends_with(".") { return false }
+        let b:[u8]=part
+        for c in b { if !std.text.is_ascii_alnum(c) && c!=45 && c!=46 && c!=95 { return false } }
+        let stem=lower(part.split(".")[0])
+        if stem=="con" || stem=="prn" || stem=="aux" || stem=="nul" { return false }
+        if stem.len()==4 && (stem.starts_with("com") || stem.starts_with("lpt")) && all_digits(stem[3..4]) { return false }
+    }
+    true
+}
+fn bundle_read(data:[u8]) -> Bundle {
+    let start=program_end(data)
+    if start==0 || !marked(data,start) || start+BUNDLE_HEAD>data.len() { return Bundle { fault:"no package" } }
+    let n=little(data,start+16,8)
+    let from=start+BUNDLE_HEAD
+    if n==0 || n>data.len()-from { return Bundle { fault:"the list is cut off" } }
+    if digest_of(data[from..from+n])!=std.enc.hex_str(data[start+24..start+56]) { return Bundle { fault:"the list is damaged" } }
+    let text=std.bytes.to_str(data[from..from+n]) ?? ""
+    let out=Bundle {}
+    let at=from+n
+    let names:Vec<str> = []
+    for line in text.lines() {
+        let p=line.split(" ")
+        if out.version.is_empty() {
+            if p.len()!=2 || p[0]!="VYRE" || p[1].split(".").len()!=3 || !all_digits(p[1].replace(".","")) { return Bundle { fault:"no version" } }
+            out.version=p[1].clone()
+            continue
+        }
+        if p.len()!=3 || p[0].len()!=64 || !all_digits(p[1]) || p[1].len()>9 { return Bundle { fault:"a line is wrong" } }
+        let path=p[2].clone()
+        let name=lower(path)
+        if !safe_path(path) || names.contains(name) { return Bundle { fault:"a name is not allowed: $path" } }
+        let size=number(p[1])
+        if size>data.len()-at { return Bundle { fault:"$path is cut off" } }
+        if digest_of(data[at..at+size])!=p[0] { return Bundle { fault:"$path is damaged" } }
+        names.push(name)
+        out.pieces.push(Piece { path, at, size, digest:p[0].clone() })
+        at=at+size
+    }
+    if out.pieces.is_empty() || out.pieces[0].path!=PROGRAM { return Bundle { fault:"the program is missing" } }
+    out
+}
+// Reads the list of what was installed. A line that is not allowed is left out.
+fn list_read(text:str) -> Vec<str> {
+    let out:Vec<str> = []
+    for line in text.lines() { let s=line.trim(); if safe_path(s) { out.push(s.clone()) } }
+    out
+}
+// The folders that the files lie in, the innermost first.
+fn folders_in(paths:[str]) -> Vec<str> {
+    let out:Vec<str> = []
+    let deep:u64=0
+    for p in paths { deep=std.num.max(deep,p.split("/").len()) }
+    while deep>1 {
+        deep=deep-1
+        for p in paths {
+            let parts=p.split("/")
+            if parts.len()<=deep { continue }
+            let folder=parts[0].clone()
+            for i in 1..deep { folder.push("/"); folder.push(parts[i]) }
+            if !out.contains(folder) { out.push(folder) }
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------- What was asked for
+// Windows starts VYRE with this when somebody opens a link or a page. All that
+// follows is one address, whatever it looks like, so a link can never give VYRE
+// any other order.
+const FROM_LINK: str = "--adress"
+struct Order { remove:bool=false, quiet:bool=false, desktop:bool=false, wipe:bool=false, unpack:str="" }
+fn read_order(args:[str]) -> Order {
+    let o=Order {}
+    if args.len()>0 && args[0]==FROM_LINK { return o }
+    let i:u64=0
+    while i<args.len() {
+        let a=args[i].clone()
+        i=i+1
+        if a=="--avinstallera" { o.remove=true }
+        else if a=="--tyst" { o.quiet=true }
+        else if a=="--skrivbord" { o.desktop=true }
+        else if a=="--ta-bort-profil" { o.wipe=true }
+        else if a=="--packa-upp" && i<args.len() { o.unpack=args[i].clone(); i=i+1 }
+    }
+    o
+}
+fn link_command(exe:str) -> str { "\"$exe\" $FROM_LINK \"%1\"" }
+// The program that a command starts.
+fn command_program(command:str) -> str {
+    let p=command.split("\"")
+    if p.len()<3 || !p[0].is_empty() {""} else {p[1].clone()}
+}

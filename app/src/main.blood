@@ -368,6 +368,7 @@ fn tick(mut b:Browser) needs { Sys } {
     let now=Sys.ticks()
     if b.notice_until!=0 && now>=b.notice_until { b.notice=""; b.notice_until=0; redraw_bar(b) }
     if b.changed && now>=b.changed_at+2000 { save_session(mut b) }
+    watch_default(mut b,now)
     if !b.orphans.is_empty() { shut_orphans(mut b,1500) }
     let time:[u16;8]=[0;8]
     Sys.local_time(mut time)
@@ -788,6 +789,11 @@ struct Wish { folder:str="", private_mode:bool=false, text:str="" }
 fn read_wish(args:[str]) -> Wish {
     let w=Wish {}
     let i:u64=0
+    // What Windows hands over is one address and never an order.
+    if args.len()>0 && args[0]=="--adress" {
+        while i+1<args.len() { i=i+1; if i>1 { w.text.push(" ") }; w.text.push(args[i]) }
+        return w
+    }
     while i<args.len() {
         let a=args[i].clone()
         i=i+1
@@ -799,8 +805,15 @@ fn read_wish(args:[str]) -> Wish {
 }
 
 fn main() needs { std.sys.Env } {
-    let wish=read_wish(std.os.args())
-    provide { Sys } { start(wish) }
+    let args=std.os.args()
+    provide { Sys } {
+        if setup_started(args) { return }
+        let wish=read_wish(args)
+        let text=""
+        for line in wish.text.lines() { text.push(given(line)); text.push("\n") }
+        wish.text=text
+        start(wish)
+    }
 }
 
 fn start(wish:Wish) needs { Sys } {

@@ -11,6 +11,7 @@ test "addresses and searches are told apart" {
     assert resolve("",g)==""
     assert resolve("vyre://start",g)==START && resolve("VYRE://Settings",g)==SETUP && resolve("vyre://inställningar",g)==SETUP && own_page(SETUP) && !own_page("https://a.se")
     assert resolve(r"C:\Mina filer\a#1.html",g)=="file:///C:/Mina%20filer/a%231.html"
+    assert resolve(r"\\nas\Delat\å b.html",g)=="file://nas/Delat/å%20b.html" && !resolve(r"\\?\C:\a.html",g).starts_with("file:") && !resolve("\\\\nas",g).starts_with("file:")
 }
 test "words, numbers and scripts become searches" {
     let g="google"

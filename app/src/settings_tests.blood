@@ -11,6 +11,13 @@ test "every choice on the settings page is accepted and kept" {
     let s=Settings {}
     assert !setting(mut s,"sök","altavista") && !setting(mut s,"tema","rosa") && !setting(mut s,"historik","")
 }
+test "the default browser is shown only when it is known" {
+    for n in [0u64,1,2] {
+        let k:u64=0
+        for r in settings_rows(words_for("sv"),Settings {},[],false,true,n) { if r.key=="standard" { k=k+1 } }
+        assert k==n/2
+    }
+}
 test "one search engine is chosen and Qwant comes first" {
     let titles:Vec<str> = []
     let on:Vec<str> = []
@@ -21,7 +28,8 @@ test "nothing on the page overlaps or falls outside, wide or narrow" {
     let s=Settings { paused:["svt.se","a.se"] }
     let extras:Vec<Extra> = [Extra { slug:"a" },Extra { slug:"b", gone:true }]
     for l in languages() {
-    let rows=settings_rows(words_for(l),s,extras,false)
+    for usual in [0u64,1,2] {
+    let rows=settings_rows(words_for(l),s,extras,false,true,usual)
     for screen in [248i32,400,607,608,900,3000] {
         let w=page_column(screen)
         let all=places_of(rows,w)
@@ -30,6 +38,7 @@ test "nothing on the page overlaps or falls outside, wide or narrow" {
             assert p.x>=0 && p.x+p.w<=w && p.y>=0 && p.y+p.h<=rows_height(rows,w) && p.w>40
             for k in i+1..all.len() { let q=all[k]; assert p.x+p.w<=q.x || q.x+q.w<=p.x || p.y+p.h<=q.y || q.y+q.h<=p.y }
         }
+    }
     }
     }
 }

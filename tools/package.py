@@ -18,6 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tools/cf-auth-pass.lock"
 PREFIX = "VYRE/tillagg/cf-auth-pass/"
+SETUP_MARK = b"VYRE-PAKET-1\r\n\0\0"
 BLOOD_NOTICES = ("Blood-LICENSE", "Blood-THIRD-PARTY-NOTICES.md", "Blood-UNICODE-LICENSE.txt")
 # ZIP cannot store an earlier day than this, so the other archives use it too.
 DAY = 315532800
@@ -89,28 +90,64 @@ def finish(name, note):
     return name
 
 
-def bundle(exe, extension, out):
+def windows_files(exe, extension):
+    """All files of VYRE for Windows, and those of them that belong to the extension."""
     if not exe.is_file() or exe.read_bytes()[:2] != b"MZ":
         raise ValueError("Expected a built VYRE.exe")
-    version = version_of("src")
     files = {}
     if extension is not None:
         files = extension_files(extension)
         if fingerprint(files) != PIN.read_text(encoding="ascii").strip():
             raise ValueError("CF Auth Pass differs from the reviewed build")
-    edition = "" if files else "-developer"
+    everything = {"VYRE.exe": exe.read_bytes(),
+                  **documents("docs/QUICKSTART.md", (*BLOOD_NOTICES, "WebView2-LICENSE.txt", "WebView2-NOTICE.txt"))}
+    for rel, data in sorted(files.items()):
+        everything[PREFIX.removeprefix("VYRE/") + rel] = data
+    return everything, files
+
+
+def bundle(exe, extension, out):
+    everything, files = windows_files(exe, extension)
     out.mkdir(parents=True, exist_ok=True)
-    name = out / f"VYRE-{version}-windows-x64{edition}.zip"
+    name = out / f"VYRE-{version_of('src')}-windows-x64{'' if files else '-developer'}.zip"
     with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
-        write_member(z, "VYRE/VYRE.exe", exe.read_bytes())
-        for rel, data in documents("docs/QUICKSTART.md", (*BLOOD_NOTICES, "WebView2-LICENSE.txt", "WebView2-NOTICE.txt")).items():
+        for rel, data in everything.items():
             write_member(z, "VYRE/" + rel, data)
-        for rel, data in sorted(files.items()):
-            write_member(z, PREFIX + rel, data)
     with zipfile.ZipFile(name) as z:
         entries = {s[len(PREFIX):]: z.read(s) for s in z.namelist() if s.startswith(PREFIX)}
         if entries != files or z.testzip() is not None:
             raise ValueError("ZIP verification failed")
+    return finish(name, f"extension files: {len(files)}")
+
+
+def program_end(data):
+    """Where the parts of a Windows program end. The package of a setup program starts there."""
+    pe = struct.unpack_from("<I", data, 60)[0] if len(data) >= 64 and data[:2] == b"MZ" else len(data)
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("Expected a Windows program")
+    count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    return max(sum(struct.unpack_from("<II", data, pe + 24 + size + 40 * i + 16)) for i in range(count))
+
+
+def setup_bytes(program, files, version):
+    """VYRE.exe with a finished VYRE after it. app/src/bundle.blood reads this and tells how it is made."""
+    if program_end(program) != len(program):
+        raise ValueError("There is something after the program already")
+    order = sorted(files, key=lambda rel: (rel != "VYRE.exe", rel))
+    for rel in order:
+        if not all(re.fullmatch(r"[A-Za-z0-9_-]([A-Za-z0-9._-]*[A-Za-z0-9_-])?", part) for part in rel.split("/")):
+            raise ValueError(f"The setup program cannot carry {rel}")
+    text = f"VYRE {version}\n" + "".join(f"{hashlib.sha256(files[rel]).hexdigest()} {len(files[rel])} {rel}\n" for rel in order)
+    index = text.encode("ascii")
+    head = SETUP_MARK + struct.pack("<Q", len(index)) + hashlib.sha256(index).digest()
+    return b"".join((program, head, index, *(files[rel] for rel in order)))
+
+
+def bundle_setup(exe, extension, out):
+    everything, files = windows_files(exe, extension)
+    out.mkdir(parents=True, exist_ok=True)
+    name = out / f"VYRE-{version_of('src')}-windows-x64{'' if files else '-developer'}-setup.exe"
+    name.write_bytes(setup_bytes(everything["VYRE.exe"], everything, version_of("src")))
     return finish(name, f"extension files: {len(files)}")
 
 
@@ -217,3 +254,4 @@ if __name__ == "__main__":
         bundle_macos(args.macos, args.out)
     else:
         bundle(args.exe, args.extension, args.out)
+        bundle_setup(args.exe, args.extension, args.out)

@@ -23,7 +23,27 @@ python tools/ci.py windows --bootstrap
 python tools/package.py --extension 'D:\private\extension\dist\chrome'
 ```
 
-The release ZIP and its checksum appear under `build/packages`. The developer package is marked `-developer` and must never be substituted for an official bundle. On a new profile the extension installs from `tillagg/cf-auth-pass`. WebView2 password saving is suppressed while the extension is enabled. Previously saved engine credentials may still fill. Disabling or removing the extension is a user choice.
+The release ZIP, the setup program and their checksums appear under `build/packages`. The developer packages are marked `-developer` and must never be substituted for official ones. On a new profile the extension installs from `tillagg/cf-auth-pass`. WebView2 password saving is suppressed while the extension is enabled. Previously saved engine credentials may still fill. Disabling or removing the extension is a user choice.
+
+## The setup program
+
+`VYRE-<version>-windows-x64-setup.exe` is VYRE.exe with the same files as the ZIP after it. No other installer is involved. `tools/package.py` makes both from the same reviewed files, so with `--extension` the setup program carries `tillagg/cf-auth-pass` as well. `app/src/bundle.blood` describes the format. Before it writes anything, the setup program checks the size and SHA-256 of every file and refuses a path that leads out of its folder. The digests find a damaged download. They do not prove who made the file. Only the published checksum or a signature can do that.
+
+The program is unsigned, so Windows SmartScreen may warn. The last click for the default browser belongs to the user, because Windows does not let a program make that choice.
+
+Administrators and tests can use these options.
+
+| Command | What it does |
+| --- | --- |
+| `setup.exe --tyst` | Installs or updates for the current user without a window. |
+| `setup.exe --tyst --skrivbord` | Also makes a shortcut on the desktop. |
+| `setup.exe --packa-upp <new folder>` | Only unpacks the files. |
+| `VYRE.exe --avinstallera` | Asks and uninstalls. |
+| `VYRE.exe --avinstallera --tyst` | Uninstalls without a window and keeps the profile. Add `--ta-bort-profil` to delete the profile. |
+
+The exit code is 0 when everything went well, 1 for a damaged package, 2 when VYRE did not close within 25 seconds, 3 when a file could not be changed, 4 when Windows did not accept a registry value or shortcut and 5 when the user gave up. VYRE is never ended by force.
+
+`tools/setup_test.py` installs, updates and removes VYRE for real. It only runs in GitHub Actions because it changes the registry, the Start menu and the profile.
 
 ## Review a new extension
 
@@ -56,4 +76,4 @@ The macOS app has an ad hoc signature and is not notarized by Apple, so the firs
 
 ## Publish
 
-Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP, the Linux and macOS archives and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.
+Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP and setup program, the Linux and macOS archives and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.

@@ -4,7 +4,7 @@ namespace vyre
 // hands it to WebView2. Those that come with VYRE lie in the folder "tillagg"
 // next to the program and are updated from there.
 struct Entry { name:str, dir:bool }
-fn list_dir(path:str) -> Vec<Entry> needs { Sys } {
+fn list_dir(path:str,links:bool=false) -> Vec<Entry> needs { Sys } {
     let out:Vec<Entry> = []
     let data=raw_new(600)
     let h=Sys.find_first(wide("$path\\*"),data)
@@ -13,8 +13,8 @@ fn list_dir(path:str) -> Vec<Entry> needs { Sys } {
         while more {
             let flags=get32(data).to_u32()
             let name=text_at(data+44)
-            // Links are left out, as they could lead anywhere.
-            if name!="." && name!=".." && flags/1024%2==0 { out.push(Entry { name, dir:flags/16%2==1 }) }
+            // Links are left out unless they are asked for, as they could lead anywhere.
+            if name!="." && name!=".." && (links || flags/1024%2==0) { out.push(Entry { name, dir:flags/16%2==1 }) }
             more=Sys.find_next(h,data)!=0
         }
         let _=Sys.find_end(h)

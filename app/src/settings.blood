@@ -38,8 +38,9 @@ fn press_row(title:str,note:str,key:str,button:str) -> Row {
     Row { sort:.Press, title:title.clone(), note:note.clone(), key:key.clone(), choices:[Choice { title:button.clone(), value:"" }] }
 }
 fn head_row(title:str,note:str="") -> Row { Row { sort:.Head, title:title.clone(), note:note.clone() } }
-// `w` is the word list of the language that VYRE speaks.
-fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plugins:bool=true) -> Vec<Row> {
+// `w` is the word list of the language that VYRE speaks. `usual` is 1 when VYRE
+// is the default browser, 2 when it is not and 0 when nobody can tell.
+fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plugins:bool=true,usual:u64=0) -> Vec<Row> {
     let out:Vec<Row> = [Row { sort:.Title, title:say(w,"Inställningar") }]
     out.push(head_row(say(w,"Sökmotor"),say(w,"Används i adressfältet och på startsidan")))
     for e in engines() {
@@ -56,6 +57,11 @@ fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plug
     out.push(head_row(say(w,"Språk"),say(w,"Webbsidor byter språk nästa gång VYRE startar")))
     out.push(Row { sort:.Radio, title:say(w,"Som systemet"), key:"språk", value:"auto", on:s.language=="auto" })
     for c in language_choices() { out.push(Row { sort:.Radio, title:c.title.clone(), key:"språk", value:c.value.clone(), on:s.language==c.value }) }
+    if usual!=0 {
+        out.push(head_row(say(w,"Standardwebbläsare")))
+        if usual==1 { out.push(Row { sort:.Text, title:say(w,"VYRE är din standardwebbläsare"), note:say(w,"Länkar från andra program öppnas här") }) }
+        else { out.push(press_row(say(w,"En annan webbläsare öppnar länkar från andra program"),say(w,"Du väljer VYRE i Windows inställningar"),"standard",say(w,"Ändra"))) }
+    }
     out.push(head_row(say(w,"Flikar och minne")))
     let levels:Vec<Choice> = []
     for m in memory_levels() { let n=awake_limit(m); levels.push(Choice { title:fill(say(w,"Högst %1"),["$n"]), value:m.clone() }) }

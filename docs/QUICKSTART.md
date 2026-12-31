@@ -1,6 +1,6 @@
 # Start VYRE on Windows x64
 
-Extract the entire ZIP into a new folder. Launch VYRE.exe. Windows 11 with the current Microsoft Edge WebView2 Runtime is the tested configuration. Preview builds are unsigned. The interface follows the language of Windows when it is Swedish, English, Chinese or Indonesian. Change it in Settings.
+There are two ways to start. The setup program installs VYRE for you alone, without administrator rights. The ZIP needs no installation: extract all of it into a new folder and launch VYRE.exe. Windows 11 with the current Microsoft Edge WebView2 Runtime is the tested configuration. Preview builds are unsigned. The interface follows the language of Windows when it is Swedish, English, Chinese or Indonesian. Change it in Settings.
 
 - Press Ctrl + L to enter a web address. Press Ctrl + K to find a tab.
 - Press Ctrl + , for Settings: search engine, theme, tab position, language, memory and privacy.
@@ -8,6 +8,22 @@ Extract the entire ZIP into a new folder. Launch VYRE.exe. Windows 11 with the c
 - Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
 - Press Ctrl + Shift + F to toggle game mode.
 - Click the shield to pause filtering for a site.
+
+## Setup program
+
+Run the file that ends in `-setup.exe`. Choose whether VYRE should become the default browser and whether you want a shortcut on the desktop, then press **Install**. VYRE is placed in %LOCALAPPDATA%\Programs\VYRE and appears in the Start menu and under Installed apps.
+
+The setup program is not signed yet. Windows SmartScreen may therefore say that it protected your PC. Compare the checksum with the published `.sha256` file before you choose **More info** and **Run anyway**.
+
+Run a newer setup program to update. If VYRE is open it is asked to close first, and your tabs are saved. Private windows are closed too.
+
+Uninstall under Installed apps in the Windows settings. Your profile stays in %LOCALAPPDATA%\VYRE unless you select **Remove my data as well**.
+
+## Default browser
+
+Windows only lets you choose the default browser yourself. VYRE opens the right page in the Windows settings, and you press **Set default** at the top of it. On Windows 10 you choose VYRE under **Web browser** instead. VYRE asks once. You can change your mind at any time in Settings, also when you use the ZIP.
+
+VYRE.exe remembers the folder that it was in when you made the choice. If you move the ZIP edition, start it once from the new folder.
 
 ## Passwords
 

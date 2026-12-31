@@ -1,0 +1,86 @@
+namespace vyre
+
+fn put_little(mut v:Vec<u8>,n:u64,bytes:u64) { let left=n; for _ in 0..bytes { v.push((left%256).to_u8()); left=left/256 } }
+fn put_text(mut v:Vec<u8>,s:str) { let b:[u8]=s; for c in b { v.push(c) } }
+// A program with one part of 32 bytes, and nothing after it.
+fn small_program() -> Vec<u8> {
+    let v:Vec<u8> = Vec.filled(64,0)
+    v[0]=77
+    v[1]=90
+    v[60]=64
+    put_text(mut v,"PE\0\0")
+    put_little(mut v,0x8664,2)
+    put_little(mut v,1,2)
+    for _ in 0..12 { v.push(0) }
+    put_little(mut v,8,2)
+    v.push(0)
+    v.push(0)
+    for _ in 0..8 { v.push(0) }
+    for _ in 0..16 { v.push(0) }
+    put_little(mut v,32,4)
+    put_little(mut v,136,4)
+    for _ in 0..16 { v.push(0) }
+    for _ in 0..32 { v.push(7) }
+    v
+}
+fn small_bundle(list:str,files:str) -> Vec<u8> {
+    let v=small_program()
+    put_text(mut v,BUNDLE_MARK)
+    let bytes:[u8]=list
+    put_little(mut v,bytes.len(),8)
+    let d=std.crypto.sha256(bytes)
+    for c in d { v.push(c) }
+    put_text(mut v,list)
+    put_text(mut v,files)
+    v
+}
+fn line_for(path:str,text:str) -> str { let b:[u8]=text; let n=b.len(); let d=digest_of(b); "$d $n $path\n" }
+
+test "a package is read from after the program" {
+    let v=small_program()
+    assert v.len()==168 && program_end(v)==168 && bundle_read(v).fault=="no package"
+    let list="VYRE 0.10.0\n${line_for("VYRE.exe","MZ program")}${line_for("tillagg/cf/a_1.js","hej")}${line_for("LICENSE","")}"
+    let data=small_bundle(list,"MZ programhej")
+    let b=bundle_read(data)
+    assert b.fault.is_empty() && b.version=="0.10.0" && b.pieces.len()==3
+    assert b.pieces[1].path=="tillagg/cf/a_1.js" && b.pieces[1].size==3 && b.pieces[2].size==0
+    let p=b.pieces[1]
+    assert (std.bytes.to_str(data[p.at..p.at+p.size]) ?? "")=="hej"
+    assert digest_of("abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+test "a package that is damaged or cut off is refused" {
+    let list="VYRE 0.10.0\n${line_for("VYRE.exe","MZ program")}${line_for("a.js","hej")}"
+    let whole=small_bundle(list,"MZ programhej")
+    assert bundle_read(whole).fault.is_empty()
+    for n in 0..whole.len() { let part=whole.clone(); part.truncate(n); assert !bundle_read(part).fault.is_empty() }
+    // Every byte after the program matters.
+    for i in 168..whole.len() { let other=whole.clone(); other[i]=other[i]^1; assert !bundle_read(other).fault.is_empty() }
+    let nothing:Vec<u8> = []
+    assert !bundle_read(nothing).fault.is_empty()
+    for text in ["VYRE 0.10.0\n","VYRE 0.10\n","${line_for("VYRE.exe","MZ program")}","VYRE 0.10.0\n${line_for("a.js","MZ program")}","VYRE 0.10.0\nabc 10 VYRE.exe\n"] {
+        assert !bundle_read(small_bundle(text,"MZ program")).fault.is_empty()
+    }
+}
+test "no file can be placed outside the folder" {
+    for s in ["VYRE.exe","LICENSE","NOTICE.md","notices/Blood-LICENSE","tillagg/cf-auth-pass/_locales/sv/messages.json","console.js","a/com.js"] { assert safe_path(s) }
+    for s in ["","/a","a/","a//b","../a","a/../b","./a","a/.","..","a\\b","C:/a","C:a","a:b","a ","a.","a./b"," a","con","NUL.txt","a/Com1","lpt9.js","a*","å.txt","a\nb","filer.txt","FILER.TXT","%TEMP%/a","a|b"] { assert !safe_path(s) }
+    for s in ["../a.js","C:/a.js","a.js/../../b.js","vyre.EXE"] {
+        let list="VYRE 0.10.0\n${line_for("VYRE.exe","MZ program")}${line_for(s,"hej")}"
+        assert bundle_read(small_bundle(list,"MZ programhej")).fault.starts_with("a name is not allowed")
+    }
+    assert list_read("VYRE.exe\r\n..\\a\n../b\nnotices/x.md\n\n")==["VYRE.exe","notices/x.md"]
+}
+test "folders are removed from the inside" {
+    assert folders_in(["VYRE.exe","a/b/c.js","a/d.js","e/f.js"])==["a/b","a","e"] && folders_in(["VYRE.exe"]).is_empty()
+}
+test "a link can never give an order" {
+    let o=read_order(["--avinstallera","--tyst","--ta-bort-profil"])
+    assert o.remove && o.quiet && o.wipe && !o.desktop
+    let link=read_order(["--adress","http://a.se/","--avinstallera","--tyst","--ta-bort-profil","--packa-upp","C:\\x"])
+    assert !link.remove && !link.quiet && !link.wipe && link.unpack.is_empty()
+    let w=read_wish(["--adress","http://a.se/x","--privat","--profil","C:\\x"])
+    assert !w.private_mode && w.folder.is_empty() && w.text=="http://a.se/x --privat --profil C:\\x"
+    assert read_wish(["--adress"]).text.is_empty() && read_wish(["--adress",r"C:\Mina sidor\å ä ö.html"]).text==r"C:\Mina sidor\å ä ö.html"
+    assert link_command(r"C:\Å b\VYRE.exe")=="\"C:\\Å b\\VYRE.exe\" --adress \"%1\"" && command_program(link_command(r"C:\Å b\VYRE.exe"))==r"C:\Å b\VYRE.exe"
+    assert command_program("").is_empty() && command_program("x \"y\" z").is_empty()
+}
