@@ -48,6 +48,14 @@ def fingerprint(files):
     return version + " " + hashlib.sha256(lines.encode()).hexdigest()
 
 
+def write_member(archive, name, data):
+    # A rebuild with the same files should not depend on checkout or packaging times.
+    entry = zipfile.ZipInfo(name)
+    entry.create_system = 0
+    entry.external_attr = 0x20
+    archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
+
+
 def bundle(exe, extension, out):
     if not exe.is_file() or exe.read_bytes()[:2] != b"MZ":
         raise ValueError("Expected a built VYRE.exe")
@@ -61,14 +69,14 @@ def bundle(exe, extension, out):
     out.mkdir(parents=True, exist_ok=True)
     name = out / f"VYRE-{version}-windows-x64{edition}.zip"
     with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(exe, "VYRE/VYRE.exe")
+        write_member(z, "VYRE/VYRE.exe", exe.read_bytes())
         for entry in ("LICENSE", "NOTICE.md", "docs/QUICKSTART.md"):
-            z.write(ROOT / entry, "VYRE/" + Path(entry).name)
+            write_member(z, "VYRE/" + Path(entry).name, (ROOT / entry).read_text(encoding="utf-8").encode())
         for entry in ("Blood-LICENSE", "Blood-THIRD-PARTY-NOTICES.md", "Blood-UNICODE-LICENSE.txt",
                       "WebView2-LICENSE.txt", "WebView2-NOTICE.txt"):
-            z.write(ROOT / "app/vendor" / entry, "VYRE/notices/" + entry)
+            write_member(z, "VYRE/notices/" + entry, (ROOT / "app/vendor" / entry).read_bytes())
         for rel, data in sorted(files.items()):
-            z.writestr(PREFIX + rel, data)
+            write_member(z, PREFIX + rel, data)
     with zipfile.ZipFile(name) as z:
         entries = {s[len(PREFIX):]: z.read(s) for s in z.namelist() if s.startswith(PREFIX)}
         if entries != files or z.testzip() is not None:

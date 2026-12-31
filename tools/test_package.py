@@ -40,6 +40,13 @@ class Packaging(unittest.TestCase):
             self.assertFalse(any("tillagg/" in n for n in z.namelist()))
             self.assertIn("VYRE/LICENSE", z.namelist())
 
+    def test_same_bytes_after_executable_timestamp_changes(self):
+        import os
+        first = package.bundle(self.exe, None, self.root).read_bytes()
+        os.utime(self.exe, (1700000000, 1700000000))
+        second = package.bundle(self.exe, None, self.root).read_bytes()
+        self.assertEqual(first, second)
+
     def test_only_exact_reviewed_bytes(self):
         pin = self.root / "pin"
         pin.write_text(package.fingerprint(package.extension_files(self.dist)))

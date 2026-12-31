@@ -19,7 +19,7 @@ try {
         $run.path -ne '.github/workflows/build.yml' -or $run.head_repository.full_name -ne $repo) {
         throw 'Expected a successful main push build of this exact commit'
     }
-    $stage = Join-Path $root "build/runs/$RunId"
+    $stage = Join-Path $root "build/runs/$RunId-$([guid]::NewGuid())"
     New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
     gh run download $RunId --repo $repo --name VYRE-windows-x64-developer --dir $stage
     if ($LASTEXITCODE) { throw 'Artifact download failed' }
