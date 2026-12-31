@@ -27,6 +27,11 @@ test "the page tells which web engine there is, and what is wrong with it" {
         assert said==[if note.is_empty() {"The web engine that shows the pages"} else {"The web engine has been updated. Restart VYRE."}]
     }
 }
+test "the page tells which version and which candidate it is" {
+    let n:u64=0
+    for r in settings_rows(words_for("sv"),Settings {},[],false) { if r.title==(if CANDIDATE.is_empty() {"VYRE $VERSION"} else {"VYRE $VERSION $CANDIDATE"}) { n=n+1 } }
+    assert n==1
+}
 test "the page has one way to newer versions of VYRE" {
     for private_mode in [false,true] {
         let n:u64=0

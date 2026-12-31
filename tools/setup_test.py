@@ -333,6 +333,11 @@ def looks(setup):
     nothing_installed("giving up changes nothing")
 
 
+def full(version):
+    """The version as VYRE writes it, with the candidate that it is."""
+    return f"{version} {package.candidate()}".strip()
+
+
 def installed(setup, expected, version):
     exe = str(PROGRAM)
     have = files_in(PLACE)
@@ -341,7 +346,7 @@ def installed(setup, expected, version):
     check("the files are those of the ZIP", have == expected, f"missing {expected.keys() - have.keys()}, more {have.keys() - expected.keys()}")
     check("the list has every file", sorted(names) == sorted(expected), names)
     check("nothing is left from the unpacking", not PLACE.with_name("VYRE.ny").exists())
-    want = {(UNINSTALL, "DisplayName"): "VYRE", (UNINSTALL, "DisplayVersion"): version, (UNINSTALL, "Publisher"): "CF Digital AB",
+    want = {(UNINSTALL, "DisplayName"): "VYRE", (UNINSTALL, "DisplayVersion"): full(version), (UNINSTALL, "Publisher"): "CF Digital AB",
             (UNINSTALL, "InstallLocation"): str(PLACE), (UNINSTALL, "DisplayIcon"): exe + ",0", (UNINSTALL, "UninstallString"): f'"{exe}" --avinstallera',
             (UNINSTALL, "QuietUninstallString"): f'"{exe}" --avinstallera --tyst', (UNINSTALL, "NoModify"): 1, (UNINSTALL, "NoRepair"): 1,
             (UNINSTALL, "EstimatedSize"): sum(map(len, expected.values())) // 1024,
@@ -524,7 +529,7 @@ def update_in_window(exe, files):
     check("the window says that it is an update", title(hwnd) == "Uppdatera VYRE", title(hwnd))
     picture("40-update", hwnd)
     double_click(hwnd, 440, 321)
-    check("the update is done after a double-click", until(lambda: value(UNINSTALL, "DisplayVersion") == "0.10.2", 40))
+    check("the update is done after a double-click", until(lambda: value(UNINSTALL, "DisplayVersion") == full("0.10.2"), 40))
     time.sleep(1.5)
     picture("41-updated", hwnd)
     check("VYRE was closed for it", not windows(MAIN))

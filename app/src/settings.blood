@@ -1,6 +1,10 @@
 namespace vyre
 
 const VERSION: str = "0.10.0"
+// Which candidate for the version this is, as rc.3, and empty in the finished
+// one. tools/package.py reads it here for the names of the files.
+const CANDIDATE: str = "rc.3"
+fn full_version(version:str) -> str { if CANDIDATE.is_empty() {version.clone()} else {"$version $CANDIDATE"} }
 // VYRE never looks for a newer version by itself. The user can.
 const RELEASES: str = "https://github.com/CF-Digital-AB/VYRE/releases"
 
@@ -92,7 +96,7 @@ fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plug
         }
     }
     out.push(head_row(say(w,"Om")))
-    out.push(Row { sort:.Text, title:"VYRE $VERSION", note:"by CF Digital AB · Privacy first" })
+    out.push(Row { sort:.Text, title:"VYRE ${full_version(VERSION)}", note:"by CF Digital AB · Privacy first" })
     if !engine.is_empty() { out.push(Row { sort:.Text, title:engine.clone(), note:say(w,if engine_note.is_empty() {"Webbmotorn som visar sidorna"} else {engine_note}) }) }
     out.push(press_row(say(w,"Nyare versioner av VYRE"),"github.com/CF-Digital-AB/VYRE","nyare",say(w,"Se efter")))
     out.push(press_row("CF Note","cfnote.app","cfnote",say(w,"Öppna")))

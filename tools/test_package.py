@@ -140,7 +140,7 @@ class Packaging(unittest.TestCase):
         with patch.object(package, "PIN", pin):
             for extension, edition in ((None, "-developer"), (self.dist, "")):
                 path = package.bundle_setup(self.exe, extension, self.root)
-                self.assertEqual(path.name, f"VYRE-{package.version_of('src')}-windows-x64{edition}-setup.exe")
+                self.assertEqual(path.name, f"VYRE-{package.release_of('src')}-windows-x64{edition}-setup.exe")
                 self.assertEqual(path.with_name(path.name + ".sha256").read_text().split(),
                                  [hashlib.sha256(path.read_bytes()).hexdigest(), path.name])
                 first, files = self.read_setup(path.read_bytes())
@@ -251,6 +251,25 @@ class Packaging(unittest.TestCase):
         self.assertEqual(versions, {shown})
         self.assertEqual(info["CFBundleExecutable"], "VYRE")
         self.assertEqual(info["CFBundleIconFile"].removesuffix(".icns"), "vyre")
+
+    def test_candidates_have_names_of_their_own(self):
+        self.exe.write_bytes(windows_program())
+        version = package.version_of("src")
+        source = package.ROOT / "app/src/settings.blood"
+        text = source.read_text(encoding="utf-8")
+        for name, middle in (("rc.1", "-rc.1"), ("rc.12", "-rc.12"), ("", "")):
+            with patch.object(package, "ROOT", self.root):
+                for system in ("src", "linux", "macos"):
+                    (self.root / "app" / system).mkdir(parents=True, exist_ok=True)
+                    (self.root / "app" / system / "package.blood").write_text(f'version: "{version}"', encoding="utf-8")
+                (self.root / "app/src/settings.blood").write_text(re.sub('CANDIDATE: str = "[^"]*"', f'CANDIDATE: str = "{name}"', text), encoding="utf-8")
+                self.assertEqual({package.release_of(system) for system in ("src", "linux", "macos")}, {version + middle})
+                with patch.object(package, "documents", return_value={}):
+                    self.assertEqual(package.bundle(self.exe, None, self.root).name, f"VYRE-{version}{middle}-windows-x64-developer.zip")
+                    path = package.bundle_setup(self.exe, None, self.root)
+            self.assertEqual(path.name, f"VYRE-{version}{middle}-windows-x64-developer-setup.exe")
+            # The setup program reads three numbers and nothing else.
+            self.assertEqual(self.read_setup(path.read_bytes())[0], "VYRE " + version)
 
     def test_desktop_file(self):
         text = (package.ROOT / "app/linux/vyre.desktop").read_text(encoding="utf-8")

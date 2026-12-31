@@ -240,7 +240,7 @@ fn register_program(s:Setup,exe:str) -> bool needs { Sys } {
     Sys.local_time(mut t)
     let day=day_of(t)
     let ok=registry_write(UNINSTALL,"DisplayName","VYRE")
-    ok=registry_write(UNINSTALL,"DisplayVersion",s.bundle.version) && ok
+    ok=registry_write(UNINSTALL,"DisplayVersion",full_version(s.bundle.version)) && ok
     ok=registry_write(UNINSTALL,"DisplayIcon","$exe,0") && ok
     ok=registry_write(UNINSTALL,"Publisher","CF Digital AB") && ok
     ok=registry_write(UNINSTALL,"URLInfoAbout",HOME_PAGE) && ok
@@ -420,7 +420,7 @@ fn setup_text(s:Setup) -> str needs { Sys } {
         if s.order.wipe { return word(s,"Programmet och alla dina uppgifter i VYRE tas bort.") }
         return fill(word(s,"Programmet tas bort. Dina flikar, favoriter och inloggningar ligger kvar i %1"),[home])
     }
-    let version=s.bundle.version.clone()
+    let version=full_version(s.bundle.version)
     if s.stage==.Done {
         if s.usual { return word(s,"VYRE är din standardwebbläsare.") }
         if s.choose { return fill(word(s,"Ett steg är kvar: %1."),[default_hint(s.words)]) }
