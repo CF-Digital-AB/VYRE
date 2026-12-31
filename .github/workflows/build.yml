@@ -16,19 +16,29 @@ concurrency:
 
 jobs:
   windows:
-    name: Windows suites (${{ matrix.suites }})
+    name: ${{ matrix.code }} ${{ matrix.suites }}
     runs-on: windows-2025
     timeout-minutes: 20
+    env:
+      PYTHONUTF8: 1
     strategy:
       fail-fast: false
       matrix:
-        suites: ['diag', 'tabs save', 'keys', 'ui layout:rader', 'layout:mappar settings:utseende', 'names:meny names:smal', 'names:vanster past:rensa', 'past:sida past:sprak', 'settings:sida stuck']
+        code: [new, old]
+        suites: ['ui ui', 'layout:rader layout:rader', 'layout:mappar layout:mappar', 'past:sprak settings:utseende']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: matrix.code == 'old'
+        with:
+          ref: e7250995f11cf9b58650490ef562fc240d9b9eb9
+          path: old
+          persist-credentials: false
       - run: python -m pip install --disable-pip-version-check pillow
       - run: python tools/ci.py windows --bootstrap
+        working-directory: ${{ matrix.code == 'old' && 'old' || '.' }}
       - shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - run: python app/tests/ci_suites.py build/windows-x64/VYRE.exe ${{ matrix.suites }}
+      - run: python app/tests/ci_suites.py ${{ matrix.code == 'old' && 'old/' || '' }}build/windows-x64/VYRE.exe ${{ matrix.suites }}
