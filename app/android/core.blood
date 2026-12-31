@@ -1,0 +1,559 @@
+namespace vyre
+
+// The browser on a phone: what it remembers and every rule about it. Java
+// sends lines and gets lines back, see door.blood. Nothing here knows about
+// Java, files or the clock, so all of it can be tested on any computer.
+struct Page {
+    id:u64
+    url:str
+    title:str=""
+    secret:bool=false     // a private tab, which is never saved
+    life:Life=.Away
+    loading:bool=false
+    failed:str=""         // why the page did not open, see `state_of`
+    code:str=""           // the error's own name for it
+    media:bool=false      // a film or song plays
+    heard:u64=0
+    muted:bool=false
+    call:bool=false       // may use the camera or the microphone
+    downloads:u64=0
+    unsaved:bool=false
+    game:bool=false
+    keep:bool=false
+    hidden:u64=0          // when it was last left, in milliseconds
+    used:u64=0            // the same in seconds since 1970, which is saved
+    scroll:u64=0
+    resume:bool=false     // go back to `scroll` when the page has loaded
+    seen:Trail=Trail {}   // what WebView knows about the way here
+    before:Vec<str>=[]    // older addresses, from before the page was put away
+    after:Vec<str>=[]
+    blocked:u64=0
+    guarded:bool=true     // what Java has been told about Shield here
+    opener:u64=0
+    outside:bool=false    // another app opened it
+    folder:u64=0
+    desktop:bool=false
+}
+
+// Choices that only the phone has. The desktop versions would lose keys that
+// they do not know, so these are kept in a file of their own.
+struct Phone {
+    left:bool=false       // the thumb
+    chosen:bool=false     // the user has said which one
+    slim:bool=true        // the toolbar folds
+    size:u64=100          // of the text on pages, in percent of Android's
+    darken:bool=false
+    warn:bool=true        // about dangerous sites
+    pages:u64=0           // opened so far, and when the question about the
+    asked:u64=0           // default browser was put, and how many times
+    asked_at:u64=0
+    tips:Vec<str>=[]      // hints that have been shown
+}
+
+struct Core {
+    settings:Settings=Settings {}
+    phone:Phone=Phone {}
+    language:str="en"
+    words:Map<str,str>
+    pages:Vec<Page>=[]
+    folders:Vec<Folder>=[]
+    marks:Vec<Mark>=[]
+    visits:Vec<Visit>=[]
+    fresh:Vec<Visit>=[]   // visits that are not in the file yet
+    current:u64=0         // the tab on show
+    front:u64=0           // the tab that Java has in front, which follows
+    listing:bool=false    // the overview is open, so no page has to load
+    can_hide:bool=false   // this WebView can keep private tabs apart
+    hosts:Vec<str>=[]     // may be opened without https until VYRE is closed
+    crashed:u64=0         // when the pages last stopped, in milliseconds
+    serial:u64=0
+    now:u64=0             // milliseconds since the phone started
+    clock:u64=0           // seconds since 1970
+    unsaved:Vec<str>=[]   // files that have to be written
+    unsaved_at:u64=0
+    orders:Vec<str>=[]
+    stale:Vec<str>=[]     // what Java has to draw again
+}
+
+fn page_at(c:Core,id:u64) -> u64 {
+    for i in 0..c.pages.len() { if c.pages[i].id==id { return i } }
+    c.pages.len()
+}
+fn tell(mut c:Core,parts:[str]) {
+    let line=""
+    for i in 0..parts.len() {
+        if i>0 { line.push("\t") }
+        line.push(clean(parts[i],20000))
+    }
+    c.orders.push(line)
+}
+fn draw(mut c:Core,what:str) { if !c.stale.contains(what) { c.stale.push(what.clone()) } }
+fn unsaved(mut c:Core,file:str) {
+    if c.unsaved.is_empty() { c.unsaved_at=c.now }
+    if !c.unsaved.contains(file) { c.unsaved.push(file.clone()) }
+}
+
+// ------------------------------------------------------------- Start
+fn phone_read(text:str) -> Phone {
+    let p=Phone {}
+    for line in text.lines() {
+        let at=line.find("=") ?? line.len()
+        if at==line.len() { continue }
+        let key=cut(line,0,at)
+        let v=cut(line,at+1,line.len()).trim()
+        if phone_setting(mut p,key,v) { continue }
+        if key=="tumvald" { p.chosen=v=="på" }
+        else if key=="sidor" { p.pages=number(v) }
+        else if key=="frågad" { p.asked=number(field(v.split(" "),0)); p.asked_at=number(field(v.split(" "),1)) }
+        else if key=="tips" { for t in v.split(" ") { if !t.is_empty() && p.tips.len()<20 { p.tips.push(t.clone()) } } }
+    }
+    p
+}
+fn phone_setting(mut p:Phone,key:str,v:str) -> bool {
+    if key=="tumme" && (v=="vänster" || v=="höger") { p.left=v=="vänster" }
+    else if key=="fastrad" { p.slim=v!="på" }
+    else if key=="textstorlek" && number(v)>=50 && number(v)<=300 { p.size=number(v) }
+    else if key=="mörkasidor" { p.darken=v=="på" }
+    else if key=="varna" { p.warn=v!="av" }
+    else { return false }
+    true
+}
+fn switched(b:bool) -> str { if b {"på"} else {"av"} }
+fn phone_write(p:Phone) -> str {
+    let hand=if p.left {"vänster"} else {"höger"}
+    let tips=std.text.join(p.tips," ")
+    "version=1\ntumme=$hand\ntumvald=${switched(p.chosen)}\nfastrad=${switched(!p.slim)}\ntextstorlek=${p.size}\nmörkasidor=${switched(p.darken)}\nvarna=${switched(p.warn)}\nsidor=${p.pages}\nfrågad=${p.asked} ${p.asked_at}\ntips=$tips\n"
+}
+
+// `file` gives the text of a file in the profile, or nothing. `locale` is
+// what Android calls its language, such as sv-SE or zh-Hans-CN.
+fn core_open(settings:str,phone:str,marks:str,session:Session,visits:str,locale:str) -> Core {
+    let c=Core { settings:settings_read(settings), phone:phone_read(phone), words:Map.new() }
+    speak(mut c,locale)
+    c.marks=if marks.is_empty() {first_marks(c.language)} else {marks_read(marks)}
+    c.visits=visits_read(visits,VISIT_CAP)
+    if !c.settings.restore { return c }
+    c.folders=session.folders.clone()
+    for k in session.tabs { let p=page_from(mut c,k); c.pages.push(p) }
+    if session.active<c.pages.len() { c.current=c.pages[session.active].id }
+    c
+}
+fn speak(mut c:Core,locale:str) {
+    let low=lower(locale)
+    // The numbers are those of Windows, which language_of knows.
+    let system:u64=if low.starts_with("sv") {29} else if low.starts_with("zh") {4} else if low.starts_with("id") || low.starts_with("in") {33} else {9}
+    c.language=language_of(c.settings.language,system)
+    c.words=words_for(c.language)
+}
+fn new_page(mut c:Core,url:str,secret:bool) -> Page {
+    c.serial=c.serial+1
+    Page { id:c.serial, url:url.clone(), secret, hidden:c.now, used:c.clock }
+}
+fn page_from(mut c:Core,k:Kept) -> Page {
+    // The desktop has settings and history as tabs. Here they are not.
+    let p=new_page(mut c,if own_page(k.url) {START} else {k.url},false)
+    p.title=k.title.clone()
+    p.scroll=k.scroll
+    p.resume=k.scroll>0
+    p.keep=k.awake
+    p.folder=k.folder
+    p.used=k.used
+    for i in 0..k.trail.len() {
+        if i<k.at { p.before.push(k.trail[i].clone()) } else if i>k.at { p.after.push(k.trail[i].clone()) }
+    }
+    p
+}
+
+// ------------------------------------------------------------- A turn
+// Every change goes through here. `now` is milliseconds since the phone
+// started and `clock` seconds since 1970. The answer is orders, one a line.
+fn core_turn(mut c:Core,now:u64,clock:u64,lines:str) -> str {
+    c.now=now
+    c.clock=clock
+    c.orders=[]
+    c.stale=[]
+    for line in lines.lines() {
+        let p=line.split("\t")
+        if p[0].starts_with("!") { event(mut c,p) } else { command(mut c,p) }
+    }
+    // An order of this turn may already have made the tab that is to be seen.
+    show_current(mut c)
+    if !c.unsaved.is_empty() && now>=c.unsaved_at+2000 { tell(mut c,["save"]) }
+    let out=""
+    for o in c.orders { out.push(o); out.push("\n") }
+    for s in c.stale { out.push("draw\t$s\n") }
+    out
+}
+
+// Only the tab on show has to have a page. The new one comes before the old
+// one goes, so nothing blinks.
+fn show_current(mut c:Core) {
+    if c.listing { return }
+    let i=page_at(c,c.current)
+    if i>=c.pages.len() { return }
+    let id=c.pages[i].id
+    if c.pages[i].life==.Away && c.pages[i].failed.is_empty() && c.pages[i].url!=START { load_page(mut c,i) }
+    if c.pages[i].life==.Asleep { c.pages[i].life=.Awake; tell(mut c,["wake","$id"]) }
+    if c.front==id { return }
+    let old=c.front
+    c.front=id
+    tell(mut c,["front","$id"])
+    draw(mut c,"page")
+    let k=page_at(c,old)
+    if k<c.pages.len() {
+        c.pages[k].hidden=c.now
+        c.pages[k].used=c.clock
+        if c.pages[k].life!=.Away { tell(mut c,["hide","$old"]) }
+    }
+    unsaved(mut c,"flikar")
+    draw(mut c,"bar")
+    draw(mut c,"tabs")
+}
+fn load_page(mut c:Core,i:u64) {
+    let id=c.pages[i].id
+    let url=c.pages[i].url.clone()
+    if c.pages[i].life==.Away {
+        c.pages[i].life=.Opening
+        tell(mut c,["make","$id",flag(c.pages[i].secret),flag(c.pages[i].desktop)])
+        if c.front==id { tell(mut c,["front","$id"]) }
+    }
+    guard_page(mut c,i)
+    c.pages[i].loading=true
+    c.pages[i].failed=""
+    tell(mut c,["load","$id",url])
+    draw(mut c,"bar")
+    draw(mut c,"page")
+}
+// WebView asks about every request on threads of its own, so whether Shield is
+// on for the page has to be known there already.
+fn guard_page(mut c:Core,i:u64) {
+    let on=c.settings.shield && !c.settings.paused.contains(site_of(host_of(c.pages[i].url)))
+    if c.pages[i].life==.Away || c.pages[i].guarded==on { return }
+    c.pages[i].guarded=on
+    let id=c.pages[i].id
+    tell(mut c,["shield","$id",flag(on)])
+}
+fn guard_all(mut c:Core) {
+    for i in 0..c.pages.len() { guard_page(mut c,i) }
+    tell(mut c,["guard"])
+}
+fn put_away(mut c:Core,i:u64) {
+    if c.pages[i].life==.Away { return }
+    let id=c.pages[i].id
+    let way=whole_trail(c.pages[i].before,c.pages[i].seen,c.pages[i].after,c.pages[i].url)
+    c.pages[i].before=[]
+    c.pages[i].after=[]
+    for k in 0..way.urls.len() { if k<way.at { c.pages[i].before.push(way.urls[k].clone()) } else if k>way.at { c.pages[i].after.push(way.urls[k].clone()) } }
+    c.pages[i].seen=Trail {}
+    c.pages[i].life=.Away
+    c.pages[i].loading=false
+    c.pages[i].media=false
+    c.pages[i].call=false
+    c.pages[i].unsaved=false
+    c.pages[i].game=false
+    c.pages[i].guarded=true
+    c.pages[i].resume=c.pages[i].scroll>0
+    tell(mut c,["drop","$id"])
+    draw(mut c,"tabs")
+}
+fn flag(b:bool) -> str { if b {"1"} else {"0"} }
+
+// What somebody wrote, or what another app sent. Only pages from the web and
+// VYRE's own can be opened. Everything else is searched for.
+fn phone_address(text:str,engine:str) -> str {
+    let url=resolve(text,engine)
+    if url.is_empty() || own_page(url) || is_web(url) { return url }
+    search_url(engine,text.trim())
+}
+
+// ------------------------------------------------------------- Commands
+fn command(mut c:Core,p:[str]) {
+    let verb=field(p,0)
+    let i=page_at(c,number(field(p,1)))
+    let there=i<c.pages.len()
+    if verb=="new" {
+        let secret=field(p,1)=="1"
+        if secret && !may_hide(mut c) { return }
+        let page=new_page(mut c,START,secret)
+        page.folder=number(field(p,2))
+        add_page(mut c,move page,true)
+    }
+    else if verb=="open" {
+        let url=phone_address(field(p,1),c.settings.engine)
+        if url.is_empty() { return }
+        let from=page_at(c,number(field(p,3)))
+        let how=field(p,2)
+        let secret=how=="private" || from<c.pages.len() && c.pages[from].secret
+        if secret && !may_hide(mut c) { return }
+        let page=new_page(mut c,url,secret)
+        page.outside=how=="outside"
+        if from<c.pages.len() { page.opener=c.pages[from].id }
+        add_page(mut c,move page,how!="behind" && how!="private")
+    }
+    else if verb=="set" {
+        let key=field(p,1)
+        if setting(mut c.settings,key,field(p,2)) { unsaved(mut c,"installningar") }
+        else if phone_setting(mut c.phone,key,field(p,2)) { unsaved(mut c,"telefon"); if key=="tumme" { c.phone.chosen=true } }
+        else { return }
+        for what in ["app","bar","setup","page"] { draw(mut c,what) }
+        if key=="shield" { guard_all(mut c) }
+    }
+    else if verb=="shield" {
+        let site=site_of(lower(field(p,1)))
+        if site.is_empty() { return }
+        let left:Vec<str> = []
+        for s in c.settings.paused { if s!=site { left.push(s.clone()) } }
+        if field(p,2)=="0" { left.push(site) }
+        c.settings.paused=left
+        unsaved(mut c,"installningar")
+        guard_all(mut c)
+        let k=page_at(c,c.front)
+        if k<c.pages.len() && c.pages[k].life!=.Away && site_of(host_of(c.pages[k].url))==site_of(lower(field(p,1))) { let id=c.front; tell(mut c,["reload","$id"]) }
+        for what in ["bar","setup"] { draw(mut c,what) }
+    }
+    else if !there { return }
+    else if verb=="go" {
+        let url=phone_address(field(p,2),c.settings.engine)
+        if url.is_empty() { return }
+        if own_page(url) { tell(mut c,["screen",if url==SETUP {"setup"} else if url==PAST {"past"} else {"page"}]); return }
+        // WebView keeps its own way back, but it does not know the start page.
+        if c.pages[i].url==START || c.pages[i].life==.Away { c.pages[i].before.push(c.pages[i].url.clone()); c.pages[i].after=[] }
+        c.pages[i].url=url
+        c.pages[i].title=""
+        c.pages[i].scroll=0
+        c.pages[i].resume=false
+        load_page(mut c,i)
+        unsaved(mut c,"flikar")
+    }
+    else if verb=="show" { c.current=c.pages[i].id }
+    else if verb=="close" { for id in field(p,1).split(" ") { let k=page_at(c,number(id)); if k<c.pages.len() { close_page(mut c,k) } } }
+    else if verb=="unused" { if c.pages[i].url==START && c.pages[i].before.is_empty() && count_pages(c,false)>1 { close_page(mut c,i) } }
+    else if verb=="forward" { step_page(mut c,i,false) }
+    else if verb=="back" {
+        let level=back_level(c,i)
+        if level=="page" { step_page(mut c,i,true) }
+        else if level=="root" { tell(mut c,["leave"]) }
+        else { close_page(mut c,i); if level=="app" { tell(mut c,["leave"]) } }
+    }
+    else if verb=="reload" {
+        if c.pages[i].life==.Away { c.pages[i].failed=""; load_page(mut c,i) }
+        else { c.pages[i].loading=true; tell(mut c,["reload",field(p,1)]); draw(mut c,"bar") }
+    }
+    else if verb=="stop" { c.pages[i].loading=false; tell(mut c,["stop",field(p,1)]); draw(mut c,"bar") }
+}
+// A private tab never falls back to the ordinary cookies.
+fn may_hide(mut c:Core) -> bool {
+    if !c.can_hide { let text=say(c.words,"Privata flikar behöver en nyare Android System WebView"); tell(mut c,["say",text]) }
+    c.can_hide
+}
+fn count_pages(c:Core,secret:bool) -> u64 {
+    let n:u64=0
+    for p in c.pages { if p.secret==secret { n=n+1 } }
+    n
+}
+// A link opens next to its page and in the same folder. Several links opened
+// in a row stay in the order they were opened.
+fn add_page(mut c:Core,move page:Page,front:bool) {
+    let id=page.id
+    let at=c.pages.len()
+    let from=page_at(c,page.opener)
+    if page.opener!=0 && from<c.pages.len() && c.pages[from].secret==page.secret {
+        page.folder=c.pages[from].folder
+        at=from+1
+        while at<c.pages.len() && c.pages[at].opener==page.opener && c.pages[at].folder==page.folder { at=at+1 }
+    }
+    let _=c.pages.insert(at,page) ?? ()
+    if front { c.current=id }
+    unsaved(mut c,"flikar")
+    draw(mut c,"tabs")
+    draw(mut c,"bar")
+}
+fn close_page(mut c:Core,i:u64) {
+    let id=c.pages[i].id
+    let opener=c.pages[i].opener
+    let secret=c.pages[i].secret
+    put_away(mut c,i)
+    let _=c.pages.remove(i) ?? Page { id:0, url:"" }
+    if count_pages(c,false)==0 { let page=new_page(mut c,START,false); c.pages.push(page) }
+    if c.current==id {
+        let next=page_at(c,opener)
+        if next==c.pages.len() { for k in 0..c.pages.len() { if c.pages[k].secret==secret && (next==c.pages.len() || k<=i) { next=k } } }
+        if next==c.pages.len() { for k in 0..c.pages.len() { if !c.pages[k].secret { next=k } } }
+        c.current=c.pages[next].id
+    }
+    if secret && count_pages(c,true)==0 { tell(mut c,["clean"]) }
+    unsaved(mut c,"flikar")
+    draw(mut c,"tabs")
+    draw(mut c,"bar")
+}
+// What Back does when nothing lies over the page.
+fn back_level(c:Core,i:u64) -> str {
+    let p=c.pages[i]
+    if p.life!=.Away && p.seen.at>0 || !p.before.is_empty() { "page" }
+    else if page_at(c,p.opener)<c.pages.len() { "tab" }
+    else if p.outside { "app" } else { "root" }
+}
+// WebView goes as far as it can. After that the addresses from before the
+// page was put away are opened again.
+fn step_page(mut c:Core,i:u64,back:bool) {
+    let id=c.pages[i].id
+    let seen=c.pages[i].seen.urls.len()
+    if c.pages[i].life!=.Away && (if back {c.pages[i].seen.at>0} else {c.pages[i].seen.at+1<seen}) {
+        tell(mut c,["step","$id",if back {"-1"} else {"1"}])
+        return
+    }
+    if if back {c.pages[i].before.is_empty()} else {c.pages[i].after.is_empty()} { return }
+    c.pages[i].scroll=0
+    put_away(mut c,i)
+    let here=c.pages[i].url.clone()
+    if back { c.pages[i].url=c.pages[i].before.pop() ?? START; let _=c.pages[i].after.insert(0,here) ?? () }
+    else { c.pages[i].url=c.pages[i].after.remove(0) ?? START; c.pages[i].before.push(here) }
+    c.pages[i].title=""
+    c.pages[i].failed=""
+    unsaved(mut c,"flikar")
+    draw(mut c,"bar")
+}
+
+// ------------------------------------------------------------- Events
+// What WebView and Android tell. An event about a page that has been put away
+// is late and means nothing.
+fn event(mut c:Core,p:[str]) {
+    let verb=field(p,0)
+    if verb=="!start" {
+        c.can_hide=field(p,1)=="1"
+        if count_pages(c,false)==0 { let page=new_page(mut c,START,false); c.current=page.id; c.pages.push(page) }
+        if page_at(c,c.current)==c.pages.len() { c.current=c.pages[0].id }
+        for what in ["app","bar","page"] { draw(mut c,what) }
+        return
+    }
+    if verb=="!list" { c.listing=field(p,1)=="1"; return }
+    if verb=="!tick" { tick(mut c,number(field(p,1)).to_u32()); return }
+    if verb=="!locale" { speak(mut c,field(p,1)); for what in ["app","bar","page","setup"] { draw(mut c,what) }; return }
+    let i=page_at(c,number(field(p,1)))
+    if i>=c.pages.len() || c.pages[i].life==.Away { return }
+    if verb=="!started" {
+        c.pages[i].life=.Awake
+        c.pages[i].loading=true
+        c.pages[i].failed=""
+        c.pages[i].blocked=0
+        c.pages[i].unsaved=false
+        c.pages[i].game=false
+        c.pages[i].media=false
+        c.pages[i].call=false
+        moved(mut c,i,field(p,2))
+    }
+    else if verb=="!address" { moved(mut c,i,field(p,2)) }
+    else if verb=="!trail" {
+        let t=Trail { at:number(field(p,2)) }
+        for k in 3..p.len() { t.urls.push(p[k].clone()) }
+        if t.at<t.urls.len() { c.pages[i].seen=t; draw(mut c,"bar") }
+    }
+    else if verb=="!title" { c.pages[i].title=clean(field(p,2),300); draw(mut c,"tabs"); unsaved(mut c,"flikar") }
+    else if verb=="!place" { c.pages[i].scroll=number(field(p,2)); unsaved(mut c,"flikar") }
+    else if verb=="!stopped" { c.pages[i].blocked=number(field(p,2)); draw(mut c,"bar") }
+    else if verb=="!finished" {
+        c.pages[i].loading=false
+        // WebView says this about its own error page too.
+        if !c.pages[i].failed.is_empty() { return }
+        if c.pages[i].resume { let y=c.pages[i].scroll; tell(mut c,["place",field(p,1),"$y"]) }
+        c.pages[i].resume=false
+        if number(field(p,2))<400 { remember_visit(mut c,i) }
+        draw(mut c,"bar")
+        draw(mut c,"tabs")
+    }
+    else if verb=="!failed" {
+        c.pages[i].loading=false
+        c.pages[i].failed=field(p,2)
+        c.pages[i].code=clean(field(p,3),80)
+        if !field(p,4).is_empty() { moved(mut c,i,field(p,4)) }
+        for what in ["page","bar","tabs"] { draw(mut c,what) }
+    }
+    else if verb=="!gone" {
+        // All pages share a process, so this comes once for each of them.
+        let shown=c.pages[i].id==c.front
+        put_away(mut c,i)
+        if shown {
+            if c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
+            c.crashed=c.now
+            for what in ["page","bar"] { draw(mut c,what) }
+        }
+    }
+    else if verb=="!call" { c.pages[i].call=field(p,2)=="1" }
+    else if verb=="!downloads" { c.pages[i].downloads=number(field(p,2)); draw(mut c,"tabs") }
+    else if verb=="!word" {
+        let word=field(p,2)
+        if word=="form" { c.pages[i].unsaved=true }
+        else if word=="klar" { c.pages[i].unsaved=false }
+        else if word=="spel" { c.pages[i].game=true }
+        else if word=="media" { c.pages[i].media=true; c.pages[i].heard=c.now }
+        else if word=="tyst" { c.pages[i].media=false; c.pages[i].heard=c.now }
+        draw(mut c,"tabs")
+    }
+}
+fn moved(mut c:Core,i:u64,url:str) {
+    if !is_web(url) || c.pages[i].url==url { return }
+    c.pages[i].url=clean(url,8000)
+    guard_page(mut c,i)
+    unsaved(mut c,"flikar")
+    draw(mut c,"bar")
+}
+fn remember_visit(mut c:Core,i:u64) {
+    let url=c.pages[i].url.clone()
+    if c.pages[i].secret || !is_web(url) { return }
+    for k in 0..std.num.min(c.visits.len(),500) { if c.visits[k].url==url { let _=c.visits.remove(k) ?? Visit { url:"", title:"" }; break } }
+    let v=Visit { url, title:c.pages[i].title.clone(), when:c.clock }
+    let _=c.visits.insert(0,v.clone()) ?? ()
+    if c.visits.len()>VISIT_CAP { c.visits.truncate(VISIT_CAP) }
+    c.fresh.push(v)
+    unsaved(mut c,"historik")
+}
+// A quiet scene must not stop the film or song in another tab.
+const QUIET: u64 = 120000
+fn look_at(c:Core,i:u64) -> Look {
+    let p=c.pages[i]
+    Look {
+        life:p.life, active:p.id==c.front, loading:p.loading, keep:p.keep,
+        sound:p.media || p.heard!=0 && p.heard+QUIET>c.now || p.call || p.downloads>0, unsaved:p.unsaved || p.game,
+        idle:(c.now-std.num.min(c.now,p.hidden))/1000
+    }
+}
+fn tick(mut c:Core,load:u32) {
+    let looks:Vec<Look> = []
+    for i in 0..c.pages.len() { looks.push(look_at(c,i)) }
+    for s in plan(looks,pressed_limit(awake_limit(c.settings.memory),load),stale_after(c.settings.memory)) {
+        if s.act==.PutAway { put_away(mut c,s.tab) }
+        else { let id=c.pages[s.tab].id; c.pages[s.tab].life=.Asleep; tell(mut c,["sleep","$id"]) }
+    }
+}
+
+// ------------------------------------------------------------- Saving
+// The files that have changed: name, how they are written, how many bytes,
+// and then the text itself. `batch_write` in door.blood reads it.
+fn core_save(mut c:Core) -> str {
+    let out=""
+    for name in c.unsaved {
+        if name=="flikar" { batch(mut out,"flikar.txt","quick",core_session(c)) }
+        else if name=="installningar" { batch(mut out,"installningar.txt","safe",settings_write(c.settings)) }
+        else if name=="telefon" { batch(mut out,"telefon.txt","safe",phone_write(c.phone)) }
+        else if name=="favoriter" { let text=marks_write(c.marks); batch(mut out,"favoriter.txt","safe",if text.is_empty() {"\n"} else {text}) }
+        else if name=="historik" { let text=""; for v in c.fresh { text.push(visit_line(v)) }; batch(mut out,"historik.txt","add",text) }
+    }
+    c.unsaved=[]
+    c.fresh=[]
+    out
+}
+fn batch(mut out:str,name:str,how:str,text:str) {
+    let n=text.len()
+    out.push("$name\t$how\t$n\n")
+    out.push(text)
+}
+fn core_session(c:Core) -> str {
+    let s=Session { folders:c.folders.clone() }
+    for p in c.pages {
+        if p.secret { continue }
+        if p.id==c.current { s.active=s.tabs.len() }
+        let way=whole_trail(p.before,p.seen,p.after,p.url)
+        s.tabs.push(Kept { url:p.url.clone(), title:p.title.clone(), scroll:p.scroll, awake:p.keep, folder:p.folder, at:way.at, trail:way.urls.clone(), used:p.used })
+    }
+    session_write(s)
+}

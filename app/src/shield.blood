@@ -167,7 +167,7 @@ fn shield_blocks(s:Shield,url:str,page:str) -> bool {
 // page would lose something. A page can send the same words itself, which at
 // most lets it stay in memory.
 const WATCH: str = r#"(()=>{if(window!==window.top||window.__vyre)return;Object.defineProperty(window,'__vyre',{value:1});
-const kit=window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.vyre;const post=window.chrome&&chrome.webview?chrome.webview.postMessage.bind(chrome.webview):kit?m=>kit.postMessage(m):null;if(!post)return;let form=0,game=0;
+const kit=window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.vyre;const post=window.chrome&&chrome.webview?chrome.webview.postMessage.bind(chrome.webview):kit?m=>kit.postMessage(m):window.vyreDoor?m=>vyreDoor.postMessage(m):null;if(!post)return;let form=0,game=0;
 addEventListener('input',e=>{const t=e.target;if(form||!e.isTrusted||!t)return;const k=(t.type||'').toLowerCase();
 if(k==='search'||k==='password'||k==='checkbox'||k==='radio'||k==='range'||t.getAttribute&&/search|combobox/.test((t.getAttribute('role')||'')+(t.name||'')+(t.getAttribute('aria-label')||'').toLowerCase()))return;
 const v=t.isContentEditable?t.textContent:t.value;if(v&&v.length>3&&(t.isContentEditable||t.tagName==='TEXTAREA'||t.form&&t.form.elements.length>2)){form=1;post('form')}},true);

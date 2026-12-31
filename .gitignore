@@ -23,3 +23,10 @@
 *.js
 *.ts
 *.tsx
+*.apk
+*.aar
+*.jar
+*.so
+*.p12
+*.jks
+*.keystore

@@ -64,3 +64,21 @@ test "folders come back with their tabs" {
     let v=settings_read(settings_write(Settings { tabs:"vänster", side:300 }))
     assert v.tabs=="vänster" && v.side==300 && settings_read("flikar=x\nsidbredd=9999").side==480
 }
+test "the way to a page is one list however the page was put away" {
+    let seen=Trail { urls:["b","c","d"], at:1 }
+    let all=whole_trail(["a"],seen,["e"],"c")
+    assert all.urls==["a","b","c","d","e"] && all.at==2
+    let away=whole_trail(["a"],Trail {},["e"],"c")
+    assert away.urls==["a","c","e"] && away.at==1
+    let long:Vec<str> = []
+    for i in 0..40 { long.push("$i") }
+    let cut_=whole_trail(long,Trail {},[],"now")
+    assert cut_.urls.len()==TRAIL_CAP && cut_.at==TRAIL_CAP-1 && cut_.urls[cut_.at]=="now"
+}
+test "when a tab was last used is kept, and only written if it is known" {
+    let s=Session { tabs:[Kept { url:"https://a.se/", used:1767200000 },Kept { url:"https://b.se/" }] }
+    let text=session_write(s)
+    assert text.count("sedd\t")==1
+    let r=session_read(text)
+    assert r.tabs[0].used==1767200000 && r.tabs[1].used==0
+}

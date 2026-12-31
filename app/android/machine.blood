@@ -1,0 +1,17 @@
+namespace vyre
+
+// Blood's library asks uname() which processor it runs on, and picks the
+// layout of struct stat, the flags of open() and the number of futex by the
+// answer. An x86 machine that translates ARM programs (the emulator, some
+// Chromebooks) says x86_64 also to them, and then files and locks fail. This
+// library only exists for ARM64, so it answers itself. The name is found here
+// before the one in libc, and only by this library.
+@export("uname")
+pub fn vyre_uname(mut name:std.os.UtsName) -> i32 {
+    let system:[u8]="Linux"
+    let machine:[u8]="aarch64"
+    for i in 0..390 { name.bytes[i]=0 }
+    for i in 0..system.len() { name.bytes[i]=system[i] }
+    for i in 0..machine.len() { name.bytes[260+i]=machine[i] }
+    0
+}

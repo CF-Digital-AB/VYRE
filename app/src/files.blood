@@ -11,27 +11,6 @@ fn load_session(folder:str) -> Session needs { Sys } {
     Session {}
 }
 
-fn first_marks(language:str) -> Vec<Mark> {
-    if language!="sv" {
-        return [
-            Mark { url:"https://www.youtube.com/", title:"YouTube" },
-            Mark { url:"https://www.netflix.com/", title:"Netflix" },
-            Mark { url:"https://www.twitch.tv/", title:"Twitch" },
-            Mark { url:"https://$language.wikipedia.org/", title:"Wikipedia" },
-            Mark { url:"https://www.reddit.com/", title:"Reddit" },
-        ]
-    }
-    [
-        Mark { url:"https://www.youtube.com/", title:"YouTube" },
-        Mark { url:"https://www.svtplay.se/", title:"SVT Play" },
-        Mark { url:"https://www.netflix.com/", title:"Netflix" },
-        Mark { url:"https://www.twitch.tv/", title:"Twitch" },
-        Mark { url:"https://sv.wikipedia.org/", title:"Wikipedia" },
-        Mark { url:"https://www.reddit.com/", title:"Reddit" },
-    ]
-}
-
-const VISIT_CAP: u64 = 4000
 fn load_all(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     b.settings=settings_read(read_file("$f\\installningar.txt"))

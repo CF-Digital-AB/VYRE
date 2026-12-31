@@ -72,7 +72,8 @@ class Packaging(unittest.TestCase):
         for name in names:
             p = Path(name.lower())
             self.assertFalse({"tillagg", "cf-auth-pass", "dist", "node_modules", "extension"} & set(p.parts), name)
-            self.assertNotIn(p.suffix, (".wasm", ".map", ".ts", ".tsx", ".js", ".zip", ".exe", ".pfx"), name)
+            self.assertNotIn(p.suffix, (".wasm", ".map", ".ts", ".tsx", ".js", ".zip", ".exe", ".pfx",
+                                        ".apk", ".aar", ".jar", ".so", ".p12", ".jks", ".keystore"), name)
 
     def test_developer_ignores_adjacent_extension(self):
         (self.root / "tillagg").mkdir()
@@ -242,7 +243,7 @@ class Packaging(unittest.TestCase):
             self.assertEqual(first, package.bundle_macos(app, self.root).read_bytes())
 
     def test_same_version_everywhere(self):
-        versions = {package.version_of(system) for system in ("src", "linux", "macos")}
+        versions = {package.version_of(system) for system in ("src", "linux", "macos", "android")}
         with (package.ROOT / "app/macos/Info.plist").open("rb") as file:
             info = plistlib.load(file)
         shown = re.search(r'const VERSION: str = "([^"]+)"', (package.ROOT / "app/src/settings.blood").read_text(encoding="utf-8"))[1]

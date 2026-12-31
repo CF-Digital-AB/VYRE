@@ -1,0 +1,13 @@
+namespace vyre
+
+test "texts survive the way to Java and back" {
+    for s in ["","abc","åäö ÅÄÖ é","新标签页 日本語","👩‍👩‍👧 🇸🇪 🏴‍☠️ 𝒳","\u{7f}\u{80}\u{7ff}\u{800}\u{ffff}\u{10000}\u{10ffff}"] {
+        assert from_units(to_units(s))==s
+    }
+    assert to_units("a👍")==[97u16,0xd83d,0xdc4d]
+}
+test "half a pair becomes a replacement sign" {
+    assert from_units([97u16,0xd83d])=="a\u{fffd}"
+    assert from_units([0xdc4du16,98])=="\u{fffd}b"
+    assert from_units([0xd83du16,0xd83d,0xdc4d])=="\u{fffd}👍"
+}

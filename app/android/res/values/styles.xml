@@ -1,0 +1,7 @@
+<resources>
+    <style name="Vyre.Base" parent="@android:style/Theme.Material.Light.NoActionBar"/>
+    <style name="Vyre" parent="Vyre.Base">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">#FF167965</item>
+    </style>
+</resources>

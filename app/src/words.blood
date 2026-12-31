@@ -246,7 +246,242 @@ Avinstallera|Uninstall|卸载|Hapus
 Installera|Install|安装|Pasang
 Uppdatera|Update|更新|Perbarui
 Avbryt|Cancel|取消|Batal
-VYRE är öppet och stängs först. Flikarna sparas, utom de privata.|VYRE is open and closes first. Tabs are saved, except private ones.|VYRE 正在运行，将先关闭。标签页会被保存，隐私窗口除外。|VYRE akan ditutup dulu. Tab disimpan, kecuali yang privat."#
+VYRE är öppet och stängs först. Flikarna sparas, utom de privata.|VYRE is open and closes first. Tabs are saved, except private ones.|VYRE 正在运行，将先关闭。标签页会被保存，隐私窗口除外。|VYRE akan ditutup dulu. Tab disimpan, kecuali yang privat.
+Adress, %1|Address, %1|网址，%1|Alamat, %1
+Inte säker|Not secure|不安全|Tidak aman
+Shield är på. %1 stoppade på sidan.|Shield is on. %1 stopped on this page.|Shield 已启用。此网页已拦截 %1 个。|Shield aktif. %1 dihentikan di halaman ini.
+Shield är på|Shield is on|Shield 已启用|Shield aktif
+Shield är pausad|Shield is paused|Shield 已暂停|Shield dijeda
+Flikar, %1 öppna|Tabs, %1 open|标签页，已打开 %1 个|Tab, %1 terbuka
+Sök bland %1 flikar|Search %1 tabs|搜索 %1 个标签页|Cari %1 tab
+Meny|Menu|菜单|Menu
+Stäng menyn|Close menu|关闭菜单|Tutup menu
+Tillbaka|Back|返回|Kembali
+Framåt|Forward|前进|Maju
+Stoppa|Stop|停止|Hentikan
+Laddar, %1 %|Loading, %1 %|正在加载，%1 %|Memuat, %1 %
+Verktygsfält|Toolbar controls|工具栏控件|Kontrol bilah alat
+Visa verktygsfältet|Show the toolbar|显示工具栏|Tampilkan bilah alat
+Tillbaka till sidan|Back to the page|返回网页|Kembali ke halaman
+Nästa flik|Next tab|下一个标签页|Tab berikutnya
+Föregående flik|Previous tab|上一个标签页|Tab sebelumnya
+Senaste flikar|Recent tabs|最近的标签页|Tab terbaru
+Stäng fliken|Close this tab|关闭此标签页|Tutup tab ini
+Ångra|Undo|撤销|Urungkan
+Öppnad i en ny flik|Opened in a new tab|已在新标签页中打开|Dibuka di tab baru
+Öppnad i en privat flik|Opened in a private tab|已在隐私标签页中打开|Dibuka di tab privat
+Länken kopierades|Link copied|链接已复制|Tautan disalin
+%1 länkar kopierades|%1 links copied|已复制 %1 个链接|%1 tautan disalin
+Fliken är stängd|Tab closed|标签页已关闭|Tab ditutup
+%1 flikar är stängda|%1 tabs closed|已关闭 %1 个标签页|%1 tab ditutup
+Fliken flyttades till %1|Tab moved to %1|标签页已移至 %1|Tab dipindahkan ke %1
+%1 flikar flyttades till %2|%1 tabs moved to %2|已将 %1 个标签页移至 %2|%1 tab dipindahkan ke %2
+%1 sparades som favoriter|%1 saved as favorites|已将 %1 个添加到收藏|%1 disimpan sebagai favorit
+Mappen är borttagen|Folder removed|文件夹已移除|Folder dihapus
+Inga flikar behövde frigöras|No tabs needed to be freed|没有需要释放的标签页|Tidak ada tab yang perlu dibebaskan
+De privata flikarna är stängda|The private tabs are closed|隐私标签页已关闭|Tab privat telah ditutup
+Håll på en flik för att välja flera eller flytta den|Hold a tab to select several or move it|按住标签页可选择多个或移动|Tahan tab untuk memilih beberapa atau memindahkannya
+Håll på flikknappen för att byta till en av de senaste|Hold the tabs button to switch to a recent tab|按住标签页按钮可切换到最近的标签页|Tahan tombol tab untuk beralih ke tab terbaru
+Inte nu|Not now|暂不|Jangan sekarang
+Gör till standard|Make default|设为默认|Jadikan default
+Välj Webbläsarapp och sedan VYRE|Choose Browser app, then VYRE|选择“浏览器应用”，然后选择 VYRE|Pilih Aplikasi browser, lalu VYRE
+Länkar från andra appar öppnas då här, med Shield på.|Links from other apps then open here, with Shield on.|之后其他应用中的链接会在此打开，并启用 Shield。|Tautan dari aplikasi lain akan terbuka di sini, dengan Shield aktif.
+Redigera|Edit|编辑|Edit
+Ta bort|Remove|移除|Hapus
+%1, favorit|%1, favorite|%1，收藏|%1, favorit
+Alla|All|全部|Semua
+Spara en sida som favorit så visas den här.|Save a page as a favorite and it appears here.|将网页添加到收藏后会显示在这里。|Simpan halaman sebagai favorit agar tampil di sini.
+Vilken tumme använder du?|Which thumb do you use?|您用哪只手的拇指？|Ibu jari mana yang Anda gunakan?
+VYRE lägger knapparna där den tummen når. Du kan ändra det i inställningarna.|VYRE puts its buttons where that thumb reaches. You can change it in Settings.|VYRE 会把按钮放在拇指够得到的地方。您可以在设置中更改。|VYRE menempatkan tombol di tempat yang terjangkau ibu jari itu. Anda dapat mengubahnya di Setelan.
+Vänster|Left|左|Kiri
+Höger|Right|右|Kanan
+Rensa fältet|Clear the field|清空输入框|Kosongkan kolom
+Öppna länken du kopierade|Open the link you copied|打开您复制的链接|Buka tautan yang Anda salin
+Kopiera adress|Copy address|复制网址|Salin alamat
+Dela|Share|分享|Bagikan
+Använd som text|Edit this suggestion|编辑此建议|Edit saran ini
+%1 förslag|%1 suggestions|%1 条建议|%1 saran
+Byt till fliken|Switch to tab|切换到该标签页|Beralih ke tab
+Öppna adressen|Open the address|打开此网址|Buka alamat
+1 flik|1 tab|1 个标签页|1 tab
+%1 flikar|%1 tabs|%1 个标签页|%1 tab
+Visas nu|Shown now|当前显示|Sedang ditampilkan
+Spelar ljud|Playing sound|正在播放声音|Memutar suara
+Stäng %1|Close %1|关闭 %1|Tutup %1
+Alternativ för %1|Options for %1|%1 的选项|Opsi untuk %1
+Mapp, %1 flikar|Folder, %1 tabs|文件夹，%1 个标签页|Folder, %1 tab
+Välj flikar|Select tabs|选择标签页|Pilih tab
+%1 valda|%1 selected|已选择 %1 个|%1 dipilih
+Flytta till mapp|Move to folder|移至文件夹|Pindahkan ke folder
+Flytta upp|Move up|上移|Pindahkan ke atas
+Flytta ned|Move down|下移|Pindahkan ke bawah
+Stäng alla flikar|Close all tabs|关闭所有标签页|Tutup semua tab
+Flikar %1|Tabs %1|标签页 %1|Tab %1
+Ljudet är av|Muted|已静音|Dibisukan
+Osparad text|Unsaved text|有未保存的文字|Teks belum disimpan
+Laddar ned|Downloading|正在下载|Mengunduh
+Öppnades inte|Did not open|未能打开|Tidak terbuka
+I minnet|In memory|已加载到内存|Di memori
+I mappen %1|In the folder %1|位于文件夹 %1|Di folder %1
+Utfälld|Expanded|已展开|Dibentangkan
+Ihopfälld|Collapsed|已折叠|Diciutkan
+Välj|Select|选择|Pilih
+Fäll ihop alla mappar|Collapse all folders|折叠所有文件夹|Ciutkan semua folder
+Fäll ut alla mappar|Expand all folders|展开所有文件夹|Bentangkan semua folder
+Öppna %1 stängda flikar igen|Reopen %1 closed tabs|重新打开 %1 个关闭的标签页|Buka lagi %1 tab yang ditutup
+Välj alla|Select all|全选|Pilih semua
+Välj alla däremellan|Select everything between|选择中间所有项|Pilih semua di antaranya
+Avmarkera alla|Clear the selection|取消选择|Batalkan pilihan
+Flytta till|Move to|移至|Pindahkan ke
+Ingen mapp|No folder|无文件夹|Tanpa folder
+Spara som favoriter|Save as favorites|添加到收藏|Simpan sebagai favorit
+Kopiera länkar|Copy links|复制链接|Salin tautan
+Dela länkar|Share links|分享链接|Bagikan tautan
+Adress|Address|网址|Alamat
+Mappens namn|Folder name|文件夹名称|Nama folder
+Välj alla %1 flikar|Select all %1 tabs|选择全部 %1 个标签页|Pilih semua %1 tab
+1 privat flik|1 private tab|1 个隐私标签页|1 tab privat
+%1 privata flikar|%1 private tabs|%1 个隐私标签页|%1 tab privat
+Inga privata flikar|No private tabs|没有隐私标签页|Tidak ada tab privat
+Privat flik|Private tab|隐私标签页|Tab privat
+Ny privat flik|New private tab|新建隐私标签页|Tab privat baru
+Stäng alla privata flikar|Close all private tabs|关闭所有隐私标签页|Tutup semua tab privat
+Sidor, kakor och historik från de här flikarna raderas när du stänger dem. Ditt nätverk och webbplatserna kan fortfarande se dig.|Pages, cookies and history from these tabs are erased when you close them. Your network and the sites can still see you.|关闭这些标签页后，其网页、Cookie 和历史记录都会被清除。您的网络和网站仍可看到您。|Halaman, cookie, dan riwayat dari tab ini dihapus saat Anda menutupnya. Jaringan dan situs tetap dapat melihat Anda.
+Privat %1|Private %1|隐私 %1|Privat %1
+Vill du stänga %1 privata flikar? De går inte att öppna igen.|Close %1 private tabs? They can't be reopened.|要关闭 %1 个隐私标签页吗？关闭后无法重新打开。|Tutup %1 tab privat? Tab tidak dapat dibuka lagi.
+Privata flikar behöver en nyare Android System WebView|Private tabs need a newer Android System WebView|隐私标签页需要更新版本的 Android System WebView|Tab privat memerlukan Android System WebView yang lebih baru
+%1 av %2 flikar är laddade|%1 of %2 tabs loaded|已加载 %1/%2 个标签页|%1 dari %2 tab dimuat
+Datorversion av sidan|Desktop site|桌面版网站|Situs desktop
+Hitta|Find|查找|Temukan
+Spara|Save|保存|Simpan
+Sparad|Saved|已收藏|Tersimpan
+Öppna i ny flik|Open in new tab|在新标签页中打开|Buka di tab baru
+Öppna i privat flik|Open in private tab|在隐私标签页中打开|Buka di tab privat
+Kopiera länk|Copy link|复制链接|Salin tautan
+Dela länk|Share link|分享链接|Bagikan tautan
+Ladda ned länk|Download link|下载链接|Unduh tautan
+Öppna bilden i ny flik|Open image in new tab|在新标签页中打开图片|Buka gambar di tab baru
+Spara bilden|Save image|保存图片|Simpan gambar
+Dela bilden|Share image|分享图片|Bagikan gambar
+Kopiera bildens adress|Copy image address|复制图片网址|Salin alamat gambar
+%1 annonser och spårare stoppade på sidan|%1 ads and trackers stopped on this page|此网页已拦截 %1 个广告和跟踪器|%1 iklan dan pelacak dihentikan di halaman ini
+Inget att stoppa på sidan än|Nothing to stop on this page yet|此网页暂无需要拦截的内容|Belum ada yang perlu dihentikan di halaman ini
+Stäng av om sidan ser trasig ut. Sidan laddas om.|Turn it off if the page looks broken. The page reloads.|如果网页显示异常，请关闭。网页会重新加载。|Matikan jika halaman tampak rusak. Halaman akan dimuat ulang.
+Säker anslutning|Secure connection|安全连接|Koneksi aman
+Bara %1 kan läsa det du skickar|Only %1 can read what you send|只有 %1 能读取您发送的内容|Hanya %1 yang dapat membaca data yang Anda kirim
+Anslutningen är inte säker|The connection is not secure|连接不安全|Koneksi tidak aman
+Andra på nätverket kan läsa det du skickar. Skriv inga lösenord här.|Others on the network can read what you send. Don't type passwords here.|网络上的其他人可以读取您发送的内容。请勿在此输入密码。|Orang lain di jaringan dapat membaca data yang Anda kirim. Jangan ketik kata sandi di sini.
+Tillåtet|Allowed|已允许|Diizinkan
+Inte tillåtet|Not allowed|不允许|Tidak diizinkan
+Annonser och spårare stoppas inte här|Ads and trackers are not being blocked here|此处不会拦截广告和跟踪器|Iklan dan pelacak tidak diblokir di sini
+Shield är avstängt i inställningarna|Shield is off in Settings|Shield 已在设置中关闭|Shield nonaktif di Setelan
+Kamera|Camera|摄像头|Kamera
+Mikrofon|Microphone|麦克风|Mikrofon
+Plats|Location|位置信息|Lokasi
+Skyddad film|Protected video|受保护的视频|Video terlindungi
+Kakor och data för webbplatsen|Cookies and data for this site|此网站的 Cookie 和数据|Cookie dan data situs ini
+Vill du radera det som %1 har sparat? Du loggas ut där.|Delete what %1 has saved? You will be signed out there.|要删除 %1 保存的数据吗？您将在该网站退出登录。|Hapus data yang disimpan %1? Anda akan keluar dari situs itu.
+Hitta på sidan|Find in page|在网页中查找|Temukan di halaman
+%1 av %2|%1 of %2|第 %1 个，共 %2 个|%1 dari %2
+Föregående träff|Previous match|上一个匹配项|Hasil sebelumnya
+Nästa träff|Next match|下一个匹配项|Hasil berikutnya
+Stäng sökningen|Close search|关闭搜索|Tutup pencarian
+%1 vill använda kameran|%1 wants to use the camera|%1 想使用摄像头|%1 ingin menggunakan kamera
+%1 vill använda mikrofonen|%1 wants to use the microphone|%1 想使用麦克风|%1 ingin menggunakan mikrofon
+%1 vill använda kameran och mikrofonen|%1 wants to use the camera and microphone|%1 想使用摄像头和麦克风|%1 ingin menggunakan kamera dan mikrofon
+%1 vill veta var du är|%1 wants to know where you are|%1 想获取您的位置|%1 ingin mengetahui lokasi Anda
+%1 vill spela skyddad film|%1 wants to play protected video|%1 想播放受保护的视频|%1 ingin memutar video terlindungi
+Webbplatsen får då ett id för den här enheten.|The site then gets an ID for this device.|该网站将获得此设备的标识符。|Situs akan mendapat ID perangkat ini.
+Android frågar också, första gången.|Android asks too, the first time.|首次使用时，Android 也会询问。|Android juga akan bertanya saat pertama kali.
+Tillåt inte|Don't allow|不允许|Jangan izinkan
+Android har stängt av kameran för VYRE|Android has turned off the camera for VYRE|Android 已对 VYRE 关闭摄像头|Android mematikan kamera untuk VYRE
+Android har stängt av mikrofonen för VYRE|Android has turned off the microphone for VYRE|Android 已对 VYRE 关闭麦克风|Android mematikan mikrofon untuk VYRE
+Android har stängt av platsen för VYRE|Android has turned off location for VYRE|Android 已对 VYRE 关闭位置信息|Android mematikan lokasi untuk VYRE
+Öppna Androids inställningar|Open Android settings|打开 Android 设置|Buka setelan Android
+Öppna i %1?|Open in %1?|在 %1 中打开？|Buka di %1?
+Sidan vill öppna en annan app.|The page wants to open another app.|该网页想打开其他应用。|Halaman ingin membuka aplikasi lain.
+Namn|Name|名称|Nama
+Tillåt|Allow|允许|Izinkan
+Kom ihåg för %1|Remember for %1|记住对 %1 的选择|Ingat untuk %1
+%1 säger|%1 says|%1 显示|%1 menyatakan
+OK|OK|确定|Oke
+Hindra sidan från att fråga|Stop this page from asking|阻止此网页继续询问|Cegah halaman ini bertanya lagi
+Vill du lämna sidan?|Leave the page?|要离开此网页吗？|Tinggalkan halaman ini?
+Det du har skrivit sparas kanske inte.|What you have written may not be saved.|您填写的内容可能不会保存。|Yang Anda tulis mungkin tidak tersimpan.
+Stanna kvar|Stay|留在此页|Tetap di sini
+Lämna|Leave|离开|Tinggalkan
+Logga in på %1|Sign in to %1|登录 %1|Masuk ke %1
+Lösenord|Password|密码|Kata sandi
+Logga in|Sign in|登录|Masuk
+En annan app|another app|其他应用|aplikasi lain
+Ingen app kan öppna länken|No app can open the link|没有应用可以打开此链接|Tidak ada aplikasi yang dapat membuka tautan
+Du är offline|You are offline|您处于离线状态|Anda sedang offline
+VYRE öppnar %1 av sig självt när anslutningen är tillbaka.|VYRE opens %1 by itself when the connection is back.|网络恢复后，VYRE 会自动打开 %1。|VYRE membuka %1 otomatis saat koneksi kembali.
+Hittar inte %1|Can't find %1|找不到 %1|%1 tidak ditemukan
+Kontrollera stavningen, eller sök efter den.|Check the spelling, or search for it.|请检查拼写，或进行搜索。|Periksa ejaannya, atau cari.
+%1 svarar inte|%1 isn't answering|%1 没有响应|%1 tidak merespons
+Webbplatsen kan vara nere eller upptagen. Försök igen om en stund.|The site may be down or busy. Try again in a while.|该网站可能已停机或繁忙。请稍后重试。|Situs mungkin sedang mati atau sibuk. Coba lagi nanti.
+Anslutningen till %1 är inte säker|The connection to %1 isn't safe|与 %1 的连接不安全|Koneksi ke %1 tidak aman
+Någon kan försöka läsa eller ändra det du skickar. VYRE öppnade inte sidan.|Someone may be trying to read or change what you send. VYRE did not open the page.|可能有人试图读取或更改您发送的内容。VYRE 未打开该网页。|Seseorang mungkin mencoba membaca atau mengubah data yang Anda kirim. VYRE tidak membuka halaman itu.
+Sidan stannade|The page stopped|网页已停止运行|Halaman berhenti
+Den tog för mycket minne eller kraschade. Dina andra flikar finns kvar.|It used too much memory or crashed. Your other tabs are still here.|网页占用内存过多或已崩溃。您的其他标签页仍在。|Halaman memakai terlalu banyak memori atau rusak. Tab Anda yang lain tetap ada.
+Öppna igen|Open again|重新打开|Buka lagi
+Gå tillbaka|Go back|返回|Kembali ke sebelumnya
+Sidan kunde inte öppnas|The page could not be opened|无法打开此网页|Halaman tidak dapat dibuka
+%1 har ingen säker anslutning|%1 has no secure connection|%1 没有安全连接|%1 tidak memiliki koneksi aman
+Andra på nätverket kan läsa det du skickar dit.|Others on the network can read what you send there.|网络上的其他人可以读取您发送到该网站的内容。|Orang lain di jaringan dapat membaca data yang Anda kirim ke sana.
+Fortsätt ändå|Continue anyway|仍要继续|Tetap lanjutkan
+%1 är rapporterad som farlig|%1 has been reported as dangerous|%1 已被举报为危险网站|%1 dilaporkan berbahaya
+Google Safe Browsing varnar för webbplatsen. VYRE öppnade inte sidan.|Google Safe Browsing warns about this site. VYRE did not open the page.|Google 安全浏览对该网站发出警告。VYRE 未打开该网页。|Google Safe Browsing memperingatkan tentang situs ini. VYRE tidak membuka halaman itu.
+Android System WebView saknas eller är för gammal|Android System WebView is missing or too old|Android System WebView 缺失或版本过旧|Android System WebView tidak ada atau terlalu lama
+VYRE behöver den för att visa webbsidor. Uppdatera den i Google Play.|VYRE needs it to show web pages. Update it in Google Play.|VYRE 需要它来显示网页。请在 Google Play 中更新。|VYRE memerlukannya untuk menampilkan halaman web. Perbarui di Google Play.
+Öppna Google Play|Open Google Play|打开 Google Play|Buka Google Play
+Avsluta helskärm|Exit full screen|退出全屏|Keluar dari layar penuh
+Spelläge. Gå tillbaka två gånger för att lämna.|Game mode. Go back twice to leave.|游戏模式。连续返回两次即可退出。|Mode gim. Kembali dua kali untuk keluar.
+Spelläget är på|Game mode is on|游戏模式已开启|Mode gim aktif
+Tar bort %1 besök|Removes %1 visits|将删除 %1 次访问|Menghapus %1 kunjungan
+Ta bort från historiken|Remove from history|从历史记录中移除|Hapus dari riwayat
+Inga favoriter än|No favorites yet|暂无收藏|Belum ada favorit
+Syns på startsidan|Shown on the start page|显示在起始页|Tampil di halaman awal
+Ladda ned %1?|Download %1?|要下载 %1 吗？|Unduh %1?
+%1 från %2|%1 from %2|%1，来自 %2|%1 dari %2
+Okänd storlek|Unknown size|大小未知|Ukuran tidak diketahui
+Ladda ned|Download|下载|Unduh
+%1 av %2 laddat|%1 of %2 downloaded|已下载 %1，共 %2|%1 dari %2 terunduh
+Klar|Done|已完成|Selesai
+Misslyckades|Failed|失败|Gagal
+Avbruten|Canceled|已取消|Dibatalkan
+Ta bort filen|Delete file|删除文件|Hapus file
+Ta bort från listan|Remove from the list|从列表中移除|Hapus dari daftar
+Filen finns inte kvar|The file is no longer there|文件已不存在|File sudah tidak ada
+Ingen app kan öppna filen|No app can open this file|没有应用可以打开此文件|Tidak ada aplikasi yang dapat membuka file ini
+Inga nedladdningar än|No downloads yet|暂无下载内容|Belum ada unduhan
+Filer hamnar i mappen Download på telefonen.|Files go to the Download folder on your phone.|文件会保存到手机的 Download 文件夹。|File disimpan di folder Download di ponsel Anda.
+VYRE kan inte spara den här sortens fil än|VYRE can't save this kind of file yet|VYRE 暂时无法保存此类文件|VYRE belum dapat menyimpan jenis file ini
+Öppna menyn på en sida och välj Spara.|Open the menu on a page and choose Save.|打开网页，然后在菜单中选择“保存”。|Buka menu di halaman lalu pilih Simpan.
+Redigera favorit|Edit favorite|编辑收藏|Edit favorit
+Filen kan installera en app. Öppna den bara om du litar på %1.|This file can install an app. Only open it if you trust %1.|此文件可以安装应用。请仅在信任 %1 时打开。|File ini dapat memasang aplikasi. Buka hanya jika Anda memercayai %1.
+Filen finns kvar på telefonen när du stänger den privata fliken.|The file stays on the phone when you close the private tab.|关闭隐私标签页后，文件仍会保留在手机上。|File tetap ada di ponsel saat tab privat ditutup.
+Vill du ta bort filen %1? Det går inte att ångra.|Delete the file %1? This can't be undone.|要删除文件 %1 吗？此操作无法撤销。|Hapus file %1? Tindakan ini tidak dapat dibatalkan.
+Allmänt|General|常规|Umum
+Länkar från andra appar öppnas här|Links from other apps open here|其他应用中的链接会在此打开|Tautan dari aplikasi lain terbuka di sini
+En annan webbläsare öppnar länkar|Another browser opens links|链接由其他浏览器打开|Peramban lain membuka tautan
+Textstorlek på sidor|Text size on pages|网页文字大小|Ukuran teks di halaman
+Gör ljusa sidor mörka|Darken bright pages|将浅色网页变暗|Gelapkan halaman terang
+Bara sidor som saknar eget mörkt utseende|Only pages without a dark look of their own|仅限没有深色外观的网页|Hanya halaman tanpa tampilan gelap sendiri
+Webbplatser där Shield är pausad|Sites where Shield is paused|Shield 已暂停的网站|Situs tempat Shield dijeda
+Inga webbplatser här än|No sites here yet|暂无网站|Belum ada situs di sini
+Sidorna ritas av %1|Pages are drawn by %1|网页由 %1 呈现|Halaman ditampilkan oleh %1
+Källkod och licenser|Source code and licenses|源代码与许可|Kode sumber dan lisensi
+Leta efter en ny version|Look for a new version|查看新版本|Cari versi baru
+Din tumme|Your thumb|您的拇指|Ibu jari Anda
+%1 % av Androids textstorlek|%1 % of Android's text size|Android 文字大小的 %1 %|%1 % dari ukuran teks Android
+Behåll verktygsfältet i full storlek|Keep the toolbar full size|始终完整显示工具栏|Pertahankan bilah alat ukuran penuh
+Varna för farliga webbplatser|Warn about dangerous sites|警告危险网站|Peringatkan tentang situs berbahaya
+Google Play-tjänster kontrollerar adresserna|Google Play services checks the addresses|由 Google Play 服务检查网址|Layanan Google Play memeriksa alamat
+Vill du radera alla kakor, inloggningar och cachen? Du loggas ut överallt. Det går inte att ångra.|Delete all cookies, sign-ins and the cache? You will be signed out everywhere. This can't be undone.|要删除所有 Cookie、登录状态和缓存吗？您将在所有网站退出登录。此操作无法撤销。|Hapus semua cookie, login, dan cache? Anda akan keluar dari semua situs. Tindakan ini tidak dapat dibatalkan.
+Version %1|Version %1|版本 %1|Versi %1
+Sök i VYRE|Search in VYRE|在 VYRE 中搜索|Cari di VYRE"#
 
 fn languages() -> Vec<str> { ["sv","en","zh","id"] }
 // What the user sees in the list, in the language itself.

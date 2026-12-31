@@ -1,0 +1,129 @@
+namespace vyre
+
+// The way to Java. A JNIEnv is the address of a table of functions, and every
+// call goes through its place in that table (the order in jni.h). It belongs
+// to the thread that Java called on, so it is never kept.
+// Texts cross as UTF-16, which is what a Java String is made of. The UTF
+// functions of JNI use a UTF-8 of their own that breaks emoji.
+const JNI_THROW_NEW: u64 = 14
+const JNI_FIND_CLASS: u64 = 6
+const JNI_NEW_STRING: u64 = 163
+const JNI_STRING_LENGTH: u64 = 164
+const JNI_ARRAY_LENGTH: u64 = 171
+const JNI_NEW_BYTES: u64 = 176
+const JNI_GET_BYTES: u64 = 200
+const JNI_SET_BYTES: u64 = 208
+const JNI_STRING_REGION: u64 = 220
+
+extern service Java {
+    fn peek(mut to:u64,from:u64,n:u64) -> u64 = "memcpy";
+    @indirect fn length(f:u64,env:u64,object:u64) -> i32;
+    @indirect fn new_string(f:u64,env:u64,@ptr text:[u16],n:i32) -> u64;
+    @indirect fn string_region(f:u64,env:u64,s:u64,start:i32,n:i32,@ptr mut to:[u16]);
+    @indirect fn new_bytes(f:u64,env:u64,n:i32) -> u64;
+    @indirect fn get_bytes(f:u64,env:u64,a:u64,start:i32,n:i32,@ptr mut to:[u8]);
+    @indirect fn set_bytes(f:u64,env:u64,a:u64,start:i32,n:i32,@ptr from:[u8]);
+    @indirect fn find_class(f:u64,env:u64,@ptr name:[u8]) -> u64;
+    @indirect fn throw_new(f:u64,env:u64,class:u64,@ptr text:[u8]) -> i32;
+    fn give_way() -> i32 = "sched_yield";
+    fn trap_code() -> i32 = "blood_last_trap_code";
+    fn trap_text() -> u64 = "blood_last_trap_msg";
+    fn text_length(p:u64) -> u64 = "strlen";
+    fn load8(@ptr mut to:[u8],from:u64,n:u64) -> u64 = "memcpy";
+}
+
+fn jni_at(env:u64,place:u64) -> u64 needs { Java } {
+    let table:u64=0
+    let _=Java.peek(mut table,env,8)
+    let f:u64=0
+    let _=Java.peek(mut f,table+place*8,8)
+    f
+}
+
+// A null from Java becomes an empty text.
+fn text_in(env:u64,s:u64) -> str needs { Java } {
+    if s==0 { return "" }
+    let n=Java.length(jni_at(env,JNI_STRING_LENGTH),env,s)
+    if n<=0 { return "" }
+    let units:Vec<u16> = Vec.filled(n.to_u64(),0)
+    Java.string_region(jni_at(env,JNI_STRING_REGION),env,s,0,n,mut units)
+    from_units(units)
+}
+fn text_out(env:u64,s:str) -> u64 needs { Java } {
+    let units=to_units(s)
+    Java.new_string(jni_at(env,JNI_NEW_STRING),env,units,units.len().to_i32())
+}
+fn bytes_in(env:u64,a:u64) -> Vec<u8> needs { Java } {
+    if a==0 { return [] }
+    let n=Java.length(jni_at(env,JNI_ARRAY_LENGTH),env,a)
+    if n<=0 { return [] }
+    let out:Vec<u8> = Vec.filled(n.to_u64(),0)
+    Java.get_bytes(jni_at(env,JNI_GET_BYTES),env,a,0,n,mut out)
+    out
+}
+fn bytes_out(env:u64,data:[u8]) -> u64 needs { Java } {
+    let n=data.len().to_i32()
+    let a=Java.new_bytes(jni_at(env,JNI_NEW_BYTES),env,n)
+    if a!=0 && n>0 { Java.set_bytes(jni_at(env,JNI_SET_BYTES),env,a,0,n,data) }
+    a
+}
+
+// A trap in Blood ends one call and not the program: the entry that Java
+// called returns zero and the runtime notes what happened, until the next
+// entry on the same thread. So an entry that has to tell Java calls the real
+// one by its C name, looks here, and throws. Returns true if it threw.
+fn trapped(env:u64) -> bool needs { Java } {
+    let code=Java.trap_code()
+    if code==0 { return false }
+    let at=Java.trap_text()
+    let n=std.num.min(Java.text_length(at),1000)
+    let raw:Vec<u8> = Vec.filled(n,0)
+    if n>0 { let _=Java.load8(mut raw,at,n) }
+    // ThrowNew takes the UTF-8 of JNI, so only plain characters go there.
+    let text:Vec<u8> = []
+    text.push_bytes("Blood trap $code: ")
+    for c in raw { text.push(if c>=32 && c<127 {c} else {32u8}) }
+    text.push(0)
+    let name:Vec<u8> = []
+    name.push_bytes("java/lang/IllegalStateException")
+    name.push(0)
+    let class=Java.find_class(jni_at(env,JNI_FIND_CLASS),env,name)
+    if class!=0 { let _=Java.throw_new(jni_at(env,JNI_THROW_NEW),env,class,text) }
+    true
+}
+
+// Half of a pair that stands alone is legal in Java and in JavaScript but not
+// in UTF-8. It becomes U+FFFD.
+fn from_units(v:[u16]) -> str {
+    let out:Vec<u8> = Vec.with_capacity(v.len()+v.len()/2+4)
+    let i:u64=0
+    let n=v.len()
+    while i<n {
+        let c=v[i].to_u32()
+        i=i+1
+        if c<0x80 { out.push(c.to_u8()); continue }
+        if c>=0xd800 && c<=0xdfff {
+            let low=if c<0xdc00 && i<n {v[i].to_u32()} else {0u32}
+            if low>=0xdc00 && low<=0xdfff { i=i+1; c=65536+(c-0xd800)*1024+(low-0xdc00) } else { c=0xfffd }
+        }
+        if c<0x800 { out.push((0xc0|(c>>6)).to_u8()) }
+        else {
+            if c<65536 { out.push((0xe0|(c>>12)).to_u8()) }
+            else { out.push((0xf0|(c>>18)).to_u8()); out.push((0x80|((c>>12)&0x3f)).to_u8()) }
+            out.push((0x80|((c>>6)&0x3f)).to_u8())
+        }
+        out.push((0x80|(c&0x3f)).to_u8())
+    }
+    std.text.from_utf8(out) ?? ""
+}
+fn to_units(s:str) -> Vec<u16> {
+    let v:Vec<u16> = Vec.with_capacity(s.len())
+    for c in s.chars() {
+        if c<65536 { v.push(c.to_u16()) } else {
+            let n=c-65536
+            v.push((0xd800+n/1024).to_u16())
+            v.push((0xdc00+n%1024).to_u16())
+        }
+    }
+    v
+}

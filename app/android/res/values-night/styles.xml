@@ -1,0 +1,3 @@
+<resources>
+    <style name="Vyre.Base" parent="@android:style/Theme.Material.NoActionBar"/>
+</resources>

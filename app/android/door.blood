@@ -1,0 +1,173 @@
+namespace vyre
+
+// What Java can ask. Every entry is a static native method of
+// se.cfdigital.vyre.Core. Java holds the core and the rules of Shield as
+// handles, numbers that only std.hot can turn back into the value: a wrong,
+// old or closed handle is refused and never touches memory.
+//
+// Each question goes through two entries. The outer one tells Java about a
+// trap in the inner one, which would otherwise look like an empty answer.
+extern service Entries {
+    fn open(env:u64,folder:u64,locale:u64) -> u64 = "vyre_open";
+    fn turn(env:u64,h:u64,now:u64,clock:u64,lines:u64) -> u64 = "vyre_turn";
+    fn view(env:u64,h:u64,ask:u64) -> u64 = "vyre_view";
+    fn save(env:u64,h:u64) -> u64 = "vyre_save";
+    fn write(env:u64,folder:u64,batch:u64) -> u64 = "vyre_write";
+    fn guard(env:u64,folder:u64) -> u64 = "vyre_guard";
+    fn blocks(env:u64,h:u64,url:u64,page:u64) -> u64 = "vyre_blocks";
+}
+
+// ------------------------------------------------------------- The core
+// Only Java's main thread comes here.
+@export("Java_se_cfdigital_vyre_Core_open")
+pub fn door_open(env:u64,class:u64,folder:u64,locale:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.open(env,folder,locale); if trapped(env) {0} else {out} } }
+}
+@export("vyre_open")
+pub fn vyre_open(env:u64,folder:u64,locale:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Sys } {
+        let f=text_in(env,folder)
+        let core=core_open(kept_text("$f/installningar.txt",60000),kept_text("$f/telefon.txt",60000),kept_text("$f/favoriter.txt",2000000),kept_session(f),kept_text("$f/historik.txt",8000000),text_in(env,locale))
+        match std.hot.try_box_new_shared<Core>(move core) { .Ok(h) => h, .Err(_) => 0 }
+    } }
+}
+@export("Java_se_cfdigital_vyre_Core_close")
+pub fn door_close(env:u64,class:u64,h:u64) { let _=std.hot.try_box_drop<Core>(h) }
+
+@export("Java_se_cfdigital_vyre_Core_turn")
+pub fn door_turn(env:u64,class:u64,h:u64,now:u64,clock:u64,lines:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.turn(env,h,now,clock,lines); if trapped(env) {0} else {out} } }
+}
+// A core that is lent out when a trap comes is lost. Java then opens a new
+// one from the files.
+@export("vyre_turn")
+pub fn vyre_turn(env:u64,h:u64,now:u64,clock:u64,lines:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java } {
+        let text=text_in(env,lines)
+        match std.hot.try_with_box_mut<Core,str>(h,|mut c:Core| -> str { core_turn(mut c,now,clock,text) }) { .Some(out) => text_out(env,out), .None => 0 }
+    } }
+}
+@export("Java_se_cfdigital_vyre_Core_view")
+pub fn door_view(env:u64,class:u64,h:u64,ask:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.view(env,h,ask); if trapped(env) {0} else {out} } }
+}
+@export("vyre_view")
+pub fn vyre_view(env:u64,h:u64,ask:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java } {
+        let text=text_in(env,ask)
+        match std.hot.try_with_box<Core,str>(h,|c:Core| -> str { core_view(c,text) }) { .Some(out) => text_out(env,out), .None => 0 }
+    } }
+}
+@export("Java_se_cfdigital_vyre_Core_save")
+pub fn door_save(env:u64,class:u64,h:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.save(env,h); if trapped(env) {0} else {out} } }
+}
+@export("vyre_save")
+pub fn vyre_save(env:u64,h:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java } {
+        match std.hot.try_with_box_mut<Core,str>(h,|mut c:Core| -> str { core_save(mut c) }) { .Some(out) => text_out(env,out), .None => 0 }
+    } }
+}
+
+// ------------------------------------------------------------- Files
+// One thread of Java's writes, so two versions of a file never meet.
+@export("Java_se_cfdigital_vyre_Core_write")
+pub fn door_write(env:u64,class:u64,folder:u64,batch:u64) -> u8 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.write(env,folder,batch); if trapped(env) || out==0 {0} else {1} } }
+}
+@export("vyre_write")
+pub fn vyre_write(env:u64,folder:u64,batch:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Sys } {
+        let f=text_in(env,folder)
+        make_folder(f)
+        if batch_write(f,text_in(env,batch)) {1} else {0}
+    } }
+}
+fn kept_text(path:str,cap:u64) -> str needs { Sys } { std.text.from_utf8_lossy(read_bytes(path,cap)) }
+// The tabs are saved without waiting for the disk, so the last version is
+// used if the new one is damaged.
+fn kept_session(folder:str) -> Session needs { Sys } {
+    for name in ["flikar.txt","flikar.txt.ny","flikar.txt.gammal"] {
+        let s=session_read(kept_text("$folder/$name",8000000))
+        if !s.tabs.is_empty() { return s }
+    }
+    Session {}
+}
+struct Part { name:str, how:str, text:str }
+fn batch_parts(batch:str) -> Vec<Part> {
+    let out:Vec<Part> = []
+    let at:u64=0
+    while at<batch.len() {
+        let end=std.text.find_from(batch,"\n",at) ?? batch.len()
+        if end==batch.len() { break }
+        let head=cut(batch,at,end).split("\t")
+        let n=number(field(head,2))
+        if head.len()!=3 || end+1+n>batch.len() { break }
+        out.push(Part { name:head[0].clone(), how:head[1].clone(), text:cut(batch,end+1,end+1+n) })
+        at=end+1+n
+    }
+    out
+}
+fn batch_write(folder:str,batch:str) -> bool needs { Sys } {
+    let ok=true
+    for p in batch_parts(batch) {
+        let path="$folder/${p.name}"
+        if p.how=="add" { append_file(path,p.text) }
+        else if p.how=="quick" { if !write_quickly(path,p.text) { ok=false } }
+        else if !write_file(path,p.text) { ok=false }
+    }
+    ok
+}
+
+// ------------------------------------------------------------- Shield
+// The rules never change once they are made, so WebView's threads read them
+// at the same time. The handle is held only while the count of readers goes
+// up.
+@export("Java_se_cfdigital_vyre_Core_guardOpen")
+pub fn door_guard(env:u64,class:u64,folder:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.guard(env,folder); if trapped(env) {0} else {out} } }
+}
+@export("vyre_guard")
+pub fn vyre_guard(env:u64,folder:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java, Sys } {
+        let f=text_in(env,folder)
+        match std.hot.try_box_new_shared<std.sync.Shared<Shield>>(std.sync.Shared.new<Shield>(shield_new(kept_text("$f/shield.txt",2000000)))) {
+            .Ok(h) => h,
+            .Err(s) => { std.sync.Shared.release<Shield>(move s); 0 },
+        }
+    } }
+}
+fn guard_held(h:u64) -> Option<std.sync.Shared<Shield>> needs { Java } {
+    let n:u64=0
+    while n<1000000 {
+        match std.hot.try_box_claim<std.sync.Shared<Shield>>(h) {
+            .Claimed(s) => {
+                let copy=s.share()
+                match std.hot.try_box_put<std.sync.Shared<Shield>>(h,move s) { .Some(back) => std.sync.Shared.release<Shield>(move back), .None => () }
+                return .Some(move copy)
+            },
+            .Busy => { n=n+1; if n>50 { let _=Java.give_way() } },
+            .Invalid => return .None,
+        }
+    }
+    .None
+}
+@export("Java_se_cfdigital_vyre_Core_blocks")
+pub fn door_blocks(env:u64,class:u64,h:u64,url:u64,page:u64) -> u8 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.blocks(env,h,url,page); if trapped(env) || out==0 {0} else {1} } }
+}
+@export("vyre_blocks")
+pub fn vyre_blocks(env:u64,h:u64,url:u64,page:u64) -> u64 {
+    provide { std.Unsafe } { provide { Java } {
+        let u=text_in(env,url)
+        let p=text_in(env,page)
+        match guard_held(h) {
+            .Some(s) => {
+                let yes=std.sync.Shared.with<Shield,bool>(s,|r:Shield| -> bool { shield_blocks(r,u,p) })
+                std.sync.Shared.release<Shield>(move s)
+                if yes {1} else {0}
+            },
+            .None => 0,
+        }
+    } }
+}

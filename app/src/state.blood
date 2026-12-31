@@ -207,22 +207,7 @@ fn site_paused(b:Browser,url:str) -> bool { b.settings.paused.contains(site_of(h
 fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
 
 // The whole way to a tab as one list, for saving and for putting it away.
-fn full_trail(t:Tab) -> Trail {
-    let r=Trail {}
-    for u in t.before { r.urls.push(u.clone()) }
-    r.at=r.urls.len()
-    if t.seen.urls.is_empty() || t.life==.Away { r.urls.push(t.url.clone()) }
-    else {
-        r.at=r.at+t.seen.at
-        for u in t.seen.urls { r.urls.push(u.clone()) }
-    }
-    for u in t.after { r.urls.push(u.clone()) }
-    while r.urls.len()>TRAIL_CAP && r.at>0 {
-        let _=r.urls.remove(0) ?? ""
-        r.at=r.at-1
-    }
-    r
-}
+fn full_trail(t:Tab) -> Trail { whole_trail(t.before,if t.life==.Away {Trail {}} else {t.seen.clone()},t.after,t.url) }
 fn keep_tab(t:Tab) -> Kept {
     let trail=full_trail(t)
     Kept { url:t.url.clone(), title:t.title.clone(), scroll:t.scroll, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }

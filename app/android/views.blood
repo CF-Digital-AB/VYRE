@@ -1,0 +1,137 @@
+namespace vyre
+
+// What Java asks for when it draws. Nothing here changes anything. An answer
+// is lines with tabs between the fields: either a name and its value on each
+// line, or one line for each row of a list with the kind of row first.
+fn core_view(c:Core,ask:str) -> str {
+    let p=ask.split("\t")
+    let what=field(p,0)
+    if what=="tab" { return tab_view(c,if field(p,1)=="0" {c.current} else {number(field(p,1))}) }
+    if what=="tabs" { return tabs_view(c,field(p,1)=="1",field(p,2)) }
+    if what=="app" { return app_view(c) }
+    if what=="start" { return start_view(c) }
+    if what=="hint" { return hint_view(c,field(p,1)) }
+    if what=="script" { return page_script(c.settings.shield,c.settings.paused) }
+    if what=="say" {
+        let parts:Vec<str> = []
+        for i in 2..p.len() { parts.push(p[i].clone()) }
+        return fill(say(c.words,field(p,1)),parts)
+    }
+    ""
+}
+fn put(mut out:str,parts:[str]) {
+    for i in 0..parts.len() {
+        if i>0 { out.push("\t") }
+        out.push(clean(parts[i],20000))
+    }
+    out.push("\n")
+}
+
+// Everything about one tab: the toolbar, the menu and the sheet of the site.
+fn state_of(p:Page) -> str { if !p.failed.is_empty() {"wrong"} else if p.url==START {"start"} else if secure(p.url) {"safe"} else {"plain"} }
+fn tab_view(c:Core,id:u64) -> str {
+    let i=page_at(c,id)
+    let out=""
+    if i==c.pages.len() { return out }
+    let p=c.pages[i]
+    let host=if p.url==START {""} else {host_of(p.url)}
+    let paused=c.settings.paused.contains(site_of(host))
+    put(mut out,["id","$id"])
+    put(mut out,["state",state_of(p)])
+    put(mut out,["url",if p.url==START {""} else {p.url.clone()}])
+    put(mut out,["host",bare(host)])
+    put(mut out,["title",title_of(c,p)])
+    put(mut out,["loading",flag(p.loading)])
+    put(mut out,["private",flag(p.secret)])
+    put(mut out,["shield",if !c.settings.shield {"off"} else if paused {"paused"} else {"on"}])
+    put(mut out,["blocked","${p.blocked}"])
+    put(mut out,["count","${count_pages(c,p.secret)}"])
+    put(mut out,["folder","${p.folder}"])
+    put(mut out,["color",color_of(c,p.folder)])
+    put(mut out,["back",back_level(c,i)])
+    put(mut out,["forward",flag(p.life!=.Away && p.seen.at+1<p.seen.urls.len() || !p.after.is_empty())])
+    put(mut out,["marked",flag(is_marked(c,p.url))])
+    put(mut out,["muted",flag(p.muted)])
+    put(mut out,["desktop",flag(p.desktop)])
+    put(mut out,["keep",flag(p.keep)])
+    put(mut out,["unsaved",flag(p.unsaved)])
+    put(mut out,["engine",engine_name(c.settings.engine)])
+    out
+}
+fn bare(host:str) -> str { if host.starts_with("www.") {cut(host,4,host.len())} else {host.clone()} }
+fn title_of(c:Core,p:Page) -> str {
+    if p.url==START { say(c.words,"Ny flik") } else if p.title.is_empty() { bare(host_of(p.url)) } else { p.title.clone() }
+}
+fn is_marked(c:Core,url:str) -> bool { for m in c.marks { if m.url==url { return true } }; false }
+// The place of a folder's colour in the design, or nothing.
+fn color_of(c:Core,folder:u64) -> str {
+    for f in c.folders { if f.id==folder { return "${f.color}" } }
+    ""
+}
+
+// The tabs in their order, the newest last. A folder's line stands before
+// its first tab. `find` leaves out what does not match.
+fn tabs_view(c:Core,secret:bool,find:str) -> str {
+    let out=""
+    put(mut out,["head","${count_pages(c,secret)}","${count_pages(c,!secret)}"])
+    let low=lower(find.trim())
+    let folder:u64=0
+    for p in c.pages {
+        if p.secret!=secret { continue }
+        if !low.is_empty() && !lower(p.title).contains(low) && !lower(p.url).contains(low) { continue }
+        if p.folder!=folder {
+            folder=p.folder
+            for f in c.folders { if f.id==folder {
+                let line:Vec<str> = ["folder","${f.id}",f.name.clone(),"${f.color}",flag(f.shut),"${inside(c,folder)}"]
+                for q in c.pages { if q.folder==folder && line.len()<11 { line.push(bare(host_of(q.url))) } }
+                put(mut out,line)
+            } }
+        }
+        put(mut out,tab_row(c,p))
+    }
+    out
+}
+fn inside(c:Core,folder:u64) -> u64 { let n:u64=0; for p in c.pages { if p.folder==folder { n=n+1 } }; n }
+fn tab_row(c:Core,p:Page) -> Vec<str> {
+    let marks=""
+    if p.id==c.current { marks.push("c") }
+    if p.life!=.Away { marks.push("l") }
+    if p.media { marks.push("s") }
+    if p.muted { marks.push("m") }
+    if p.downloads>0 { marks.push("d") }
+    if p.unsaved { marks.push("u") }
+    if !p.failed.is_empty() { marks.push("e") }
+    if p.keep { marks.push("k") }
+    ["tab","${p.id}",title_of(c,p),if p.url==START {""} else {bare(host_of(p.url))},"${p.folder}",marks]
+}
+
+fn app_view(c:Core) -> str {
+    let out=""
+    put(mut out,["theme",c.settings.theme.clone()])
+    put(mut out,["language",c.language.clone()])
+    put(mut out,["left",flag(c.phone.left)])
+    put(mut out,["slim",flag(c.phone.slim)])
+    put(mut out,["size","${c.phone.size}"])
+    put(mut out,["darken",flag(c.phone.darken)])
+    put(mut out,["warn",flag(c.phone.warn)])
+    put(mut out,["shield",flag(c.settings.shield)])
+    out
+}
+fn start_view(c:Core) -> str {
+    let out=""
+    put(mut out,["clock",flag(c.settings.clock)])
+    if c.settings.marks { for i in 0..c.marks.len() { put(mut out,["mark","$i",c.marks[i].title.clone(),bare(host_of(c.marks[i].url)),c.marks[i].url.clone()]) } }
+    out
+}
+
+// What a text in the field can lead to, the best first. The first line is
+// always what Go does.
+fn hint_view(c:Core,text:str) -> str {
+    let out=""
+    let url=phone_address(text,c.settings.engine)
+    if url.is_empty() { return out }
+    let search=resolve(text,c.settings.engine)==search_url(c.settings.engine,text.trim()) || !is_web(resolve(text,c.settings.engine))
+    if search { put(mut out,["search",text.trim(),fill(say(c.words,"Sök med %1"),[engine_name(c.settings.engine)]),url,"0",""]) }
+    else { put(mut out,["open",display(url),say(c.words,"Öppna adressen"),url,"0",""]) }
+    out
+}

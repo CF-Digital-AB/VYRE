@@ -11,6 +11,7 @@ struct Kept {
     trail:Vec<str> =[]
     at:u64=0
     folder:u64=0
+    used:u64=0            // when it was last on show, only kept on phones
 }
 struct Session { tabs:Vec<Kept> =[], active:u64=0, folders:Vec<Folder> =[] }
 struct Mark { url:str, title:str }
@@ -33,6 +34,7 @@ struct Settings {
 
 const TAB_CAP: u64 = 1000
 const TRAIL_CAP: u64 = 30
+const VISIT_CAP: u64 = 4000
 
 fn clean(s:str,cap:u64) -> str {
     let out=""
@@ -62,6 +64,8 @@ fn session_write(s:Session) -> str {
         // Older versions skip lines they do not know.
         let folder=t.folder
         if folder!=0 { out.push("i\t$folder\n") }
+        let used=t.used
+        if used!=0 { out.push("sedd\t$used\n") }
         let title=clean(t.title,300)
         let scroll=t.scroll
         let awake=if t.awake {1u64} else {0u64}
@@ -80,6 +84,7 @@ fn session_read(text:str) -> Session {
     let lines=text.lines()
     if lines.len()==0 || lines[0].trim()!="VYRE 2" { return s }
     let folder:u64=0
+    let used:u64=0
     for i in 1..lines.len() {
         let p=lines[i].split("\t")
         if p[0]=="aktiv" { s.active=number(field(p,1)); continue }
@@ -89,13 +94,15 @@ fn session_read(text:str) -> Session {
             continue
         }
         if p[0]=="i" { folder=number(field(p,1)); continue }
+        if p[0]=="sedd" { used=number(field(p,1)); continue }
         if p[0]!="flik" || p.len()<6 || p[1].is_empty() || s.tabs.len()>=TAB_CAP { continue }
         let trail:Vec<str> = []
         for k in 6..p.len() { if trail.len()<TRAIL_CAP { trail.push(p[k].clone()) } }
         let at=number(p[5])
         if at>=trail.len() { trail=[]; at=0 }
-        s.tabs.push(Kept { url:p[1].clone(), title:p[2].clone(), scroll:number(p[3]), awake:p[4]=="1", trail, at, folder })
+        s.tabs.push(Kept { url:p[1].clone(), title:p[2].clone(), scroll:number(p[3]), awake:p[4]=="1", trail, at, folder, used })
         folder=0
+        used=0
     }
     if s.active>=s.tabs.len() { s.active=0 }
     s
@@ -165,6 +172,27 @@ fn marks_read(text:str) -> Vec<Mark> {
     out
 }
 
+// What a new user starts with.
+fn first_marks(language:str) -> Vec<Mark> {
+    if language!="sv" {
+        return [
+            Mark { url:"https://www.youtube.com/", title:"YouTube" },
+            Mark { url:"https://www.netflix.com/", title:"Netflix" },
+            Mark { url:"https://www.twitch.tv/", title:"Twitch" },
+            Mark { url:"https://$language.wikipedia.org/", title:"Wikipedia" },
+            Mark { url:"https://www.reddit.com/", title:"Reddit" },
+        ]
+    }
+    [
+        Mark { url:"https://www.youtube.com/", title:"YouTube" },
+        Mark { url:"https://www.svtplay.se/", title:"SVT Play" },
+        Mark { url:"https://www.netflix.com/", title:"Netflix" },
+        Mark { url:"https://www.twitch.tv/", title:"Twitch" },
+        Mark { url:"https://sv.wikipedia.org/", title:"Wikipedia" },
+        Mark { url:"https://www.reddit.com/", title:"Reddit" },
+    ]
+}
+
 fn visit_line(v:Visit) -> str {
     let when=v.when
     let u=clean(v.url,2000)
@@ -229,4 +257,24 @@ fn trail_read(json:str) -> Trail {
     }
     if t.at>=t.urls.len() { return Trail {} }
     t
+}
+
+// The whole way to a page as one list. `seen` is what the engine knows, the
+// others are from before the page was put away. Without `seen` the page itself
+// stands between them.
+fn whole_trail(before:[str],seen:Trail,after:[str],url:str) -> Trail {
+    let r=Trail {}
+    for u in before { r.urls.push(u.clone()) }
+    r.at=r.urls.len()
+    if seen.urls.is_empty() { r.urls.push(url.clone()) }
+    else {
+        r.at=r.at+seen.at
+        for u in seen.urls { r.urls.push(u.clone()) }
+    }
+    for u in after { r.urls.push(u.clone()) }
+    while r.urls.len()>TRAIL_CAP && r.at>0 {
+        let _=r.urls.remove(0) ?? ""
+        r.at=r.at-1
+    }
+    r
 }

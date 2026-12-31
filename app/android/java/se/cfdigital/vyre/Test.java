@@ -1,0 +1,91 @@
+package se.cfdigital.vyre;
+
+import android.content.pm.ApplicationInfo;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+
+/**
+ * Lets a test on the computer steer VYRE and see what it shows. Only in a build of one's own,
+ * which Android calls debuggable, and only when adb has set debug.vyre.test to 1. The released
+ * APK has neither.
+ *
+ * order.txt: lines for the core. The file is taken away when they have been carried out.
+ * state.txt: the views tab, app and tabs, after every change.
+ * lage.txt: what can be touched or read, each with left, top, right, bottom, kind and name.
+ */
+final class Test {
+    private final Main m;
+    private final File folder;
+    private final Handler clock = new Handler(Looper.getMainLooper());
+    private boolean changed = true;
+
+    static boolean wanted(Main m) {
+        if ((m.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return false;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                Runtime.getRuntime().exec(new String[] {"getprop", "debug.vyre.test"}).getInputStream(), StandardCharsets.UTF_8))) {
+            return "1".equals(r.readLine());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    Test(Main m) {
+        this.m = m;
+        folder = m.getFilesDir();
+        clock.post(this::look);
+    }
+
+    /** Called after every order. */
+    void changed() {
+        changed = true;
+    }
+
+    private void look() {
+        if (m.isDestroyed()) return;
+        clock.postDelayed(this::look, 200);
+        try {
+            File order = new File(folder, "order.txt");
+            if (order.exists()) {
+                String[] lines = new String(Files.readAllBytes(order.toPath()), StandardCharsets.UTF_8).split("\n");
+                m.core.turn(lines);
+                changed = true;
+                Files.delete(order.toPath());
+            }
+            StringBuilder places = new StringBuilder();
+            walk(m.root, places);
+            write("lage.txt", places.toString());
+            if (changed || !new File(folder, "state.txt").exists()) write("state.txt", "# tab\n" + m.core.text("tab", 0) + "# app\n" + m.core.text("app") + "# tabs\n" + m.core.text("tabs", 0, "") + "# private\n" + m.core.text("tabs", 1, ""));
+            changed = false;
+        } catch (IOException e) {
+            android.util.Log.w("VYRE", "Test", e);
+        }
+    }
+
+    private void walk(View v, StringBuilder out) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        CharSequence name = v.getContentDescription() != null ? v.getContentDescription() : v instanceof TextView ? ((TextView) v).getText() : "";
+        Rect r = new Rect();
+        if ((name.length() > 0 || v.isClickable() || v instanceof Web) && v.getGlobalVisibleRect(r))
+            out.append(r.left).append(' ').append(r.top).append(' ').append(r.right).append(' ').append(r.bottom).append(' ')
+                    .append(v.isClickable() ? "tap" : "text").append(' ').append(v.getClass().getSimpleName()).append('\t')
+                    .append(name.toString().replace('\n', ' ')).append('\n');
+        if (v instanceof ViewGroup && !(v instanceof Web)) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) walk(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    private void write(String name, String text) throws IOException {
+        File part = new File(folder, name + ".ny");
+        Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        Files.move(part.toPath(), new File(folder, name).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+}

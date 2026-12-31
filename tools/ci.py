@@ -183,7 +183,7 @@ def finish_macos(built, output, temp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("core", "windows", "linux", "macos"))
+    parser.add_argument("target", choices=("core", "windows", "linux", "macos", "android"))
     parser.add_argument("--bootstrap", action="store_true", help="Download and verify a temporary Blood toolchain")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="vyre-") as work:
@@ -193,6 +193,11 @@ def main():
         print(info, flush=True)
         if not info.startswith(f"blood {BLOOD} "):
             raise SystemExit(f"Expected Blood {BLOOD}")
+        if args.target == "android":
+            import android
+            android.settings()
+            print(android.build(compiler))
+            return
         path = temp / "project"
         path.mkdir()
         if args.target == "core":
