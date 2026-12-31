@@ -217,6 +217,22 @@ struct Extra {
     h:i32=600
 }
 fn id_of(x:Extra) -> str { if x.own.is_empty() {x.id.clone()} else {x.own.clone()} }
+// Where a new extension belongs in the list. The name gives its folder, the key
+// gives its id, and whoever has the id gets all that was saved under it. When
+// only one of them is taken, it is another extension that wants the place.
+@derive(Copy)
+struct Meet { at:u64, same:bool }
+fn plugin_meets(list:[Extra],slug:str,id:str) -> Meet {
+    let out=Meet { at:list.len(), same:false }
+    for i in 0..list.len() {
+        let held=id_of(list[i])
+        let named=list[i].slug==slug
+        // One that has been removed has no id and nothing saved.
+        if named && (held.is_empty() || held==id) { if out.at==list.len() { out=Meet { at:i, same:true } } }
+        else if named || held==id { return Meet { at:i, same:false } }
+    }
+    out
+}
 fn extras_write(list:[Extra]) -> str {
     let out="VYRE tillägg 1\n"
     for x in list {

@@ -54,6 +54,14 @@ test "the list of extensions survives" {
     assert l.len()==1 && l[0].slug=="cf-auth-pass" && l[0].id=="abc" && !l[0].on && !l[0].gone && l[0].w==380 && l[0].h==600
     assert extras_read("VYRE tillägg 1\n..\\x\t1\t\t1\t0\n\n").is_empty()
 }
+fn meeting(list:[Extra],slug:str,id:str) -> str { let m=plugin_meets(list,slug,id); let at=m.at; let same=m.same; "$at $same" }
+test "one extension can't take the place of another" {
+    let l:Vec<Extra> = [Extra { slug:"alfa-valv", id:"a", own:"a" },Extra { slug:"borttagen", gone:true },Extra { slug:"tas-bort", id:"c", gone:true }]
+    assert meeting(l,"alfa-valv","a")=="0 true" && meeting(l,"ny","n")=="3 false" && meeting(l,"borttagen","b")=="1 true" && meeting(l,"tas-bort","c")=="2 true"
+    assert meeting(l,"trevlig-klocka","a")=="0 false" && meeting(l,"alfa-valv","b")=="0 false"
+    // The name of one and the key of another.
+    assert meeting(l,"alfa-valv","c")=="0 false" && meeting(l,"borttagen","a")=="0 false" && meeting(l,"borttagen","c")=="2 false"
+}
 test "versions are compared as numbers" {
     assert newer("0.1.16","0.1.15") && newer("0.10","0.9") && newer("1","0.9.9") && !newer("0.1.15","0.1.15") && !newer("0.1","0.1.1")
     assert slug_of("CF-AUTH-PASS")=="cf-auth-pass" && slug_of("  Åäö!  ")=="tillagg" && slug_of("Min  sak 2")=="min-sak-2"

@@ -109,19 +109,48 @@ fn dress_extra(to:str,json:str,slug:str) -> bool needs { Sys } {
     write_file("$to\\manifest.json",plugin_adapted(json,slug,files_in(to,""))) && write_file("$to\\$KEY_FILE",new_secret()) &&
         (p.worker.is_empty() || write_file("$to\\$place$HELP_FILE",HELP))
 }
+// An extension in a folder. Without an id it is none that VYRE can use. The
+// manifest is read once, so what the user was asked about is what is added.
+struct Offer { from:str, json:str="", name:str="", slug:str="", version:str="", id:str="" }
+fn offer_in(from:str) -> Offer needs { Sys } {
+    let o=Offer { from:from.clone(), json:manifest_of(from) }
+    let p=plugin_read(o.json)
+    if !p.third || p.name.is_empty() { return o }
+    o.name=plugin_name(from,o.json)
+    o.slug=slug_of(o.name)
+    o.version=safe_version(p.version)
+    o.id=plugin_id(plugin_key(std.json.Value.parse(o.json) ?? std.json.Value.Null,o.slug))
+    o
+}
+// Those that lie next to the program.
+fn beside_program() -> Vec<Offer> needs { Sys } {
+    let out:Vec<Offer> = []
+    let own=program_folder()
+    for e in list_dir("$own\\tillagg") {
+        let name=e.name.clone()
+        if !e.dir { continue }
+        let o=offer_in("$own\\tillagg\\$name")
+        if !o.id.is_empty() { out.push(o) }
+    }
+    out
+}
+// Why it can't be added, or "".
+fn refusal(b:Browser,o:Offer) -> str {
+    if o.id.is_empty() { return tr(b,"Mappen innehåller inget tillägg som VYRE kan använda") }
+    let m=plugin_meets(b.extras,o.slug,o.id)
+    if m.same || m.at==b.extras.len() { "" } else { fill(tr(b,"%1 har redan det namnet eller den nyckeln. Ta bort det först."),[b.extras[m.at].name.clone()]) }
+}
 // Copies an extension into the profile. The answer is empty when it went well.
-fn add_extra(mut b:Browser,from:str,asked:bool) -> str needs { Sys } {
-    let json=manifest_of(from)
+fn add_extra(mut b:Browser,o:Offer) -> str needs { Sys } {
+    let trouble=refusal(b,o)
+    if !trouble.is_empty() { return trouble }
+    let from=o.from.clone()
+    let json=o.json.clone()
+    let slug=o.slug.clone()
     let p=plugin_read(json)
-    if !p.third || p.name.is_empty() { return tr(b,"Mappen innehåller inget tillägg som VYRE kan använda") }
-    let slug=slug_of(plugin_name(from,json))
-    let version=safe_version(p.version)
-    let k=b.extras.len()
-    for i in 0..b.extras.len() { if b.extras[i].slug==slug { k=i } }
-    if k<b.extras.len() {
-        if !asked && (b.extras[k].gone || !newer(version,b.extras[k].version)) { return "" }
-    } else { b.extras.push(Extra { slug:slug.clone() }) }
-    b.extras[k].version=version
+    let k=plugin_meets(b.extras,slug,o.id).at
+    if k==b.extras.len() { b.extras.push(Extra { slug:slug.clone() }) }
+    b.extras[k].version=o.version.clone()
     let home=extra_home(b,k)
     let to=extra_folder(b,k)
     let f=b.folder.clone()
@@ -165,10 +194,10 @@ fn load_extras(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     b.extras=extras_read(read_file("$f\\tillagg.txt"))
     for k in 0..b.extras.len() { if !b.extras[k].gone { describe_extra(mut b,k); renew_extra(mut b,k) } }
-    let own=program_folder()
-    for e in list_dir("$own\\tillagg") {
-        let name=e.name.clone()
-        if e.dir { let _=add_extra(mut b,"$own\\tillagg\\$name",false) }
+    for o in beside_program() {
+        let m=plugin_meets(b.extras,o.slug,o.id)
+        if m.at<b.extras.len() && (!m.same || b.extras[m.at].gone || !newer(o.version,b.extras[m.at].version)) { continue }
+        let _=add_extra(mut b,o)
     }
 }
 
@@ -482,17 +511,12 @@ fn extra_command(mut b:Browser,n:u64) needs { Sys } {
         tell(mut b,fill(tr(b,if b.synced {"%1 är borttaget"} else {"%1 tas bort när nästa sida öppnas"}),[name.clone()]))
     }
     else if what==3 {
-        let own=program_folder()
-        for e in list_dir("$own\\tillagg") {
-            let place=e.name.clone()
-            let from="$own\\tillagg\\$place"
-            if e.dir && slug_of(plugin_name(from,manifest_of(from)))==b.extras[k].slug { finish_add(mut b,from); return }
-        }
+        for o in beside_program() { if o.slug==b.extras[k].slug { finish_add(mut b,o); return } }
         tell(mut b,tr(b,"Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp."))
     }
 }
-fn finish_add(mut b:Browser,from:str) needs { Sys } {
-    let trouble=add_extra(mut b,from,true)
+fn finish_add(mut b:Browser,o:Offer) needs { Sys } {
+    let trouble=add_extra(mut b,o)
     if !trouble.is_empty() { tell(mut b,trouble); return }
     sync_extras(mut b)
     publish(mut b)
@@ -503,16 +527,31 @@ fn on_extra_gone(mut b:Browser,k:u64,hr:i32) needs { Sys } {
     if k>=b.extras.len() || !b.extras[k].gone { return }
     if hr<0 { tell(mut b,tr(b,"Tillägget kunde inte tas bort. Starta om VYRE och försök igen.")); return }
     b.extras[k].id=""
+    b.extras[k].own=""
     save_extras(b)
     drop_folder(extra_home(b,k))
 }
 fn ask_add(mut b:Browser) needs { Sys } {
     let from=choose_folder(b,tr(b,"Välj mappen med tillägget"))
     if from.is_empty() { return }
-    let json=manifest_of(from)
-    let p=plugin_read(json)
-    let name=plugin_name(from,json)
-    let reach=plugin_reach(json)
-    if p.third && !b.testing && !sure(b,fill(tr(b,"Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på."),[name.clone(),p.version.clone(),tr(b,reach)]),tr(b,"Tillägg")) { return }
-    finish_add(mut b,from)
+    let o=offer_in(from)
+    let trouble=refusal(b,o)
+    // Those next to the program are only taken from there, so that nobody can be
+    // talked into a copy that gets the vault of the real one.
+    for x in beside_program() { if x.slug==o.slug || x.id==o.id { trouble=fill(tr(b,"%1 ligger bredvid VYRE och läggs bara till därifrån"),[x.name.clone()]) } }
+    if !trouble.is_empty() { tell(mut b,trouble); return }
+    if agree(b,question(b,o)) { finish_add(mut b,o) }
+}
+fn question(b:Browser,o:Offer) -> str {
+    let out=fill(tr(b,"Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på."),[o.name.clone(),o.version.clone(),tr(b,plugin_reach(o.json))])
+    let m=plugin_meets(b.extras,o.slug,o.id)
+    if m.at<b.extras.len() && !id_of(b.extras[m.at]).is_empty() { let x=b.extras[m.at]; out.push("\n\n"); out.push(fill(tr(b,"Det ersätter %1 %2 och får allt som det har sparat."),[x.name.clone(),x.version.clone()])) }
+    out
+}
+// A test reads the question from a file and answers in another.
+fn agree(b:Browser,text:str) -> bool needs { Sys } {
+    if !b.testing { return sure(b,text,tr(b,"Tillägg")) }
+    let f=b.folder.clone()
+    let _=write_file("$f\\prov-fraga.txt",text)
+    read_file("$f\\prov-svar.txt").trim()!="nej"
 }
