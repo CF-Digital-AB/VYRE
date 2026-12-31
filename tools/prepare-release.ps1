@@ -41,6 +41,8 @@ try {
         Get-Package 'VYRE-macos-arm64' 'VYRE-*-macos-arm64.zip'
     )
     Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $stage 'extracted')
+    # Packages from an earlier build must not be published with these.
+    Get-ChildItem -Path (Join-Path $root 'build/packages') -Filter 'VYRE-*' -File -ErrorAction Ignore | Remove-Item
     python tools/package.py --extension $dist --exe (Join-Path $stage 'extracted/VYRE/VYRE.exe')
     if ($LASTEXITCODE) { throw 'Packaging failed' }
     foreach ($path in $ready) { Copy-Item -LiteralPath $path, "$path.sha256" -Destination (Join-Path $root 'build/packages') -Force }

@@ -19,12 +19,14 @@ You can also start `./vyre` in the folder without installing it.
 
 ## Turn on the sandbox in Ubuntu
 
-The sandbox keeps a hostile web page away from your files. Ubuntu 23.10 and later stop programs from making one unless they have an AppArmor profile. The script above offers to install one. To do it yourself, install VYRE in `~/.local/bin` and run this in the same folder:
+The sandbox keeps a hostile web page away from your files. Ubuntu 23.10 and later stop programs from making one unless they have an AppArmor profile. The script above offers to install one, and you can run it again to get the question back. To do it yourself, install VYRE with the script first. Then run this in the folder that you extracted, where `vyre.apparmor` is:
 
 ```sh
 sudo install -m644 vyre.apparmor /etc/apparmor.d/vyre
 sudo apparmor_parser -r /etc/apparmor.d/vyre
 ```
+
+The profile fits a home folder directly under `/home`. If yours is somewhere else, or if `~/.local/bin` is a link, first change the path on the line that starts with `profile vyre` in `vyre.apparmor` to what `readlink -f ~/.local/bin/vyre` prints.
 
 If the sandbox does not work, VYRE still starts, and tells you so in the address bar each time. Do not visit sites you do not trust until it is on.
 

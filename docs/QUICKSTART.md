@@ -15,7 +15,7 @@ Run the file that ends in `-setup.exe`. Choose whether VYRE should become the de
 
 The setup program is not signed yet. Windows SmartScreen may therefore say that it protected your PC. Compare the checksum with the published `.sha256` file before you choose **More info** and **Run anyway**.
 
-Run a newer setup program to update. If VYRE is open it is asked to close first, and your tabs are saved. Private windows are closed too.
+Run a newer setup program to update. If VYRE is open it is asked to close first, and your tabs are saved. Private windows are closed too, and their tabs are not saved.
 
 Uninstall under Installed apps in the Windows settings. Your profile stays in %LOCALAPPDATA%\VYRE unless you select **Remove my data as well**.
 
@@ -24,6 +24,8 @@ Uninstall under Installed apps in the Windows settings. Your profile stays in %L
 Windows only lets you choose the default browser yourself. VYRE opens the right page in the Windows settings, and you press **Set default** at the top of it. On Windows 10 you choose VYRE under **Web browser** instead. VYRE asks once. You can change your mind at any time in Settings, also when you use the ZIP.
 
 VYRE.exe remembers the folder that it was in when you made the choice. If you move the ZIP edition, start it once from the new folder.
+
+To remove the ZIP edition, first choose another default browser in the Windows settings. Then run `VYRE.exe --avinstallera` in its folder, and delete the folder. This takes VYRE out of the list of browsers. Your profile stays unless you select **Remove my data as well**.
 
 ## Passwords
 

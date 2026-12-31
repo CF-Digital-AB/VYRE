@@ -37,6 +37,8 @@ KEYS = (UNINSTALL, CLIENT, APP_PATH, r"Software\Classes\VYREHTML", r"Software\Cl
 MAIN, PRIVATE, SETUP = "VYRE8.Main", "VYRE8.Privat", "VYRE8.Setup"
 WENT_WELL, BAD_PACKAGE, STILL_OPEN, NOT_WRITTEN, GAVE_UP = 0, 1, 2, 3, 5
 TAB, ENTER, ESCAPE, SPACE, UP, DOWN = 9, 13, 27, 32, 38, 40
+TRAPS = ("propsys.dll", "profapi.dll", "linkinfo.dll", "cfgmgr32.dll", "cscapi.dll", "edputil.dll", "wldp.dll", "ntmarta.dll",
+         "dwmapi.dll", "version.dll", "uxtheme.dll", "textshaping.dll", "windows.storage.dll", "apphelp.dll", "urlmon.dll")
 
 user, gdi, shell = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32"), ctypes.WinDLL("shell32")
 user.FindWindowExW.restype = wintypes.HWND
@@ -49,7 +51,7 @@ user.CreateWindowExW.restype = wintypes.HWND
 user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, *[ctypes.c_int] * 4,
                                  wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
 for name in ("GetWindowRect", "SetForegroundWindow", "IsWindowVisible", "GetWindowTextW", "PrintWindow", "DestroyWindow",
-             "GetWindowThreadProcessId", "ReleaseDC", "IsWindow"):
+             "GetWindowThreadProcessId", "ReleaseDC", "IsWindow", "GetDpiForWindow"):
     getattr(user, name).argtypes = {"GetWindowRect": [wintypes.HWND, ctypes.POINTER(wintypes.RECT)],
                                     "GetWindowTextW": [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int],
                                     "PrintWindow": [wintypes.HWND, wintypes.HDC, wintypes.UINT],
@@ -120,6 +122,14 @@ def press(hwnd, *keys):
         user.PostMessageW(hwnd, 0x100, key, 1)
         user.PostMessageW(hwnd, 0x101, key, 0xC0000001 - (1 << 32))
         time.sleep(0.25)
+
+
+def double_click(hwnd, x, y):
+    """Two quick clicks at a place in the setup window, given as in app/src/setup.blood."""
+    scale = user.GetDpiForWindow(hwnd) / 96
+    place = int(y * scale) << 16 | int(x * scale)
+    for message, held in ((0x201, 1), (0x202, 0)) * 2:
+        user.PostMessageW(hwnd, message, held, place)
 
 
 def picture(name, hwnd=None):
@@ -354,6 +364,9 @@ def installed(setup, expected, version):
 
 def opens(site):
     follow(site.at + "/first?q=1&b=2")
+    follow(site.at + "/My files/twin?a=1 2")
+    check("two addresses at once open in one VYRE", until(lambda: site.got("/My%20files/twin?a=1%202"), 40) and window(MAIN) and until(lambda: len(windows(MAIN)) == 1 and len(processes()) == 1, 20), (site.seen, site.others, processes()))
+    follow(site.at + "/first?q=1&b=2")
     check("the registered command opens an address", site.got("/first?q=1&b=2"), (site.seen, site.others))
     hwnd = window(MAIN)
     check("the address itself is open, not a copy", until(lambda: "Sidan /first" in title(hwnd), 10) and not site.others, (title(hwnd), site.others))
@@ -510,8 +523,8 @@ def update_in_window(exe, files):
     time.sleep(0.7)
     check("the window says that it is an update", title(hwnd) == "Uppdatera VYRE", title(hwnd))
     picture("40-update", hwnd)
-    press(hwnd, ENTER)
-    check("the update is done from the keyboard", until(lambda: value(UNINSTALL, "DisplayVersion") == "0.10.2", 40))
+    double_click(hwnd, 440, 321)
+    check("the update is done after a double-click", until(lambda: value(UNINSTALL, "DisplayVersion") == "0.10.2", 40))
     time.sleep(1.5)
     picture("41-updated", hwnd)
     check("VYRE was closed for it", not windows(MAIN))
@@ -561,6 +574,9 @@ def remove(folder_file):
     press(hwnd, ESCAPE)
     check("Escape keeps VYRE", until(lambda: process.poll() is not None) and process.returncode == GAVE_UP and PROGRAM.is_file() and has_key(UNINSTALL))
     check("VYRE is open before it is removed", window(MAIN))
+    with (PLACE / "LICENSE").open("rb"):
+        check("a file that is in use stops the removal", run(value(UNINSTALL, "QuietUninstallString")) == NOT_WRITTEN)
+    check("it can be tried again", has_key(UNINSTALL) and PROGRAM.is_file() and (PLACE / "filer.txt").is_file())
     check("the silent uninstaller", run(value(UNINSTALL, "QuietUninstallString")) == WENT_WELL)
     nothing_installed("nothing is left in the registry or as a shortcut", folder=False)
     check("only the user's own file is left in the folder", set(files_in(PLACE)) == {folder_file.name}, sorted(files_in(PLACE)))
@@ -577,7 +593,15 @@ def own_copy_is_gone():
 
 def by_hand(setup, files):
     """The first installation through the window with its own choices, and an uninstallation that removes everything."""
-    process = subprocess.Popen([setup])
+    trap = WORK / "downloads"
+    trap.mkdir()
+    # Working copies of what Windows loads on its own. None of them may be taken from here.
+    system = Path(os.environ["SystemRoot"], "System32")
+    for name in TRAPS:
+        if (system / name).is_file():
+            shutil.copyfile(system / name, trap / name)
+    shutil.copyfile(setup, trap / "setup.exe")
+    process = subprocess.Popen([trap / "setup.exe"])
     hwnd = window(SETUP)
     time.sleep(0.7)
     press(hwnd, ENTER)
@@ -588,6 +612,9 @@ def by_hand(setup, files):
     close_settings()
     time.sleep(1)
     picture("61-installed", hwnd)
+    loaded = script(f"(Get-Process -Id {process.pid}).Modules.FileName").lower().splitlines()
+    foreign = [p for p in loaded if p.startswith(str(trap).lower()) and not p.endswith("setup.exe")]
+    check("no library next to the setup program was loaded", len(loaded) > 20 and not foreign, foreign or len(loaded))
     installed(setup, files, package.version_of("src"))
     check("a new user gets both shortcuts", [s.lower() for s in links()] == [str(PROGRAM).lower()] * 2, links())
     press(hwnd, ESCAPE)

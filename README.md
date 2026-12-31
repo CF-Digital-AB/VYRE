@@ -76,6 +76,8 @@ These are individual measurements on one machine. Memory is the private working 
 
 ## Try it
 
+On a Mac, press **Cmd** instead of Ctrl. History is **Cmd + Y** there.
+
 - **Organize a session.** Choose one row, two rows or a sidebar. Drag tabs into color-coded folders. Press **Ctrl + K** to find a tab.
 - **Pick a search engine.** Qwant is the default. DuckDuckGo, Google, Bing and Yahoo are one click away in Settings (**Ctrl + ,**), next to theme, tab position and language.
 - **Look back, or forget.** **Ctrl + H** shows your history by day. Search it, or clear the last hour, 8 hours, 24 hours, 7 days, 4 weeks or everything.
@@ -106,6 +108,8 @@ The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/release
 | Windows | `%LOCALAPPDATA%\VYRE` |
 | Linux | `~/.local/share/vyre` |
 | macOS | `~/Library/Application Support/VYRE` |
+
+On macOS, WebKit keeps cookies, sign-ins, site data and cache in folders named `se.cfdigital.vyre` under `~/Library/WebKit`, `~/Library/Caches` and `~/Library/HTTPStorages`. To remove them, clear **Cookies, sign-ins and cache** in Settings before you delete VYRE.
 
 ## Build
 

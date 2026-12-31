@@ -152,7 +152,7 @@ fn watch_default(mut b:Browser,now:u64) needs { Sys } {
     if b.usual.times>=3 || now<b.usual.since+FIRST_WAIT { return }
     if b.asleep || full(b) || b.panel.kind!=.Closed || b.pane.open || b.tabs[b.current].loading || b.leaving { return }
     if b.editing && Sys.text_len(b.edit)>0 && !on_start(b) { return }
-    if untouched(now)<3000 || Sys.foreground()!=b.hwnd { return }
+    if untouched()<3000 || Sys.foreground()!=b.hwnd { return }
     b.usual.shown=now
     b.usual.times=b.usual.times+1
     stop_typing(mut b,false)
@@ -165,9 +165,11 @@ fn watch_default(mut b:Browser,now:u64) needs { Sys } {
     redraw_bar(b)
 }
 // How long nobody has touched the mouse or the keyboard, in milliseconds.
-fn untouched(now:u64) -> u64 needs { Sys } {
+fn untouched() -> u64 needs { Sys } {
     let input:[u32;2]=[8,0]
     let _=Sys.last_input(mut input)
+    // Read last, so that it is never before the touch.
+    let now=Sys.ticks()
     (now%4294967296+4294967296-input[1].to_u64())%4294967296
 }
 // A page that takes the keyboard closes the question. If nobody has touched
@@ -175,7 +177,7 @@ fn untouched(now:u64) -> u64 needs { Sys } {
 fn watch_question(mut b:Browser,now:u64) needs { Sys } {
     let open=b.panel.kind==.Menu
     let age=now-b.usual.shown
-    if untouched(now)<age || open && age>=10000 { answered_default(mut b) }
+    if untouched()<age || open && age>=10000 { answered_default(mut b) }
     else if !open { b.usual.shown=0; b.usual.since=now }
 }
 fn answered_default(mut b:Browser) needs { Sys } {

@@ -9,18 +9,26 @@ fn system_start() -> u64 needs { Sys } {
     let c=core_new()
     if bridge_start(c) {c} else {0}
 }
-// Gives the addresses to a window that is already open.
+// Gives the addresses to a window that is already open. A VYRE that is starting
+// or ending has no window, but it holds the lock. The lock is never given back,
+// so Windows does that when the program has ended.
 fn hand_over(name:str,text:str) -> bool needs { Sys } {
-    let other=Sys.find_window(wide(name),0)
-    if other==0 { return false }
-    let _=Sys.allow_front(0xffffffff)
+    let lock=Sys.lock(0,0,wide("$name.Start"))
     let data=raw_text(text)
     let n=wide(text).len()*2
-    // The other window says no while it is in the middle of something.
-    for _ in 0..60 {
+    let until=Sys.ticks()+20000
+    let refused:u64=0
+    while refused<60 && Sys.ticks()<until {
+        let other=Sys.find_window(wide(name),0)
+        if other==0 {
+            if lock==0 || Sys.wait(lock,50)!=258 { return false }
+            continue
+        }
+        let _=Sys.allow_front(0xffffffff)
         let taken:u64=0
         if Sys.send_words(other,0x4a,0,[0x56595245,n,data],2,3000,mut taken)!=0 && taken==1 { return true }
-        if Sys.find_window(wide(name),0)==0 { return false }
+        // The other window says no while it is in the middle of something.
+        refused=refused+1
         Sys.pause(50)
     }
     // Two programs must not write to the same profile.
@@ -60,6 +68,8 @@ fn make_windows(mut b:Browser,name:str) needs { Sys } {
     let h=std.num.min(880,Sys.screen_metric(1)*85/100)
     b.hwnd=Sys.window(0,wide(name),wide("VYRE"),0x02cf0000,-2147483648,-2147483648,w,h,0,0,inst,0)
     put64(c+HWND,b.hwnd)
+    // Links come from ordinary programs also when VYRE was started by an administrator.
+    let _=Sys.let_in(b.hwnd,0x4a,1,0)
     b.dpi=Sys.dpi(b.hwnd).to_i32()
     let _=Sys.set_long(b.hwnd,-21,c)
     b.panel_window=Sys.window(0x08000080,wide(panel),wide(""),0x80000000,0,0,10,10,b.hwnd,0,inst,0)

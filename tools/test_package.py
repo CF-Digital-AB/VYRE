@@ -245,7 +245,10 @@ class Packaging(unittest.TestCase):
         versions = {package.version_of(system) for system in ("src", "linux", "macos")}
         with (package.ROOT / "app/macos/Info.plist").open("rb") as file:
             info = plistlib.load(file)
+        shown = re.search(r'const VERSION: str = "([^"]+)"', (package.ROOT / "app/src/settings.blood").read_text(encoding="utf-8"))[1]
         self.assertEqual(versions, {info["CFBundleShortVersionString"]})
+        self.assertEqual(versions, {info["CFBundleVersion"]})
+        self.assertEqual(versions, {shown})
         self.assertEqual(info["CFBundleExecutable"], "VYRE")
         self.assertEqual(info["CFBundleIconFile"].removesuffix(".icns"), "vyre")
 

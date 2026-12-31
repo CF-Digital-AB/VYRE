@@ -7,6 +7,7 @@ Preview builds are not signed with an Apple developer certificate, so macOS stop
 - Press Cmd + L to enter a web address. Press Cmd + K to find a tab.
 - Press Cmd + , for Settings: search engine, theme, tab position, language, memory and privacy.
 - Press Cmd + Y for history. Press Cmd + F to find text in a page.
+- Press Cmd + Shift + F for game mode, which gives the page the whole screen.
 - Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
 - Click the shield to pause filtering for a site.
 
@@ -16,4 +17,4 @@ Extensions, and with them CF Auth Pass, work only on Windows.
 
 ## Local data
 
-History, favorites, settings and tab information can contain personal data. Never attach a profile to an issue. Use --profil with a new empty directory for tests.
+History, favorites, settings and tab information can contain personal data. They are in ~/Library/Application Support/VYRE. WebKit keeps cookies, sign-ins and cache in folders named se.cfdigital.vyre under ~/Library/WebKit, ~/Library/Caches and ~/Library/HTTPStorages. Clear them in Settings before you delete VYRE. Never attach a profile to an issue. Use --profil with a new empty directory for tests.

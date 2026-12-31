@@ -55,6 +55,12 @@ python tools/package.py --fingerprint 'D:\private\extension\dist\chrome'
 
 After review, update `tools/cf-auth-pass.lock` with the printed version and digest. The digest covers file names and contents. Packaging fails on drift. A matching digest does not replace review.
 
+Then write the licenses of the open source code in the extension anew:
+
+```powershell
+python tools/extension_notices.py 'D:\private' app/vendor/CF-Auth-Pass-NOTICES.txt
+```
+
 ## Test the extracted ZIP
 
 Use a fresh scratch directory and synthetic credentials. These tests run a local page, simulate HTTPS responses and check vault retention. The second test deletes its own synthetic vault.
@@ -70,7 +76,7 @@ python app/tests/extension_check.py $exe $work data
 
 ## Linux and macOS
 
-These packages contain no extension, so the files that CI has built and tested are the release files. `prepare-release.ps1` takes `VYRE-linux-x64`, `VYRE-linux-arm64` and `VYRE-macos-arm64` from the run of the exact release commit and checks them. Each holds an archive and its SHA-256 file. The version is written in `package.blood` for each system and twice in `app/macos/Info.plist`. `tools/test_package.py` fails if they differ.
+These packages contain no extension, so the files that CI has built and tested are the release files. `prepare-release.ps1` takes `VYRE-linux-x64`, `VYRE-linux-arm64` and `VYRE-macos-arm64` from the run of the exact release commit and checks them. Each holds an archive and its SHA-256 file. The version is written in `package.blood` for each system twice in `app/macos/Info.plist` and in `app/src/settings.blood`. `tools/test_package.py` fails if they differ.
 
 The macOS app has an ad hoc signature and is not notarized by Apple, so the first start has to be allowed in System Settings. The Linux program is unsigned.
 

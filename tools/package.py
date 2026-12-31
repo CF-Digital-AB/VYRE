@@ -85,7 +85,7 @@ def documents(guide, notices):
 
 def finish(name, note):
     digest = hashlib.sha256(name.read_bytes()).hexdigest()
-    name.with_name(name.name + ".sha256").write_text(f"{digest}  {name.name}\n", encoding="ascii")
+    name.with_name(name.name + ".sha256").write_text(f"{digest}  {name.name}\n", encoding="ascii", newline="\n")
     print(f"{name.name}  {digest}  {note}")
     return name
 
@@ -99,8 +99,8 @@ def windows_files(exe, extension):
         files = extension_files(extension)
         if fingerprint(files) != PIN.read_text(encoding="ascii").strip():
             raise ValueError("CF Auth Pass differs from the reviewed build")
-    everything = {"VYRE.exe": exe.read_bytes(),
-                  **documents("docs/QUICKSTART.md", (*BLOOD_NOTICES, "WebView2-LICENSE.txt", "WebView2-NOTICE.txt"))}
+    notices = (*BLOOD_NOTICES, "WebView2-LICENSE.txt", "WebView2-NOTICE.txt", *(("CF-Auth-Pass-NOTICES.txt",) if files else ()))
+    everything = {"VYRE.exe": exe.read_bytes(), **documents("docs/QUICKSTART.md", notices)}
     for rel, data in sorted(files.items()):
         everything[PREFIX.removeprefix("VYRE/") + rel] = data
     return everything, files

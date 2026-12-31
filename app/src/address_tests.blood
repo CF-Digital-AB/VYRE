@@ -22,6 +22,8 @@ test "words, numbers and scripts become searches" {
     assert resolve("javascript:alert(1)",g).starts_with("https://www.google.com/search?q=javascript")
     assert resolve("data:text/html,x",g).starts_with("https://www.google.com/search?q=data")
     assert resolve("https://",g).starts_with("https://www.google.com/search")
+    assert resolve("https://a.se/My files/r.pdf?k=1 2",g)=="https://a.se/My%20files/r.pdf?k=1%202"
+    assert resolve("https://a.se some words/x",g).starts_with("https://www.google.com/search")
     assert resolve("a&b","duckduckgo")=="https://duckduckgo.com/?q=a%26b"
     assert resolve("a&b","qwant")=="https://www.qwant.com/?q=a%26b&t=web" && resolve("a b","yahoo")=="https://search.yahoo.com/search?p=a+b"
     for e in engines() { assert search_url(e,"å").starts_with("https://") && search_url(e,"å").contains("%C3%A5") && engine_name(e)!="" }

@@ -16,4 +16,4 @@ The Windows host uses Microsoft's WebView2 Runtime. The runtime is installed sep
 
 The Linux version uses GTK, WebKitGTK, Cairo and Pango from your distribution, and the macOS version uses WebKit and other frameworks that are part of macOS. VYRE does not include copies of them.
 
-CF Auth Pass is a separate proprietary Chrome extension by CF Digital AB. Official portable bundles include its compiled distribution. Its source project, build tools and development files are outside this repository. No permission to redistribute that extension is granted by VYRE's MPL license. The browser builds without it.
+CF Auth Pass is a separate proprietary Chrome extension by CF Digital AB. Official portable bundles include its compiled distribution. Its source project, build tools and development files are outside this repository. No permission to redistribute that extension is granted by VYRE's MPL license. The browser builds without it. The extension contains open source code. Its licenses are in `CF-Auth-Pass-NOTICES.txt` in the notices folder of the Windows packages and under app/vendor in the source tree.

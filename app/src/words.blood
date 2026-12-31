@@ -219,7 +219,7 @@ VYRE är installerat|VYRE is installed|VYRE 已安装|VYRE telah dipasang
 VYRE kunde inte installeras|VYRE could not be installed|VYRE 无法安装|VYRE tidak dapat dipasang
 Installera VYRE|Install VYRE|安装 VYRE|Pasang VYRE
 Uppdatera VYRE|Update VYRE|更新 VYRE|Perbarui VYRE
-Väntar på att VYRE stängs. Flikarna sparas.|Waiting for VYRE to close. Your tabs are saved.|正在等待 VYRE 关闭。标签页会被保存。|Menunggu VYRE ditutup. Tab Anda disimpan.
+Väntar på att VYRE stängs. Flikarna sparas, utom de privata.|Waiting for VYRE to close. Tabs are saved, except private ones.|正在等待 VYRE 关闭。标签页会被保存，隐私窗口除外。|Menunggu VYRE ditutup. Tab disimpan, kecuali yang privat.
 Tar bort filerna|Removing the files|正在删除文件|Menghapus file
 Kopierar filerna|Copying the files|正在复制文件|Menyalin file
 Filen är skadad eller ofullständig. Hämta den igen.|The file is damaged or incomplete. Download it again.|文件已损坏或不完整。请重新下载。|File rusak atau tidak lengkap. Unduh lagi.
@@ -246,7 +246,7 @@ Avinstallera|Uninstall|卸载|Hapus
 Installera|Install|安装|Pasang
 Uppdatera|Update|更新|Perbarui
 Avbryt|Cancel|取消|Batal
-VYRE är öppet och stängs först. Flikarna sparas.|VYRE is open and closes first. Your tabs are saved.|VYRE 正在运行，将先关闭。标签页会被保存。|VYRE sedang terbuka dan akan ditutup dulu. Tab Anda disimpan."#
+VYRE är öppet och stängs först. Flikarna sparas, utom de privata.|VYRE is open and closes first. Tabs are saved, except private ones.|VYRE 正在运行，将先关闭。标签页会被保存，隐私窗口除外。|VYRE akan ditutup dulu. Tab disimpan, kecuali yang privat."#
 
 fn languages() -> Vec<str> { ["sv","en","zh","id"] }
 // What the user sees in the list, in the language itself.

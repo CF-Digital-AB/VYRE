@@ -132,8 +132,8 @@ fn resolve(input:str,engine:str) -> str {
     if low=="vyre://history" || low=="vyre:history" || low=="vyre://historik" { return PAST }
     let scheme=scheme_of(low)
     if scheme=="http" || scheme=="https" {
-        if !low.contains("://") || authority(v).is_empty() || v.contains(" ") { return search_url(engine,v) }
-        return v
+        if !low.contains("://") || authority(v).is_empty() || authority(v).contains(" ") { return search_url(engine,v) }
+        return v.replace(" ","%20")
     }
     if low.starts_with("file:///") || low.starts_with("view-source:http") || low.starts_with("edge://") || low.starts_with("blob:http") { return v }
     if low.len()>3 && low.byte(1)==58 && low.byte(2)==92 { return file_url(v) }
