@@ -11,7 +11,7 @@ Extract the entire ZIP into a new folder. Launch VYRE.exe. Windows 11 with the c
 
 ## Passwords
 
-The official package keeps CF Auth Pass in the tillagg folder next to VYRE.exe. Keep both together. The button next to the address bar opens the vault. On a fresh standard profile, use it to save logins and fill forms on HTTPS pages. The public developer ZIP omits the extension.
+The official package keeps CF Auth Pass in the tillagg folder next to VYRE.exe. Keep both together. The button next to the address bar opens the vault. On a fresh standard profile, use it to save logins, names, addresses and payment cards and fill them on HTTPS pages. It never saves the card security code. The public developer ZIP omits the extension.
 
 Private windows do not load extensions. Disabling an extension preserves its data. Removing it deletes its local data, including any vault. Back up important data first. Use a disposable vault to evaluate preview builds.
 

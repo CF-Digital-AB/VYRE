@@ -37,7 +37,7 @@ These are individual measurements on one machine. Memory is the private working 
 - **Look back, or forget.** **Ctrl + H** shows your history by day. Search it, or clear the last hour, 8 hours, 24 hours, 7 days, 4 weeks or everything.
 - **Pause Shield for a site.** Click the shield in the address bar if filtering breaks the page.
 - **Play full screen.** Press **Ctrl + Shift + F** to enter game mode. WebGL and WebGPU availability depends on your runtime, hardware and driver.
-- **Fill a login.** The bundled edition includes CF Auth Pass as the default password manager for new standard profiles. Click its button beside the address bar. Private windows skip extensions.
+- **Fill logins, addresses and cards.** The bundled edition includes CF Auth Pass as the default password manager for new standard profiles. It never saves the card security code. Click its button beside the address bar. Private windows skip extensions.
 
 [Windows builds](https://github.com/CF-Digital-AB/VYRE/actions/workflows/build.yml) are unsigned **developer snapshots** without CF Auth Pass. [Release packages](https://github.com/CF-Digital-AB/VYRE/releases) include the reviewed Chrome distribution when published. Keep the `tillagg` directory next to `VYRE.exe`. **Removing the extension deletes its local vault.** Disable it to keep your data. Use a disposable vault for preview testing.
 
