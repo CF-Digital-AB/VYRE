@@ -1,0 +1,220 @@
+namespace vyre
+
+// Every text that VYRE shows is written in Swedish in the code. This is what
+// it is called in the other languages: Swedish, English, Chinese, Indonesian.
+// %1 to %4 stand for names and numbers. A new text needs a line here.
+const WORDS: str = r#"Ny flik|New tab|新标签页|Tab baru
+Nytt privat fönster|New private window|新建隐私窗口|Jendela privat baru
+Öppna stängd flik igen|Reopen closed tab|重新打开关闭的标签页|Buka lagi tab yang ditutup
+Sök bland flikar|Search tabs|搜索标签页|Cari tab
+Ctrl+Skift+N|Ctrl+Shift+N|Ctrl+Shift+N|Ctrl+Shift+N
+Ctrl+Skift+T|Ctrl+Shift+T|Ctrl+Shift+T|Ctrl+Shift+T
+Ctrl+Skift+F|Ctrl+Shift+F|Ctrl+Shift+F|Ctrl+Shift+F
+Slå på Shield på %1|Turn on Shield on %1|在 %1 上启用 Shield|Aktifkan Shield di %1
+Pausa Shield på %1|Pause Shield on %1|在 %1 上暂停 Shield|Jeda Shield di %1
+Shield mot reklam och spårning|Shield against ads and tracking|Shield 拦截广告和跟踪|Shield anti iklan dan pelacakan
+Spelläge|Game mode|游戏模式|Mode gim
+Laddade flikar|Loaded tabs|已加载的标签页|Tab yang dimuat
+%1, högst %2|%1, at most %2|%1，最多 %2 个|%1, paling banyak %2
+Snål|Low|节省|Hemat
+Normal|Normal|标准|Normal
+Generös|Generous|宽松|Longgar
+Frigör minne nu|Free memory now|立即释放内存|Bebaskan memori sekarang
+Nedladdningar|Downloads|下载|Unduhan
+Skriv ut|Print|打印|Cetak
+Utvecklarverktyg|Developer tools|开发者工具|Alat pengembang
+Tillägg|Extensions|扩展|Ekstensi
+Inga|None|无|Tidak ada
+%1 på|%1 on|已启用 %1 个|%1 aktif
+På|On|开|Aktif
+Av|Off|关|Nonaktif
+Flikarnas plats|Tab position|标签页位置|Posisi tab
+Till vänster|On the left|左侧|Di kiri
+Två rader vid behov|Two rows when needed|需要时两行|Dua baris bila perlu
+Två rader|Two rows|两行|Dua baris
+En rad|One row|一行|Satu baris
+Utseende|Appearance|外观|Tampilan
+Inställningar|Settings|设置|Setelan
+%1 MB minne i en process. %2 av %3 flikar laddade.|%1 MB memory in one process. %2 of %3 tabs loaded.|1 个进程占用 %1 MB 内存。已加载 %2/%3 个标签页。|Memori %1 MB dalam satu proses. %2 dari %3 tab dimuat.
+%1 MB minne i %4 processer. %2 av %3 flikar laddade.|%1 MB memory in %4 processes. %2 of %3 tabs loaded.|%4 个进程占用 %1 MB 内存。已加载 %2/%3 个标签页。|Memori %1 MB dalam %4 proses. %2 dari %3 tab dimuat.
+Duplicera|Duplicate|复制标签页|Duplikat
+Ladda om|Reload|重新加载|Muat ulang
+Slå på ljudet|Unmute|取消静音|Bunyikan
+Stäng av ljudet|Mute|静音|Bisukan
+Håll alltid laddad|Always keep loaded|始终保持加载|Selalu tetap dimuat
+Frigör minnet|Free the memory|释放内存|Bebaskan memori
+Flytta till %1|Move to %1|移至 %1|Pindahkan ke %1
+Ta ut ur mappen|Take out of the folder|移出文件夹|Keluarkan dari folder
+Ny mapp med fliken|New folder with the tab|用此标签页新建文件夹|Folder baru dengan tab ini
+Stäng|Close|关闭|Tutup
+Stäng alla andra|Close all others|关闭其他标签页|Tutup semua yang lain
+Stäng flikar nedanför|Close tabs below|关闭下方标签页|Tutup tab di bawah
+Stäng flikar till höger|Close tabs to the right|关闭右侧标签页|Tutup tab di kanan
+Ny mapp|New folder|新建文件夹|Folder baru
+Mappens flikar är frigjorda. De laddas igen när du öppnar dem.|The tabs in the folder have been freed. They load again when you open them.|文件夹中的标签页已释放，打开时会重新加载。|Tab dalam folder telah dibebaskan. Tab dimuat lagi saat dibuka.
+Fäll ut|Expand|展开|Bentangkan
+Fäll ihop|Collapse|折叠|Ciutkan
+Ny flik i mappen|New tab in the folder|在文件夹中新建标签页|Tab baru di folder
+Byt namn|Rename|重命名|Ganti nama
+Färg|Color|颜色|Warna
+Lös upp mappen|Remove the folder, keep the tabs|解散文件夹，保留标签页|Bubarkan folder, simpan tab
+Stäng alla flikar i mappen|Close all tabs in the folder|关闭文件夹中的所有标签页|Tutup semua tab di folder
+Blå|Blue|蓝色|Biru
+Turkos|Teal|青色|Toska
+Grön|Green|绿色|Hijau
+Gul|Yellow|黄色|Kuning
+Röd|Red|红色|Merah
+Rosa|Pink|粉色|Merah muda
+Lila|Purple|紫色|Ungu
+Grå|Gray|灰色|Abu-abu
+Skriv mappens namn och tryck Enter|Type the name of the folder and press Enter|输入文件夹名称，然后按 Enter|Ketik nama folder lalu tekan Enter
+Sök med %1|Search with %1|用 %1 搜索|Cari dengan %1
+Sök med %1 eller skriv en adress|Search with %1 or type an address|用 %1 搜索或输入网址|Cari dengan %1 atau ketik alamat
+Öppna|Open|打开|Buka
+Inget hittades|Nothing found|未找到结果|Tidak ada hasil
+En fil laddas fortfarande ner. Vill du avbryta den och stänga VYRE?|A file is still downloading. Do you want to cancel it and close VYRE?|仍有文件正在下载。要取消下载并关闭 VYRE 吗？|Sebuah file masih diunduh. Batalkan unduhan dan tutup VYRE?
+En flik frigjordes. Den laddas igen när du öppnar den.|One tab was freed. It loads again when you open it.|已释放 1 个标签页，打开时会重新加载。|Satu tab dibebaskan. Tab dimuat lagi saat dibuka.
+%1 flikar frigjordes. De laddas igen när du öppnar dem.|%1 tabs were freed. They load again when you open them.|已释放 %1 个标签页，打开时会重新加载。|%1 tab dibebaskan. Tab dimuat lagi saat dibuka.
+Favoriten togs bort|Favorite removed|已删除收藏|Favorit dihapus
+Sparad som favorit|Saved as a favorite|已添加到收藏|Disimpan sebagai favorit
+Vill du ta bort favoriten %1?|Do you want to remove the favorite %1?|要删除收藏 %1 吗？|Hapus favorit %1?
+Favoriter|Favorites|收藏|Favorit
+Öppna en sida först för att se nedladdningarna|Open a page first to see the downloads|请先打开一个网页，再查看下载|Buka halaman dulu untuk melihat unduhan
+Spelläge. Avsluta med Ctrl+Skift+F.|Game mode. Press Ctrl+Shift+F to leave.|游戏模式。按 Ctrl+Shift+F 退出。|Mode gim. Tekan Ctrl+Shift+F untuk keluar.
+Shield är på på %1|Shield is on for %1|Shield 已在 %1 上启用|Shield aktif di %1
+Shield är pausad på %1|Shield is paused on %1|Shield 已在 %1 上暂停|Shield dijeda di %1
+Shield stoppade ett fönster som sidan försökte öppna|Shield stopped a window that the page tried to open|Shield 拦截了网页尝试打开的窗口|Shield menghentikan jendela yang coba dibuka halaman
+Rensa historik|Clear history|清除历史记录|Hapus riwayat
+Historiken är raderad|The history has been deleted|历史记录已删除|Riwayat telah dihapus
+Vill du radera alla kakor, inloggningar, sparade lösenord och cachen i VYRE? Du loggas ut överallt. Det går inte att ångra.|Do you want to delete all cookies, sign-ins, saved passwords and the cache in VYRE? You will be signed out everywhere. This can't be undone.|要删除 VYRE 中的所有 Cookie、登录状态、已保存的密码和缓存吗？您将在所有网站退出登录。此操作无法撤销。|Hapus semua cookie, login, kata sandi tersimpan, dan cache di VYRE? Anda akan keluar dari semua situs. Tindakan ini tidak dapat dibatalkan.
+Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar.|What your extensions have saved, such as password vaults, is kept.|扩展保存的内容（例如密码库）会保留。|Data yang disimpan ekstensi, seperti brankas kata sandi, tetap ada.
+Rensa webbdata|Clear web data|清除网站数据|Hapus data web
+Kakor, inloggningar och cache är raderade|Cookies, sign-ins and cache have been deleted|Cookie、登录状态和缓存已删除|Cookie, login, dan cache telah dihapus
+Webbmotorn startades om|The web engine was restarted|网页引擎已重新启动|Mesin web dimulai ulang
+Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
+VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen.|VYRE is already open but isn't responding. Wait a moment, or end it in Task Manager and try again.|VYRE 已打开但没有响应。请稍候，或在任务管理器中结束它后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau akhiri di Task Manager lalu coba lagi.
+Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extension that VYRE can use|该文件夹中没有 VYRE 可用的扩展|Folder tidak berisi ekstensi yang dapat digunakan VYRE
+Tillägget kunde inte kopieras|The extension could not be copied|无法复制扩展|Ekstensi tidak dapat disalin
+Lägg till %1 igen|Add %1 again|重新添加 %1|Tambahkan %1 lagi
+Öppna %1|Open %1|打开 %1|Buka %1
+Ta bort %1|Remove %1|删除 %1|Hapus %1
+Lägg till från mapp|Add from folder|从文件夹添加|Tambah dari folder
+Tillägg syns inte i privata fönster|Extensions don't show in private windows|扩展不会在隐私窗口中显示|Ekstensi tidak tampil di jendela privat
+Vill du ta bort %1? Allt som tillägget har sparat i VYRE raderas. Det går inte att ångra.|Do you want to remove %1? Everything the extension has saved in VYRE is deleted. This can't be undone.|要删除 %1 吗？该扩展在 VYRE 中保存的所有内容都会被删除。此操作无法撤销。|Hapus %1? Semua yang disimpan ekstensi ini di VYRE akan dihapus. Tindakan ini tidak dapat dibatalkan.
+%1 är borttaget|%1 has been removed|%1 已删除|%1 telah dihapus
+%1 tas bort när nästa sida öppnas|%1 is removed when the next page opens|打开下一个网页时将删除 %1|%1 dihapus saat halaman berikutnya dibuka
+Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp.|The extension is no longer next to VYRE. Choose Add from folder.|VYRE 旁边已没有该扩展。请选择“从文件夹添加”。|Ekstensi tidak lagi ada di samping VYRE. Pilih Tambah dari folder.
+Tillägget är tillagt|The extension has been added|扩展已添加|Ekstensi telah ditambahkan
+Tillägget kunde inte tas bort. Starta om VYRE och försök igen.|The extension could not be removed. Restart VYRE and try again.|无法删除扩展。请重启 VYRE 后重试。|Ekstensi tidak dapat dihapus. Mulai ulang VYRE dan coba lagi.
+Välj mappen med tillägget|Choose the folder with the extension|选择扩展所在的文件夹|Pilih folder berisi ekstensi
+Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på.|Do you want to add %1 %2? The extension can read and change what you see on %3. Only add extensions that you trust.|要添加 %1 %2 吗？该扩展可以读取和更改您在%3上看到的内容。请只添加您信任的扩展。|Tambahkan %1 %2? Ekstensi dapat membaca dan mengubah yang Anda lihat di %3. Hanya tambahkan ekstensi yang Anda percayai.
+alla webbplatser|all websites|所有网站|semua situs web
+vissa webbplatser|some websites|某些网站|beberapa situs web
+inga webbplatser|no websites|任何网站都不|tidak ada situs web
+Privat|Private|隐私|Privat
+Sidan stannade. Tryck F5 för att öppna den igen.|The page stopped. Press F5 to open it again.|网页已停止运行。按 F5 重新打开。|Halaman berhenti. Tekan F5 untuk membukanya lagi.
+Privat fönster. Historik, kakor och filer i cachen försvinner när du stänger det.|Private window. History, cookies and cached files disappear when you close it.|隐私窗口。关闭后，历史记录、Cookie 和缓存文件都会消失。|Jendela privat. Riwayat, cookie, dan file cache hilang saat jendela ditutup.
+söndag|Sunday|星期日|Minggu
+måndag|Monday|星期一|Senin
+tisdag|Tuesday|星期二|Selasa
+onsdag|Wednesday|星期三|Rabu
+torsdag|Thursday|星期四|Kamis
+fredag|Friday|星期五|Jumat
+lördag|Saturday|星期六|Sabtu
+januari|January|1月|Januari
+februari|February|2月|Februari
+mars|March|3月|Maret
+april|April|4月|April
+maj|May|5月|Mei
+juni|June|6月|Juni
+juli|July|7月|Juli
+augusti|August|8月|Agustus
+september|September|9月|September
+oktober|October|10月|Oktober
+november|November|11月|November
+december|December|12月|Desember
+%1 %2 %3|%1, %3 %2|%3%2日 %1|%1, %2 %3
+Sökmotor|Search engine|搜索引擎|Mesin pencari
+Används i adressfältet och på startsidan|Used in the address bar and on the start page|用于地址栏和起始页|Dipakai di bilah alamat dan halaman awal
+%1 · Standard|%1 · Default|%1 · 默认|%1 · Bawaan
+Tema|Theme|主题|Tema
+Som Windows|Match Windows|跟随 Windows|Ikuti Windows
+Ljust|Light|浅色|Terang
+Mörkt|Dark|深色|Gelap
+Två rader används när en inte räcker|The second row is used when one isn't enough|一行放不下时使用第二行|Baris kedua dipakai bila satu tidak cukup
+Klocka och datum på startsidan|Clock and date on the start page|在起始页显示时钟和日期|Jam dan tanggal di halaman awal
+Favoriter på startsidan|Favorites on the start page|在起始页显示收藏|Favorit di halaman awal
+Språk|Language|语言|Bahasa
+Webbsidor byter språk nästa gång VYRE startar|Web pages change language the next time VYRE starts|网页语言将在下次启动 VYRE 时更改|Bahasa halaman web berubah saat VYRE dimulai lagi
+Flikar och minne|Tabs and memory|标签页与内存|Tab dan memori
+Högst %1|At most %1|最多 %1 个|Maks. %1
+Övriga flikar laddas när du öppnar dem|Other tabs load when you open them|其他标签页在打开时加载|Tab lain dimuat saat dibuka
+Öppna förra fönstrets flikar vid start|Open the tabs from last time at startup|启动时打开上次的标签页|Buka tab terakhir saat dimulai
+Integritet|Privacy|隐私|Privasi
+Stoppar reklam och spårning|Stops ads and tracking|拦截广告和跟踪|Menghentikan iklan dan pelacakan
+Shield är pausad på webbplatsen|Shield is paused on this site|Shield 已在此网站暂停|Shield dijeda di situs ini
+Slå på|Turn on|启用|Aktifkan
+Historik|History|历史记录|Riwayat
+Rensa|Clear|清除|Hapus
+Kakor, inloggningar och cache|Cookies, sign-ins and cache|Cookie、登录状态和缓存|Cookie, login, dan cache
+Du loggas ut överallt|You are signed out everywhere|您将在所有网站退出登录|Anda keluar dari semua situs
+Du loggas ut överallt. Tilläggens uppgifter finns kvar|You are signed out everywhere. Extensions keep their data|您将在所有网站退出登录，扩展数据会保留|Anda keluar dari semua situs. Data ekstensi tetap ada
+Formulär och filer|Forms and files|表单与文件|Formulir dan file
+Föreslå namn och adresser i formulär|Suggest names and addresses in forms|在表单中建议姓名和地址|Sarankan nama dan alamat di formulir
+Det du har skrivit förut sparas bara på den här datorn|What you have typed before is only saved on this computer|您填写过的内容仅保存在此电脑上|Yang pernah Anda ketik hanya disimpan di komputer ini
+Nedladdade filer|Downloaded files|下载的文件|File unduhan
+Mappen Hämtade filer i Windows|The Downloads folder in Windows|Windows 的“下载”文件夹|Folder Unduhan di Windows
+Välj mapp|Choose folder|选择文件夹|Pilih folder
+Välj mappen för nedladdade filer|Choose the folder for downloaded files|选择下载文件的保存文件夹|Pilih folder untuk file unduhan
+Syns inte i privata fönster|Not shown in private windows|不在隐私窗口中显示|Tidak tampil di jendela privat
+Ett uppackat Chrome-tillägg|An unpacked Chrome extension|未打包的 Chrome 扩展|Ekstensi Chrome yang belum dikemas
+Om|About|关于|Tentang
+Se besökta sidor och rensa per tid|See visited pages and clear by time|查看访问记录并按时间清除|Lihat riwayat dan hapus per waktu
+Visa|Show|显示|Tampilkan
+Sök i historiken|Search history|搜索历史记录|Cari riwayat
+Välj hur långt tillbaka|Choose how far back|选择时间范围|Pilih seberapa jauh ke belakang
+Senaste timmen|Last hour|过去 1 小时|1 jam terakhir
+8 timmar|8 hours|8 小时|8 jam
+24 timmar|24 hours|24 小时|24 jam
+7 dagar|7 days|7 天|7 hari
+4 veckor|4 weeks|4 周|4 minggu
+Allt|Everything|全部|Semua
+Idag|Today|今天|Hari ini
+Igår|Yesterday|昨天|Kemarin
+Visa fler|Show more|显示更多|Lihat lagi
+Ingen historik än|No history yet|暂无历史记录|Belum ada riwayat
+Inga träffar på %1|No results for %1|没有找到 %1|Tidak ada hasil untuk %1
+Privata fönster sparar ingen historik|Private windows save no history|隐私窗口不保存历史记录|Jendela privat tidak menyimpan riwayat
+Det finns ingen historik från den tiden|There is no history from that time|该时间段没有历史记录|Tidak ada riwayat dari waktu itu
+Vill du radera %1 besök ur historiken (%2)? Det går inte att ångra.|Do you want to delete %1 visits from the history (%2)? This can't be undone.|要从历史记录中删除 %1 次访问（%2）吗？此操作无法撤销。|Hapus %1 kunjungan dari riwayat (%2)? Ini tidak dapat dibatalkan."#
+
+fn languages() -> Vec<str> { ["sv","en","zh","id"] }
+// What the user sees in the list, in the language itself.
+fn language_choices() -> Vec<Choice> {
+    [Choice { title:"Svenska", value:"sv-SE" },Choice { title:"English", value:"en-US" },Choice { title:"简体中文", value:"zh-CN" },Choice { title:"Bahasa Indonesia", value:"id-ID" }]
+}
+// `system` is the language of Windows, as Windows numbers them.
+fn language_of(chosen:str,system:u64) -> str {
+    if chosen=="auto" {
+        let n=system%1024
+        return if n==29 {"sv"} else if n==4 {"zh"} else if n==33 {"id"} else {"en"}
+    }
+    for l in languages() { if chosen==l || chosen.starts_with("$l-") { return l.clone() } }
+    "en"
+}
+fn words_for(language:str) -> Map<str,str> {
+    let out:Map<str,str> = Map.new()
+    let n:u64=0
+    let all=languages()
+    for i in 0..all.len() { if all[i]==language { n=i } }
+    if n==0 { return out }
+    for line in WORDS.lines() { let p=line.split("|"); if p.len()==4 { out.insert(p[0].clone(),p[n].clone()) } }
+    out
+}
+fn say(w:Map<str,str>,s:str) -> str { w.lookup_str(s) ?? s.clone() }
+fn fill(text:str,parts:[str]) -> str {
+    let out=text.clone()
+    let i=parts.len()
+    while i>0 { out=out.replace("%$i",parts[i-1]); i=i-1 }
+    out
+}

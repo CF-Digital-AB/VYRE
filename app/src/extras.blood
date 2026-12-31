@@ -92,7 +92,7 @@ fn describe_extra(mut b:Browser,k:u64) needs { Sys } {
 fn add_extra(mut b:Browser,from:str,asked:bool) -> str needs { Sys } {
     let json=manifest_of(from)
     let p=plugin_read(json)
-    if !p.third || p.name.is_empty() { return "Mappen innehåller inget tillägg som VYRE kan använda" }
+    if !p.third || p.name.is_empty() { return tr(b,"Mappen innehåller inget tillägg som VYRE kan använda") }
     let slug=slug_of(plugin_name(from,json))
     let version=safe_version(p.version)
     let k=b.extras.len()
@@ -113,7 +113,7 @@ fn add_extra(mut b:Browser,from:str,asked:bool) -> str needs { Sys } {
         let place=folder_part(p.worker).replace("/","\\")
         ok=write_file("$to\\$place$HELP_FILE",HELP) && write_file("$to\\$place$WORKER",worker_text(p))
     }
-    if !ok { drop_folder(to); b.extras[k].on=false; return "Tillägget kunde inte kopieras" }
+    if !ok { drop_folder(to); b.extras[k].on=false; return tr(b,"Tillägget kunde inte kopieras") }
     b.extras[k].id=""
     b.extras[k].on=true
     b.extras[k].gone=false
@@ -258,6 +258,7 @@ fn open_box(mut b:Browser,k:u64) needs { Sys } {
     stop_typing(mut b,false)
     close_box(mut b)
     b.pane.open=true
+    b.pane.used=true
     b.pane.extra=k
     place_box(b)
     // It takes the keyboard only if VYRE already has it.
@@ -275,8 +276,7 @@ fn close_box(mut b:Browser) needs { Sys } {
     b.pane.view=0
     let _=Sys.show(b.pane.window,0)
     if controller!=0 {
-        shut_view(b.core,controller)
-        com_drop(b.core,controller)
+        if !keep_engine(mut b,controller,view) { shut_view(b.core,controller); com_drop(b.core,controller) }
         com_drop(b.core,view)
     }
     redraw_bar(b)
@@ -304,6 +304,7 @@ fn box_ready(mut b:Browser,hr:i32,controller:u64) needs { Sys } {
     com_hold(c,controller)
     b.pane.controller=controller
     b.pane.view=view
+    release_engine(mut b)
     let two_=com_as(c,controller,"c979903e-d4ca-4228-92eb-47ee3fa96eab")
     // The colour lies in memory as alpha, red, green, blue.
     let back=bgr(paper(b.dark).panel)
@@ -390,19 +391,26 @@ fn open_extras_menu(mut b:Browser) needs { Sys } {
         let name=if x.name.is_empty() {x.slug.clone()} else {x.name.clone()}
         let version=x.version.clone()
         let base=DO_EXTRA+k*10
-        if x.gone { l.push(Line { icon:"\u{E710}", title:"Lägg till $name igen", act:.Command(base+3) }); continue }
-        if x.on && !x.popup.is_empty() { l.push(Line { icon:"\u{E8A7}", title:"Öppna $name", act:.Command(base) }) }
-        l.push(Line { icon:"\u{EA86}", title:"$name $version", note:onoff(x.on), act:.Command(base+1), on:x.on })
-        l.push(Line { icon:"\u{E74D}", title:"Ta bort $name", act:.Command(base+2) })
+        if x.gone { l.push(Line { icon:"\u{E710}", title:fill(tr(b,"Lägg till %1 igen"),[name.clone()]), act:.Command(base+3) }); continue }
+        if x.on && !x.popup.is_empty() { l.push(Line { icon:"\u{E8A7}", title:fill(tr(b,"Öppna %1"),[name.clone()]), act:.Command(base) }) }
+        l.push(Line { icon:"\u{EA86}", title:"$name $version", note:onoff(b,x.on), act:.Command(base+1), on:x.on })
+        l.push(Line { icon:"\u{E74D}", title:fill(tr(b,"Ta bort %1"),[name.clone()]), act:.Command(base+2) })
         l.push(Line { title:"" })
     }
-    l.push(Line { icon:"\u{E8F4}", title:"Lägg till från mapp", act:.Command(DO_ADD) })
-    l.push(Line { icon:"\u{E946}", title:"Tillägg syns inte i privata fönster" })
-    b.panel=Panel { kind:.Menu, lines:l }
-    show_panel(b)
+    l.push(Line { icon:"\u{E8F4}", title:tr(b,"Lägg till från mapp"), act:.Command(DO_ADD) })
+    l.push(Line { icon:"\u{E946}", title:tr(b,"Tillägg syns inte i privata fönster") })
+    open_list(mut b,move Panel { kind:.Menu, lines:l })
     redraw_bar(b)
 }
 fn sure(b:Browser,text:str,title:str) -> bool needs { Sys } { Sys.message(b.hwnd,wide(text),wide(title),0x134)==6 }
+fn switch_extra(mut b:Browser,k:u64) needs { Sys } {
+    if k>=b.extras.len() { return }
+    b.extras[k].on=!b.extras[k].on
+    close_box(mut b)
+    save_extras(b)
+    sync_extras(mut b)
+    publish(mut b)
+}
 fn extra_command(mut b:Browser,n:u64) needs { Sys } {
     let k=(n-DO_EXTRA)/10
     let what=n%10
@@ -410,22 +418,18 @@ fn extra_command(mut b:Browser,n:u64) needs { Sys } {
     let name=b.extras[k].name.clone()
     if what==0 { open_box(mut b,k); return }
     if what==1 {
-        b.extras[k].on=!b.extras[k].on
-        close_box(mut b)
-        save_extras(b)
-        sync_extras(mut b)
-        publish(mut b)
+        switch_extra(mut b,k)
         open_extras_menu(mut b)
     }
     else if what==2 {
-        if !b.testing && !sure(b,"Vill du ta bort $name? Allt som tillägget har sparat i VYRE raderas. Det går inte att ångra.","Tillägg") { return }
+        if !b.testing && !sure(b,fill(tr(b,"Vill du ta bort %1? Allt som tillägget har sparat i VYRE raderas. Det går inte att ångra."),[name.clone()]),tr(b,"Tillägg")) { return }
         b.extras[k].gone=true
         close_box(mut b)
         save_extras(b)
         sync_extras(mut b)
         publish(mut b)
         redraw(b)
-        tell(mut b,if b.synced {"$name är borttaget"} else {"$name tas bort när nästa sida öppnas"})
+        tell(mut b,fill(tr(b,if b.synced {"%1 är borttaget"} else {"%1 tas bort när nästa sida öppnas"}),[name.clone()]))
     }
     else if what==3 {
         let own=program_folder()
@@ -434,7 +438,7 @@ fn extra_command(mut b:Browser,n:u64) needs { Sys } {
             let from="$own\\tillagg\\$place"
             if e.dir && slug_of(plugin_name(from,manifest_of(from)))==b.extras[k].slug { finish_add(mut b,from); return }
         }
-        tell(mut b,"Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp.")
+        tell(mut b,tr(b,"Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp."))
     }
 }
 fn finish_add(mut b:Browser,from:str) needs { Sys } {
@@ -443,23 +447,23 @@ fn finish_add(mut b:Browser,from:str) needs { Sys } {
     sync_extras(mut b)
     publish(mut b)
     redraw(b)
-    tell(mut b,"Tillägget är tillagt")
+    tell(mut b,tr(b,"Tillägget är tillagt"))
 }
 fn on_extra_gone(mut b:Browser,k:u64,hr:i32) needs { Sys } {
     if k>=b.extras.len() || !b.extras[k].gone { return }
-    if hr<0 { tell(mut b,"Tillägget kunde inte tas bort. Starta om VYRE och försök igen."); return }
+    if hr<0 { tell(mut b,tr(b,"Tillägget kunde inte tas bort. Starta om VYRE och försök igen.")); return }
     b.extras[k].id=""
     save_extras(b)
     drop_folder(extra_home(b,k))
 }
 fn ask_add(mut b:Browser) needs { Sys } {
-    let from=choose_folder(b,"Välj mappen med tillägget")
+    let from=choose_folder(b,tr(b,"Välj mappen med tillägget"))
     if from.is_empty() { return }
     let json=manifest_of(from)
     let p=plugin_read(json)
     let name=plugin_name(from,json)
     let reach=plugin_reach(json)
-    if p.third && !b.testing && !sure(b,"Vill du lägga till $name ${p.version}? Tillägget kan läsa och ändra det du ser på $reach. Lägg bara till tillägg som du litar på.","Tillägg") { return }
+    if p.third && !b.testing && !sure(b,fill(tr(b,"Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på."),[name.clone(),p.version.clone(),tr(b,reach)]),tr(b,"Tillägg")) { return }
     finish_add(mut b,from)
 }
 // The usual Windows dialog for choosing a folder.
@@ -493,6 +497,16 @@ fn choose_folder(b:Browser,title:str) -> str needs { Sys } {
 // Cookies, cache, downloads, forms, passwords, history, settings, local
 // storage, workers, files and WebSQL.
 const WIPE_KINDS: u64 = 0xbf4d
+// The engine keeps a list of its own of what has been visited (0x1000) and
+// downloaded (0x200). VYRE has no use for it, so all of it goes.
+fn forget_view(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let profile=com_object(c,b.tabs[i].view,105)
+    let two_=com_as(c,profile,"fa740d4b-5eae-4344-a8ad-74be31925397")
+    com_drop(c,profile)
+    let _=com(c,two_,10,[0x1200,0])
+    com_drop(c,two_)
+}
 fn wipe(b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let view=b.tabs[i].view

@@ -42,7 +42,7 @@ Use a fresh scratch directory and synthetic credentials. These tests run a local
 ```powershell
 $work = Join-Path $env:TEMP ("vyre-release-" + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
-Expand-Archive .\build\packages\VYRE-0.9.0-windows-x64.zip $work
+Expand-Archive .\build\packages\VYRE-0.10.0-windows-x64.zip $work
 $exe = Join-Path $work 'VYRE\VYRE.exe'
 python app/tests/extension_check.py $exe $work ruta
 python app/tests/extension_check.py $exe $work data

@@ -21,13 +21,13 @@ const DO_MENU: u64 = 17
 const DO_PRIVATE: u64 = 18
 const DO_MEMORY: u64 = 19
 const DO_FREE: u64 = 20
-const DO_ENGINE: u64 = 21
 const DO_THEME: u64 = 22
 const DO_PAUSE: u64 = 23
 const DO_SHIELD: u64 = 24
 const DO_FORGET: u64 = 25
 const DO_WIPE: u64 = 26
-const DO_RESTORE: u64 = 27
+const DO_SETUP: u64 = 27
+const DO_PAST: u64 = 37
 const DO_EXTRAS: u64 = 28
 const DO_ADD: u64 = 29
 const DO_TABS: u64 = 30
@@ -58,7 +58,7 @@ fn redraw_bar(b:Browser) needs { Sys } {
 }
 
 fn show_title(b:Browser) needs { Sys } {
-    let t=b.tabs[b.current].title.clone()
+    let t=title_of(b,b.tabs[b.current])
     let _=Sys.set_text(b.hwnd,wide(if t.is_empty() || b.tabs[b.current].url==START {"VYRE"} else {"$t – VYRE"}))
 }
 fn tell(mut b:Browser,s:str) needs { Sys } {
@@ -135,10 +135,11 @@ fn place_edit(b:Browser) needs { Sys } {
     if !b.editing { let _=Sys.show(b.edit,0); return }
     let f=typing_area(b)
     let middle=f.h>px(b,40)
-    let h=px(b,if middle {24} else {20})
-    let left=px(b,if middle {52} else {40})
-    let _=Sys.send(b.edit,0x30,if middle {b.fonts.name} else {b.fonts.normal},1)
-    let _=Sys.place(b.edit,0,f.x+left,f.y+(f.h-h)/2,f.w-left-px(b,20),h,0x54)
+    let name=naming_in_place(b)
+    let h=px(b,if name {17} else if middle {24} else {20})
+    let left=px(b,if name {9} else if middle {52} else {40})
+    let _=Sys.send(b.edit,0x30,if name {b.fonts.small} else if middle {b.fonts.name} else {b.fonts.normal},1)
+    let _=Sys.place(b.edit,0,f.x+left,f.y+(f.h-h)/2,f.w-left-px(b,if name {9} else {20}),h,0x54)
 }
 fn typed(b:Browser) -> str needs { Sys } {
     let n=Sys.text_len(b.edit)
@@ -146,27 +147,27 @@ fn typed(b:Browser) -> str needs { Sys } {
     let _=Sys.get_text(b.edit,mut v,n+1)
     narrow(v)
 }
-fn start_typing(mut b:Browser,kind:Kind) needs { Sys } {
+fn start_typing(mut b:Browser,kind:Kind,folder:u64=0) needs { Sys } {
     if full(b) { leave_full(mut b) }
     let url=b.tabs[b.current].url.clone()
     close_panel(mut b)
     b.editing=true
-    b.panel=Panel { kind }
-    let text=if kind==.Find || kind==.Name || url==START {""} else {url}
+    b.typed_at=Sys.ticks()
+    b.panel=Panel { kind, folder }
+    let text=if kind==.Past {b.query.clone()} else if kind==.Find || kind==.Name || url==START {""} else {url}
     let _=Sys.set_text(b.edit,wide(text))
     place_edit(b)
     let _=Sys.focus(b.edit)
     let _=Sys.send(b.edit,0xb1,0,-1i64.to_u64())
-    if kind==.Find { suggest(mut b) } else if kind!=.Name { b.panel.kind=.Closed; warm(mut b) }
+    if kind==.Find { suggest(mut b) } else if kind!=.Name && kind!=.Past { b.panel.kind=.Closed; warm(mut b) }
     redraw(b)
 }
 // The name of a folder is written in the address field.
 fn start_name(mut b:Browser,folder:u64) needs { Sys } {
     let at=folder_index(b,folder)
     if at>=b.folders.len() { return }
-    start_typing(mut b,.Name)
-    b.panel.folder=folder
-    b.panel.lines=[Line { icon:"\u{E8B7}", title:"Skriv mappens namn och tryck Enter" }]
+    start_typing(mut b,.Name,folder)
+    if !naming_in_place(b) { b.panel.lines=[Line { icon:"\u{E8B7}", title:tr(b,"Skriv mappens namn och tryck Enter") }] }
     let _=Sys.set_text(b.edit,wide(b.folders[at].name))
     let _=Sys.send(b.edit,0xb1,0,-1i64.to_u64())
     show_panel(b)
@@ -177,13 +178,19 @@ fn finish_name(mut b:Browser) needs { Sys } {
     if at<b.folders.len() && !name.is_empty() { b.folders[at].name=name; touch(mut b) }
 }
 fn stop_typing(mut b:Browser,back:bool) needs { Sys } {
+    close_panel(mut b)
     if b.editing {
         b.editing=false
         let _=Sys.show(b.edit,0)
     }
-    close_panel(mut b)
     if back { focus_page(b) }
     redraw(b)
+}
+// A page that has just loaded often takes the keyboard. It must not take it
+// from somebody who is writing or has just opened a menu. A click on the page
+// still does.
+fn writing(b:Browser) -> bool needs { Sys } {
+    (b.editing || has_menu(b)) && Sys.ticks()<b.typed_at+3000 && Sys.key_now(1)>=0 && Sys.key_now(2)>=0
 }
 fn focus_page(b:Browser) needs { Sys } {
     let t=b.tabs[b.current]
@@ -193,6 +200,7 @@ fn focus_page(b:Browser) needs { Sys } {
 
 fn suggest(mut b:Browser) needs { Sys } {
     if b.panel.kind==.Name { return }
+    if b.panel.kind==.Past { search_past(mut b,typed(b).trim()); return }
     let text=typed(b).trim().clone()
     let find=b.panel.kind==.Find
     let lines:Vec<Line> = []
@@ -202,19 +210,19 @@ fn suggest(mut b:Browser) needs { Sys } {
         let url=resolve(text,b.settings.engine)
         let searching=url==search_url(b.settings.engine,text)
         let name=engine_name(b.settings.engine)
-        lines.push(Line { icon:if searching {"\u{E721}"} else {"\u{E774}"}, title:text.clone(), note:if searching {"Sök med $name"} else {"Öppna"}, act:.Go(url) })
+        lines.push(Line { icon:if searching {"\u{E721}"} else {"\u{E774}"}, title:text.clone(), note:if searching {fill(tr(b,"Sök med %1"),[name.clone()])} else {tr(b,"Öppna")}, act:.Go(url) })
     }
     let seen:Set<str> = Set.new()
     let most:u64=if find {400} else {3}
     for i in 0..b.tabs.len() {
         let t=b.tabs[i]
-        if lines.len()>most || (i==b.current && !find) || (t.url==START && !find) { continue }
+        if lines.len()>most || (i==b.current && !find) || (own_page(t.url) && !find) { continue }
         let at=folder_index(b,t.folder)
         let folder=if at<b.folders.len() {b.folders[at].name.clone()} else {""}
-        if score(words,t.url,"${t.title} $folder")==0 { continue }
+        if score(words,t.url,"${title_of(b,t)} $folder")==0 { continue }
         let _=seen.insert(t.url.clone())
-        let host=if t.url==START {""} else {short_name(t.url)}
-        lines.push(Line { icon:if t.life==.Away {"\u{E708}"} else {"\u{E8A9}"}, title:t.title.clone(), note:if folder.is_empty() {host} else {"$folder · $host"}, act:.Switch(t.id), on:i==b.current })
+        let host=if own_page(t.url) {""} else {short_name(t.url)}
+        lines.push(Line { icon:if t.life==.Away {"\u{E708}"} else {"\u{E8A9}"}, title:title_of(b,t), note:if folder.is_empty() {host} else {"$folder · $host"}, act:.Switch(t.id), on:i==b.current })
     }
     if !find || !words.is_empty() {
         let best:Vec<Line> = []
@@ -229,7 +237,7 @@ fn suggest(mut b:Browser) needs { Sys } {
         }
         for l in best { if lines.len()<(if find {400} else {8}) { lines.push(l.clone()) } }
     }
-    if lines.is_empty() { lines.push(Line { icon:"\u{E721}", title:"Inget hittades" }) }
+    if lines.is_empty() { lines.push(Line { icon:"\u{E721}", title:tr(b,"Inget hittades") }) }
     b.panel=Panel { kind:if find {.Find} else {.Suggest}, lines, pick:if find {0} else {-1} }
     show_panel(b)
 }
@@ -245,14 +253,26 @@ fn rank(mut best:Vec<Line>,mut points:Vec<u64>,n:u64,move l:Line) {
 
 // ------------------------------------------------------------- Panels
 fn show_panel(b:Browser) needs { Sys } {
+    if b.panel.lines.is_empty() { return }
     let a=panel_area(b)
     let p:[i32;2]=[a.x,a.y]
     let _=Sys.to_screen(b.hwnd,mut p)
     let _=Sys.place(b.panel_window,0,p[0],p[1],a.w,a.h,0x50)
     let _=Sys.invalidate(b.panel_window,0,0)
 }
+// A menu has the keyboard while it is open. The arrows then work, and a click on
+// the page is noticed because the page takes the keyboard back.
+fn open_list(mut b:Browser,move p:Panel) needs { Sys } {
+    b.typed_at=Sys.ticks()
+    b.panel=p
+    show_panel(b)
+    let _=Sys.focus(b.hwnd)
+}
+fn has_menu(b:Browser) -> bool { b.panel.kind==.Menu || b.panel.kind==.TabMenu }
 fn close_panel(mut b:Browser) needs { Sys } {
     if b.panel.kind==.Closed { return }
+    // What has been written is kept however the user leaves the field.
+    if b.panel.kind==.Name { finish_name(mut b) }
     b.panel=Panel {}
     let _=Sys.show(b.panel_window,0)
     redraw_bar(b)
@@ -287,19 +307,26 @@ fn take_line(mut b:Browser,i:u64) needs { Sys } {
         .Nothing => {}
         .Go(url) => { stop_typing(mut b,false); go(mut b,b.current,url); after_go(mut b) }
         .Switch(id) => { stop_typing(mut b,false); switch_to(mut b,tab_index(b,id)) }
-        .Command(n) => { stop_typing(mut b,true); command(mut b,n,tab) }
+        // The page gets the keyboard last. It takes a moment to receive it, and
+        // would take it from a field that the command has just opened.
+        .Command(n) => {
+            stop_typing(mut b,false)
+            command(mut b,n,tab)
+            if !b.editing && !b.pane.open && !b.leaving && b.panel.kind==.Closed { focus_page(b) }
+        }
     }
 }
 fn after_go(mut b:Browser) needs { Sys } {
+    turn_page(mut b)
     show_title(b)
     animate(mut b)
     focus_page(b)
     redraw(b)
 }
 
-fn onoff(v:bool) -> str { if v {"På"} else {"Av"} }
+fn onoff(b:Browser,v:bool) -> str { tr(b,if v {"På"} else {"Av"}) }
 fn open_menu(mut b:Browser) needs { Sys } {
-    if b.panel.kind==.Menu { close_panel(mut b); return }
+    if b.panel.kind==.Menu { close_panel(mut b); focus_page(b); return }
     stop_typing(mut b,false)
     let use=memory_use(b)
     let mb=use.bytes/1048576
@@ -309,67 +336,62 @@ fn open_menu(mut b:Browser) needs { Sys } {
     let url=b.tabs[b.current].url.clone()
     let site=site_of(host_of(url))
     let limit=awake_limit(b.settings.memory)
-    let level=if b.settings.memory=="snål" {"Snål"} else if b.settings.memory=="generös" {"Generös"} else {"Normal"}
-    let theme=if b.settings.theme=="ljust" {"Ljust"} else if b.settings.theme=="mörkt" {"Mörkt"} else {"Som Windows"}
+    let level=if b.settings.memory=="snål" {tr(b,"Snål")} else if b.settings.memory=="generös" {tr(b,"Generös")} else {tr(b,"Normal")}
+    let theme=if b.settings.theme=="ljust" {tr(b,"Ljust")} else if b.settings.theme=="mörkt" {tr(b,"Mörkt")} else {tr(b,"Som Windows")}
     let l:Vec<Line> = []
-    l.push(Line { icon:"\u{E710}", title:"Ny flik", note:"Ctrl+T", act:.Command(DO_NEW) })
-    l.push(Line { icon:"\u{E727}", title:"Nytt privat fönster", note:"Ctrl+Skift+N", act:.Command(DO_PRIVATE) })
-    if !b.closed.is_empty() { l.push(Line { icon:"\u{E7A7}", title:"Öppna stängd flik igen", note:"Ctrl+Skift+T", act:.Command(DO_REOPEN) }) }
-    l.push(Line { icon:"\u{E721}", title:"Sök bland flikar", note:"Ctrl+K", act:.Command(DO_FIND) })
+    l.push(Line { icon:"\u{E710}", title:tr(b,"Ny flik"), note:"Ctrl+T", act:.Command(DO_NEW) })
+    l.push(Line { icon:"\u{E727}", title:tr(b,"Nytt privat fönster"), note:tr(b,"Ctrl+Skift+N"), act:.Command(DO_PRIVATE) })
+    if !b.closed.is_empty() { l.push(Line { icon:"\u{E7A7}", title:tr(b,"Öppna stängd flik igen"), note:tr(b,"Ctrl+Skift+T"), act:.Command(DO_REOPEN) }) }
+    l.push(Line { icon:"\u{E721}", title:tr(b,"Sök bland flikar"), note:"Ctrl+K", act:.Command(DO_FIND) })
     l.push(Line { title:"" })
-    if is_web(url) && b.settings.shield { l.push(Line { icon:"\u{EA18}", title:if site_paused(b,url) {"Slå på Shield på $site"} else {"Pausa Shield på $site"}, act:.Command(DO_PAUSE) }) }
-    l.push(Line { icon:"\u{EA18}", title:"Shield mot reklam och spårning", note:onoff(b.settings.shield), act:.Command(DO_SHIELD), on:b.settings.shield })
-    l.push(Line { icon:"\u{E7FC}", title:"Spelläge", note:"Ctrl+Skift+F", act:.Command(DO_GAME) })
-    l.push(Line { icon:"\u{E950}", title:"Laddade flikar", note:"$level, högst $limit", act:.Command(DO_MEMORY) })
-    l.push(Line { icon:"\u{E708}", title:"Frigör minne nu", act:.Command(DO_FREE) })
+    if is_web(url) && b.settings.shield { l.push(Line { icon:"\u{EA18}", title:fill(tr(b,if site_paused(b,url) {"Slå på Shield på %1"} else {"Pausa Shield på %1"}),[site.clone()]), act:.Command(DO_PAUSE) }) }
+    l.push(Line { icon:"\u{EA18}", title:tr(b,"Shield mot reklam och spårning"), note:onoff(b,b.settings.shield), act:.Command(DO_SHIELD), on:b.settings.shield })
+    l.push(Line { icon:"\u{E7FC}", title:tr(b,"Spelläge"), note:tr(b,"Ctrl+Skift+F"), act:.Command(DO_GAME) })
+    l.push(Line { icon:"\u{E950}", title:tr(b,"Laddade flikar"), note:fill(tr(b,"%1, högst %2"),[level.clone(),"$limit"]), act:.Command(DO_MEMORY) })
+    l.push(Line { icon:"\u{E708}", title:tr(b,"Frigör minne nu"), act:.Command(DO_FREE) })
     l.push(Line { title:"" })
-    l.push(Line { icon:"\u{E896}", title:"Nedladdningar", note:"Ctrl+J", act:.Command(DO_DOWNLOADS) })
-    l.push(Line { icon:"\u{E749}", title:"Skriv ut", note:"Ctrl+P", act:.Command(DO_PRINT) })
-    l.push(Line { icon:"\u{E943}", title:"Utvecklarverktyg", note:"F12", act:.Command(DO_TOOLS) })
+    l.push(Line { icon:"\u{E896}", title:tr(b,"Nedladdningar"), note:"Ctrl+J", act:.Command(DO_DOWNLOADS) })
+    if !b.private_mode { l.push(Line { icon:"\u{E81C}", title:tr(b,"Historik"), note:"Ctrl+H", act:.Command(DO_PAST) }) }
+    l.push(Line { icon:"\u{E749}", title:tr(b,"Skriv ut"), note:"Ctrl+P", act:.Command(DO_PRINT) })
+    l.push(Line { icon:"\u{E943}", title:tr(b,"Utvecklarverktyg"), note:"F12", act:.Command(DO_TOOLS) })
     l.push(Line { title:"" })
     if !b.private_mode {
         let n:u64=0
         for x in b.extras { if x.on && !x.gone { n=n+1 } }
-        l.push(Line { icon:"\u{EA86}", title:"Tillägg", note:if n==0 {"Inga"} else {"$n på"}, act:.Command(DO_EXTRAS) })
+        l.push(Line { icon:"\u{EA86}", title:tr(b,"Tillägg"), note:if n==0 {tr(b,"Inga")} else {fill(tr(b,"%1 på"),["$n"])}, act:.Command(DO_EXTRAS) })
     }
-    l.push(Line { icon:"\u{E8A9}", title:"Flikarnas plats", note:if beside(b) {"Till vänster"} else if b.settings.tabs=="två" {"Två rader vid behov"} else {"En rad"}, act:.Command(DO_TABS) })
-    l.push(Line { icon:"\u{E774}", title:"Sökmotor", note:engine_name(b.settings.engine), act:.Command(DO_ENGINE) })
-    l.push(Line { icon:"\u{E706}", title:"Utseende", note:theme, act:.Command(DO_THEME) })
-    l.push(Line { icon:"\u{E81C}", title:"Öppna förra fönstrets flikar vid start", note:onoff(b.settings.restore), act:.Command(DO_RESTORE), on:b.settings.restore })
-    l.push(Line { icon:"\u{E74D}", title:"Rensa historik", act:.Command(DO_FORGET) })
-    l.push(Line { icon:"\u{E74D}", title:"Rensa kakor, inloggningar och cache", act:.Command(DO_WIPE) })
+    l.push(Line { icon:"\u{E8A9}", title:tr(b,"Flikarnas plats"), note:tr(b,if beside(b) {"Till vänster"} else if b.settings.tabs=="två" {"Två rader vid behov"} else {"En rad"}), act:.Command(DO_TABS) })
+    l.push(Line { icon:"\u{E706}", title:tr(b,"Utseende"), note:theme, act:.Command(DO_THEME) })
+    l.push(Line { icon:"\u{E713}", title:tr(b,"Inställningar"), note:"Ctrl+,", act:.Command(DO_SETUP) })
     l.push(Line { title:"" })
     let n=use.processes
-    let word=if n==1 {"process"} else {"processer"}
-    l.push(Line { icon:"\u{E9D9}", title:"$mb MB minne i $n $word. $loaded av $all flikar laddade." })
-    b.panel=Panel { kind:.Menu, lines:l }
-    show_panel(b)
+    l.push(Line { icon:"\u{E9D9}", title:fill(tr(b,if n==1 {"%1 MB minne i en process. %2 av %3 flikar laddade."} else {"%1 MB minne i %4 processer. %2 av %3 flikar laddade."}),["$mb","$loaded","$all","$n"]) })
+    open_list(mut b,move Panel { kind:.Menu, lines:l })
     redraw_bar(b)
 }
 fn open_tab_menu(mut b:Browser,i:u64) needs { Sys } {
     stop_typing(mut b,false)
     let t=b.tabs[i]
     let l:Vec<Line> = []
-    l.push(Line { icon:"\u{E710}", title:"Ny flik", note:"Ctrl+T", act:.Command(DO_NEW) })
-    l.push(Line { icon:"\u{E8C8}", title:"Duplicera", act:.Command(DO_COPY) })
-    l.push(Line { icon:"\u{E72C}", title:"Ladda om", note:"F5", act:.Command(DO_RELOAD) })
-    l.push(Line { icon:if t.muted {"\u{E767}"} else {"\u{E74F}"}, title:if t.muted {"Slå på ljudet"} else {"Stäng av ljudet"}, act:.Command(DO_MUTE), on:t.muted })
-    l.push(Line { icon:"\u{E718}", title:"Håll alltid laddad", note:onoff(t.keep), act:.Command(DO_KEEP), on:t.keep })
-    if i!=b.current && t.life!=.Away { l.push(Line { icon:"\u{E708}", title:"Frigör minnet", act:.Command(DO_AWAY) }) }
+    l.push(Line { icon:"\u{E710}", title:tr(b,"Ny flik"), note:"Ctrl+T", act:.Command(DO_NEW) })
+    l.push(Line { icon:"\u{E8C8}", title:tr(b,"Duplicera"), act:.Command(DO_COPY) })
+    l.push(Line { icon:"\u{E72C}", title:tr(b,"Ladda om"), note:"F5", act:.Command(DO_RELOAD) })
+    l.push(Line { icon:if t.muted {"\u{E767}"} else {"\u{E74F}"}, title:tr(b,if t.muted {"Slå på ljudet"} else {"Stäng av ljudet"}), act:.Command(DO_MUTE), on:t.muted })
+    l.push(Line { icon:"\u{E718}", title:tr(b,"Håll alltid laddad"), note:onoff(b,t.keep), act:.Command(DO_KEEP), on:t.keep })
+    if i!=b.current && t.life!=.Away { l.push(Line { icon:"\u{E708}", title:tr(b,"Frigör minnet"), act:.Command(DO_AWAY) }) }
     l.push(Line { title:"" })
     for f in b.folders {
         if f.id==t.folder { continue }
         let name=f.name.clone()
-        l.push(Line { icon:"\u{E8B7}", title:"Flytta till $name", act:.Command(DO_INTO+f.id) })
+        l.push(Line { icon:"\u{E8B7}", title:fill(tr(b,"Flytta till %1"),[name.clone()]), act:.Command(DO_INTO+f.id) })
     }
-    if t.folder!=0 { l.push(Line { icon:"\u{E8DE}", title:"Ta ut ur mappen", act:.Command(DO_OUT) }) }
-    l.push(Line { icon:"\u{E8F4}", title:"Ny mapp med fliken", act:.Command(DO_GROUP) })
+    if t.folder!=0 { l.push(Line { icon:"\u{E8DE}", title:tr(b,"Ta ut ur mappen"), act:.Command(DO_OUT) }) }
+    l.push(Line { icon:"\u{E8F4}", title:tr(b,"Ny mapp med fliken"), act:.Command(DO_GROUP) })
     l.push(Line { title:"" })
-    l.push(Line { icon:"\u{E711}", title:"Stäng", note:"Ctrl+W", act:.Command(DO_CLOSE) })
-    if b.tabs.len()>1 { l.push(Line { icon:"\u{E711}", title:"Stäng alla andra", act:.Command(DO_ONLY) }) }
-    if i+1<b.tabs.len() { l.push(Line { icon:"\u{E711}", title:if beside(b) {"Stäng flikar nedanför"} else {"Stäng flikar till höger"}, act:.Command(DO_RIGHT) }) }
-    b.panel=Panel { kind:.TabMenu, lines:l, tab:t.id }
-    show_panel(b)
+    l.push(Line { icon:"\u{E711}", title:tr(b,"Stäng"), note:"Ctrl+W", act:.Command(DO_CLOSE) })
+    if b.tabs.len()>1 { l.push(Line { icon:"\u{E711}", title:tr(b,"Stäng alla andra"), act:.Command(DO_ONLY) }) }
+    if i+1<b.tabs.len() { l.push(Line { icon:"\u{E711}", title:tr(b,if beside(b) {"Stäng flikar nedanför"} else {"Stäng flikar till höger"}), act:.Command(DO_RIGHT) }) }
+    open_list(mut b,move Panel { kind:.TabMenu, lines:l, tab:t.id })
 }
 
 // ------------------------------------------------------------- Tabs
@@ -388,6 +410,7 @@ fn wake(mut b:Browser,i:u64) needs { Sys } {
 fn show_tab(mut b:Browser) needs { Sys } {
     let i=b.current
     publish(mut b)
+    turn_page(mut b)
     wake(mut b,i)
     if b.tabs[i].life==.Away { open_view(mut b,i) }
     if b.tabs[i].controller!=0 {
@@ -434,7 +457,7 @@ fn close_tab(mut b:Browser,i:u64) needs { Sys } {
     let active=i==b.current
     if active && b.page_full { leave_full(mut b) }
     if b.tabs.len()==1 && b.tabs[0].url==START { start_leaving(mut b); return }
-    if b.tabs[i].url!=START && !b.tabs[i].url.is_empty() {
+    if !own_page(b.tabs[i].url) && !b.tabs[i].url.is_empty() {
         b.closed.push(keep_tab(b.tabs[i]))
         if b.closed.len()>25 { let _=b.closed.remove(0) ?? Kept { url:"" } }
     }
@@ -515,7 +538,7 @@ fn new_folder(mut b:Browser,i:u64) needs { Sys } {
     let id:u64=1
     for f in b.folders { id=std.num.max(id,f.id+1) }
     let n=b.folders.len()
-    b.folders.push(Folder { id, name:"Ny mapp", color:n%8 })
+    b.folders.push(Folder { id, name:tr(b,"Ny mapp"), color:n%8 })
     leave_folder(mut b,i)
     let at=tab_index(b,b.panel.tab)
     b.tabs[if at<b.tabs.len() {at} else {i}].folder=id
@@ -562,7 +585,7 @@ fn folder_command(mut b:Browser,n:u64,id:u64) needs { Sys } {
         let now=Sys.ticks()
         for i in 0..b.tabs.len() { if b.tabs[i].folder==id && may_leave(look(b,i,now)) { put_away(mut b,i) } }
         redraw_bar(b)
-        tell(mut b,"Mappens flikar är frigjorda. De laddas igen när du öppnar dem.")
+        tell(mut b,tr(b,"Mappens flikar är frigjorda. De laddas igen när du öppnar dem."))
     }
     else if n==DO_DISSOLVE { for i in 0..b.tabs.len() { if b.tabs[i].folder==id { b.tabs[i].folder=0 } }; settle(mut b) }
     else if n==DO_SHUT {
@@ -575,16 +598,15 @@ fn open_folder_menu(mut b:Browser,at:u64) needs { Sys } {
     let f=b.folders[at].clone()
     let color=folder_colors()[f.color%8].clone()
     let l:Vec<Line> = []
-    l.push(Line { icon:if f.shut {"\u{E838}"} else {"\u{E8B7}"}, title:if f.shut {"Fäll ut"} else {"Fäll ihop"}, act:.Command(DO_FOLD) })
-    l.push(Line { icon:"\u{E710}", title:"Ny flik i mappen", act:.Command(DO_FILL) })
-    l.push(Line { icon:"\u{E8AC}", title:"Byt namn", act:.Command(DO_NAME) })
-    l.push(Line { icon:"\u{E790}", title:"Färg", note:color, act:.Command(DO_COLOR) })
-    l.push(Line { icon:"\u{E708}", title:"Frigör minnet", act:.Command(DO_EMPTY) })
+    l.push(Line { icon:if f.shut {"\u{E838}"} else {"\u{E8B7}"}, title:tr(b,if f.shut {"Fäll ut"} else {"Fäll ihop"}), act:.Command(DO_FOLD) })
+    l.push(Line { icon:"\u{E710}", title:tr(b,"Ny flik i mappen"), act:.Command(DO_FILL) })
+    l.push(Line { icon:"\u{E8AC}", title:tr(b,"Byt namn"), act:.Command(DO_NAME) })
+    l.push(Line { icon:"\u{E790}", title:tr(b,"Färg"), note:tr(b,color), act:.Command(DO_COLOR) })
+    l.push(Line { icon:"\u{E708}", title:tr(b,"Frigör minnet"), act:.Command(DO_EMPTY) })
     l.push(Line { title:"" })
-    l.push(Line { icon:"\u{E8DE}", title:"Lös upp mappen", act:.Command(DO_DISSOLVE) })
-    l.push(Line { icon:"\u{E711}", title:"Stäng alla flikar i mappen", act:.Command(DO_SHUT) })
-    b.panel=Panel { kind:.TabMenu, lines:l, folder:f.id }
-    show_panel(b)
+    l.push(Line { icon:"\u{E8DE}", title:tr(b,"Lös upp mappen"), act:.Command(DO_DISSOLVE) })
+    l.push(Line { icon:"\u{E711}", title:tr(b,"Stäng alla flikar i mappen"), act:.Command(DO_SHUT) })
+    open_list(mut b,move Panel { kind:.TabMenu, lines:l, folder:f.id })
 }
 
 fn move_tab(mut b:Browser,from:u64,to:u64) needs { Sys } {
@@ -686,10 +708,13 @@ fn start_leaving(mut b:Browser) needs { Sys } {
     if b.leaving { return }
     for t in b.tabs {
         if t.downloads==0 { continue }
-        if Sys.message(b.hwnd,wide("En fil laddas fortfarande ner. Vill du avbryta den och stänga VYRE?"),wide("VYRE"),0x134)!=6 { return }
+        if Sys.message(b.hwnd,wide(tr(b,"En fil laddas fortfarande ner. Vill du avbryta den och stänga VYRE?")),wide("VYRE"),0x134)!=6 { return }
         break
     }
     b.leaving=true
+    // Even hiding the window waits for the engine, so these two come first.
+    save_session(mut b)
+    end_soon()
     close_box(mut b)
     // The window disappears at once. Saving takes a moment longer.
     let _=Sys.show(b.hwnd,0)
@@ -704,7 +729,7 @@ fn free_memory(mut b:Browser) needs { Sys } {
         if may_leave(look(b,i,now)) { put_away(mut b,i); n=n+1 }
         else if may_sleep(look(b,i,now)) { put_to_sleep(mut b,i) }
     }
-    tell(mut b,if n==1 {"En flik frigjordes. Den laddas igen när du öppnar den."} else {"$n flikar frigjordes. De laddas igen när du öppnar dem."})
+    tell(mut b,if n==1 {tr(b,"En flik frigjordes. Den laddas igen när du öppnar den.")} else {fill(tr(b,"%1 flikar frigjordes. De laddas igen när du öppnar dem."),["$n"])})
 }
 
 fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
@@ -727,11 +752,11 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_FIELD { start_typing(mut b,.Suggest) }
     else if n==DO_FIND { if b.panel.kind==.Find { stop_typing(mut b,true) } else { start_typing(mut b,.Find) } }
     else if n==DO_MARK {
-        if url==START { return }
+        if own_page(url) { return }
         let at=b.marks.len()
         for k in 0..b.marks.len() { if b.marks[k].url==url { at=k } }
-        if at<b.marks.len() { let _=b.marks.remove(at) ?? Mark { url:"", title:"" }; tell(mut b,"Favoriten togs bort") }
-        else { let title=t.title.clone(); b.marks.push(Mark { url, title }); tell(mut b,"Sparad som favorit") }
+        if at<b.marks.len() { let _=b.marks.remove(at) ?? Mark { url:"", title:"" }; tell(mut b,tr(b,"Favoriten togs bort")) }
+        else { let title=t.title.clone(); b.marks.push(Mark { url, title }); tell(mut b,tr(b,"Sparad som favorit")) }
         save_marks(b)
     }
     else if n==DO_RELOAD {
@@ -741,18 +766,18 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
         animate(mut b)
         redraw(b)
     }
-    else if n==DO_BACK || n==DO_FORWARD { step(mut b,i,n==DO_BACK); show_title(b); animate(mut b); focus_page(b); redraw(b) }
+    else if n==DO_BACK || n==DO_FORWARD { step(mut b,i,n==DO_BACK); turn_page(mut b); show_title(b); animate(mut b); focus_page(b); redraw(b) }
     else if n==DO_FULL { if full(b) { leave_full(mut b) } else { set_full(mut b,false,true,false) } }
     else if n==DO_TOOLS { if view!=0 { let _=com(c,view,51,[]) } }
     else if n==DO_PRINT { if view!=0 { let _=com(c,view,114,[0]) } }
     else if n==DO_DOWNLOADS {
-        if view!=0 { let _=com(c,view,91,[]) } else { tell(mut b,"Öppna en sida först för att se nedladdningarna") }
+        if view!=0 { let _=com(c,view,91,[]) } else { tell(mut b,tr(b,"Öppna en sida först för att se nedladdningarna")) }
     }
     else if n==DO_GAME {
         if b.game_mode { leave_full(mut b) } else {
             set_full(mut b,b.page_full,false,true)
             free_memory(mut b)
-            toast(mut b,"Spelläge. Avsluta med Ctrl+Skift+F.")
+            toast(mut b,tr(b,"Spelläge. Avsluta med Ctrl+Skift+F."))
         }
     }
     else if n==DO_MENU { open_menu(mut b) }
@@ -764,15 +789,15 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     }
     else if n==DO_MEMORY { b.settings.memory=next_of(memory_levels(),b.settings.memory); save_settings(b); open_menu(mut b) }
     else if n==DO_FREE { free_memory(mut b); redraw(b) }
-    else if n==DO_ENGINE { b.settings.engine=next_of(engines(),b.settings.engine); save_settings(b); open_menu(mut b) }
-    else if n==DO_THEME { b.settings.theme=next_of(["auto","ljust","mörkt"],b.settings.theme); save_settings(b); apply_theme(mut b); open_menu(mut b) }
-    else if n==DO_TABS { b.settings.tabs=next_of(tab_layouts(),b.settings.tabs); b.first=0; save_settings(b); relayout(mut b); open_menu(mut b) }
+    else if n==DO_THEME { set_choice(mut b,"tema",next_of(["auto","ljust","mörkt"],b.settings.theme)); open_menu(mut b) }
+    else if n==DO_TABS { set_choice(mut b,"flikar",next_of(tab_layouts(),b.settings.tabs)); open_menu(mut b) }
     else if n==DO_EXTRAS { open_extras_menu(mut b) }
     else if n==DO_ADD { ask_add(mut b) }
     else if n==DO_GROUP { new_folder(mut b,i) }
     else if n==DO_OUT { leave_folder(mut b,i); settle(mut b) }
     else if n>=DO_INTO { enter_folder(mut b,i,n-DO_INTO) }
-    else if n==DO_RESTORE { b.settings.restore=!b.settings.restore; save_settings(b); open_menu(mut b) }
+    else if n==DO_SETUP { open_own(mut b,SETUP) }
+    else if n==DO_PAST { open_own(mut b,PAST) }
     else if n==DO_PAUSE {
         if !is_web(url) { return }
         let site=site_of(host_of(url))
@@ -782,22 +807,20 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
         if !paused { left.push(site.clone()) }
         b.settings.paused=left
         renew_pages(mut b)
-        tell(mut b,if paused {"Shield är på på $site"} else {"Shield är pausad på $site"})
+        tell(mut b,fill(tr(b,if paused {"Shield är på på %1"} else {"Shield är pausad på %1"}),[site.clone()]))
     }
     else if n==DO_SHIELD { b.settings.shield=!b.settings.shield; renew_pages(mut b); open_menu(mut b) }
     else if n==DO_FORGET {
-        if Sys.message(b.hwnd,wide("Vill du radera all historik i VYRE? Det går inte att ångra."),wide("Rensa historik"),0x134)!=6 { return }
-        b.visits=[]
-        b.fresh=[]
-        b.closed=[]
-        save_visits(b)
-        tell(mut b,"Historiken är raderad")
+        forget_span(mut b,"allt")
     }
     else if n==DO_WIPE {
-        if view==0 { tell(mut b,"Öppna en sida först och välj sedan att rensa"); return }
-        let spared=if b.extras.is_empty() {""} else {" Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar."}
-        if !b.testing && !sure(b,"Vill du radera alla kakor, inloggningar, sparade lösenord och cachen i VYRE? Du loggas ut överallt. Det går inte att ångra.$spared","Rensa webbdata") { return }
-        wipe(b,i)
+        let spared=if b.extras.is_empty() {""} else {tr(b,"Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar.")}
+        let what=tr(b,"Vill du radera alla kakor, inloggningar, sparade lösenord och cachen i VYRE? Du loggas ut överallt. Det går inte att ångra.")
+        if !b.testing && !sure(b,"$what $spared",tr(b,"Rensa webbdata")) { return }
+        // It takes a page to clear them. If there is none, one is started.
+        for k in 0..b.tabs.len() { if b.tabs[k].view!=0 && b.tabs[k].ready { wipe(b,k); return } }
+        b.wiping=true
+        warm(mut b)
     }
     else if n==DO_COPY { let k=keep_tab(t); let fresh=wake_tab(mut b,k); fresh.opener=b.tabs[i].id; add_tab(mut b,fresh,true) }
     else if n==DO_KEEP { b.tabs[i].keep=!t.keep; touch(mut b) }

@@ -80,7 +80,16 @@ fn home_folder() -> str needs { Sys } {
     "$base\\VYRE"
 }
 
-fn first_marks() -> Vec<Mark> {
+fn first_marks(language:str) -> Vec<Mark> {
+    if language!="sv" {
+        return [
+            Mark { url:"https://www.youtube.com/", title:"YouTube" },
+            Mark { url:"https://www.netflix.com/", title:"Netflix" },
+            Mark { url:"https://www.twitch.tv/", title:"Twitch" },
+            Mark { url:"https://$language.wikipedia.org/", title:"Wikipedia" },
+            Mark { url:"https://www.reddit.com/", title:"Reddit" },
+        ]
+    }
     [
         Mark { url:"https://www.youtube.com/", title:"YouTube" },
         Mark { url:"https://www.svtplay.se/", title:"SVT Play" },
@@ -95,21 +104,30 @@ const VISIT_CAP: u64 = 4000
 fn load_all(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     b.settings=settings_read(read_file("$f\\installningar.txt"))
+    learn_words(mut b)
     b.shield=shield_new(read_file("$f\\shield-egna.txt"))
     let marks=read_file("$f\\favoriter.txt")
-    b.marks=if marks.is_empty() {first_marks()} else {marks_read(marks)}
+    b.marks=if marks.is_empty() {first_marks(language_of(b.settings.language,(Sys.ui_language()%65536).to_u64()))} else {marks_read(marks)}
     if b.private_mode { return }
     load_extras(mut b)
     let text=read_file("$f\\historik.txt",16000000)
     b.visits=visits_read(text,VISIT_CAP)
-    if text.len()>2000000 { save_visits(b) }
+    if text.len()>2000000 { let _=write_file("$f\\historik.txt",log_write(visits_log(text,12000))) }
 }
-fn save_visits(b:Browser) needs { Sys } {
+// The file has every visit. b.visits has each address once, for suggestions.
+fn read_log(mut b:Browser) -> Vec<Visit> needs { Sys } {
+    if b.private_mode { return [] }
     let f=b.folder.clone()
-    let all=""
-    let i=b.visits.len()
-    while i>0 { i=i-1; all.push(visit_line(b.visits[i])) }
-    let _=write_file("$f\\historik.txt",all)
+    flush_visits(mut b)
+    visits_log(read_file("$f\\historik.txt",16000000),200000)
+}
+fn write_log(mut b:Browser,log:[Visit]) needs { Sys } {
+    if b.private_mode { return }
+    let f=b.folder.clone()
+    let text=log_write(log)
+    b.fresh=[]
+    b.visits=visits_read(text,VISIT_CAP)
+    let _=write_file("$f\\historik.txt",text)
 }
 fn save_settings(b:Browser) needs { Sys } {
     let f=b.folder.clone()
@@ -128,7 +146,11 @@ fn save_session(mut b:Browser) needs { Sys } {
     for t in b.tabs { s.tabs.push(keep_tab(t)) }
     s.folders=b.folders.clone()
     if !write_quickly("$f\\flikar.txt",session_write(s)) { touch(mut b) }
-    if b.fresh.is_empty() { return }
+    flush_visits(mut b)
+}
+fn flush_visits(mut b:Browser) needs { Sys } {
+    if b.private_mode || b.fresh.is_empty() { return }
+    let f=b.folder.clone()
     let lines=""
     for v in b.fresh { lines.push(visit_line(v)) }
     b.fresh=[]

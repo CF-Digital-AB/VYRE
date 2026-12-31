@@ -12,7 +12,7 @@ def site(p):
             '/popup': '<title>Förälder</title><button id=b onclick="w=open(\'/child\',\'x\',\'width=300,height=200\')">öppna</button><script>onmessage=e=>document.title=\'Svar \'+e.data</script>',
             '/child': '<title>Barn</title><script>opener.postMessage("inloggad","*");setTimeout(()=>close(),700)</script>',
             '/pushy': '<title>Påträngande</title><script>open("/p77")</script>'}.get(q)
-port, seen = server(site); here = f'http://127.0.0.1:{port}'; cdp = 9411; good = bad = 0
+port, seen = server(site); here = f'http://127.0.0.1:{port}'; cdp = int(os.environ.get('PORT', 9411)); good = bad = 0
 def ok(name, v):
     global good, bad
     print(('ok   ' if v else 'FEL  ') + name, flush=True)
@@ -59,7 +59,7 @@ ok('hela webbmotorn startas om efter krasch', until(lambda: seen.count('/p50') =
 v.do('close'); time.sleep(.3); v.do('reopen'); ok('stängd flik öppnas igen', until(lambda: v.title().startswith('Sida 50')))
 before = [x[1] for x in saved_tabs(folder)]
 second = subprocess.run([exe, '--profil', folder, here + '/p60'], timeout=10); ok('andra starten lämnar över adressen', until(lambda: v.title().startswith('Sida 60')) and second.returncode == 0)
-page(cdp, '/p60').js('scrollTo(0,1200)'); time.sleep(.3); code = v.close(); ok('stängs rent', code == 0)
+page(cdp, '/p60').js('scrollTo(0,1200)'); time.sleep(.3); code = v.close(); ok(f'stängs rent ({code})', code == 0)
 kept = saved_tabs(folder); ok('alla flikar sparades', len(kept) == len(before) + 1 and kept[-1][1].endswith('/p60') and kept[-1][3] == '1200')
 v = start(); p = page(cdp, '/p60'); ok('aktiv flik och scroll återställs', until(lambda: p.js('Math.round(scrollY)') == 1200, 6)); p.close()
 ok('bara den aktiva laddas vid start', len(pages(cdp)) == 1); v.do('before'); ok('en återställd flik laddas när den visas', until(lambda: len(pages(cdp)) == 2)); ok('stängs rent igen', v.close() == 0)

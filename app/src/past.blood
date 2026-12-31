@@ -1,0 +1,87 @@
+namespace vyre
+
+// The history page: every visit in the file, sorted under the day it was made.
+// `day` is written 20261231. The day and the clock are local time.
+struct Seen { url:str, title:str="", day:u64=0, weekday:u64=0, clock:str="" }
+
+// Newest first. The file has the oldest first.
+fn visits_log(text:str,cap:u64) -> Vec<Visit> {
+    let out:Vec<Visit> = []
+    let lines=text.lines()
+    let i=lines.len()
+    while i>0 && out.len()<cap {
+        i=i-1
+        let p=lines[i].split("\t")
+        if p.len()<2 || p[1].is_empty() || number(p[0])==0 { continue }
+        out.push(Visit { url:p[1].clone(), title:field(p,2), when:number(p[0]) })
+    }
+    out
+}
+fn log_write(log:[Visit]) -> str {
+    let out=""
+    let i=log.len()
+    while i>0 { i=i-1; out.push(visit_line(log[i])) }
+    out
+}
+
+// What can be cleared, in seconds back from now. Nothing means all of it.
+fn spans() -> Vec<str> { ["1h","8h","24h","7d","4v","allt"] }
+fn span_seconds(id:str) -> u64 {
+    if id=="1h" { return 3600 }
+    if id=="8h" { return 28800 }
+    if id=="24h" { return 86400 }
+    if id=="7d" { return 604800 }
+    if id=="4v" { return 2419200 }
+    0
+}
+fn span_name(w:Map<str,str>,id:str) -> str {
+    say(w,if id=="1h" {"Senaste timmen"} else if id=="8h" {"8 timmar"} else if id=="24h" {"24 timmar"} else if id=="7d" {"7 dagar"} else if id=="4v" {"4 veckor"} else {"Allt"})
+}
+// A clock that was wrong may have put visits in the future. They count as new.
+fn before(log:[Visit],when:u64) -> Vec<Visit> {
+    let out:Vec<Visit> = []
+    for v in log { if v.when<when { out.push(v.clone()) } }
+    out
+}
+
+fn day_name(w:Map<str,str>,weekday:u64,day:u64,month:u64) -> str {
+    let days=["söndag","måndag","tisdag","onsdag","torsdag","fredag","lördag"]
+    let months=["januari","februari","mars","april","maj","juni","juli","augusti","september","oktober","november","december"]
+    fill(say(w,"%1 %2 %3"),[say(w,days[weekday%7]),"$day",say(w,months[(month+11)%12])])
+}
+fn capital(s:str) -> str { if s.is_empty() || s.byte(0)>=128 { return s.clone() }; let first=cut(s,0,1).upper(); let rest=cut(s,1,s.len()); "$first$rest" }
+fn day_head(w:Map<str,str>,s:Seen,today:u64,yesterday:u64) -> Row {
+    let name=day_name(w,s.weekday,s.day%100,s.day/100%100)
+    let year=s.day/10000
+    if s.day==today { return head_row(say(w,"Idag"),name) }
+    if s.day==yesterday { return head_row(say(w,"Igår"),name) }
+    head_row(if year==today/10000 {capital(name)} else {let n=capital(name); "$n $year"})
+}
+
+// `list` has the newest first, and `more` says that it was cut short.
+fn past_rows(w:Map<str,str>,list:[Seen],query:str,more:bool,private_mode:bool,today:u64,yesterday:u64) -> Vec<Row> {
+    let out:Vec<Row> = [Row { sort:.Title, title:say(w,"Historik") }]
+    if private_mode {
+        out.push(head_row(""))
+        out.push(Row { sort:.Text, title:say(w,"Privata fönster sparar ingen historik") })
+        return out
+    }
+    out.push(Row { sort:.Search, title:say(w,"Sök i historiken"), key:"sökord", value:query.clone() })
+    out.push(head_row(say(w,"Rensa historik"),say(w,"Välj hur långt tillbaka")))
+    let choices:Vec<Choice> = []
+    for id in spans() { choices.push(Choice { title:span_name(w,id), value:id.clone() }) }
+    out.push(Row { sort:.Buttons, title:"", key:"rensa", choices })
+    if list.is_empty() {
+        out.push(head_row(""))
+        out.push(Row { sort:.Text, title:if query.is_empty() {say(w,"Ingen historik än")} else {fill(say(w,"Inga träffar på %1"),[query.clone()])} })
+        return out
+    }
+    let day:u64=0
+    for s in list {
+        if s.day!=day { day=s.day; out.push(day_head(w,s,today,yesterday)) }
+        let d=s.day
+        out.push(Row { sort:.Visit, title:if s.title.is_empty() {display(s.url)} else {s.title.clone()}, note:short_name(s.url), key:"$d", value:s.url.clone(), clock:s.clock.clone() })
+    }
+    if more { out.push(press_row("","","fler",say(w,"Visa fler"))) }
+    out
+}

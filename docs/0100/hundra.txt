@@ -1,0 +1,15 @@
+tomt fönster                            1.8 MB arbetsminne      4.2 MB privat    1 processer
+1 flikar öppnade                      112.2 MB arbetsminne    184.4 MB privat    8 processer
+10 flikar öppnade                     596.4 MB arbetsminne    815.4 MB privat   17 processer
+50 flikar öppnade                     437.9 MB arbetsminne    687.7 MB privat   13 processer
+öppna 100 sidor efter varandra: 30.7 s
+100 flikar direkt efter               634.2 MB arbetsminne    925.2 MB privat   19 processer
+100 flikar efter 16 s                 414.8 MB arbetsminne    568.7 MB privat   12 processer
+laddade sidor: 5 sparade flikar: 100
+processor i vila: 11.20 % av en kärna
+frigjord flik 4 läsbar igen efter 356 ms
+frigjord flik 41 läsbar igen efter 316 ms
+efter "Frigör minne nu"               276.3 MB arbetsminne    456.3 MB privat    8 processer
+avslutas: 0
+start med 100 sparade flikar: fönster efter 31 ms
+omstart med 100 flikar                170.7 MB arbetsminne    263.1 MB privat    8 processer

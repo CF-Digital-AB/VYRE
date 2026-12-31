@@ -18,7 +18,7 @@ u.SendMessageTimeoutW.argtypes = [w.HANDLE, w.UINT, w.WPARAM, w.LPARAM, w.UINT, 
 u.PostMessageW.argtypes = [w.HANDLE, w.UINT, w.WPARAM, w.LPARAM]
 k.OpenProcess.restype = w.HANDLE; k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
 DO = dict(new=1, close=2, reopen=3, next=4, before=5, field=6, find=7, mark=8, reload=9, back=10, forward=11, full=12, game=16, menu=17,
-          memory=19, free=20, engine=21, theme=22, pause=23, shield=24, wipe=26, extras=28, add=29, tabs=30, copy=40, keep=41, mute=42, only=44, group=46, out=47,
+          memory=19, free=20, theme=22, pause=23, shield=24, wipe=26, setup=27, past=37, forget=25, extras=28, add=29, tabs=30, copy=40, keep=41, mute=42, only=44, group=46, out=47,
           fold=60, name=61, color=62, fill=63, empty=64, dissolve=65, shut=66, switch=1000, places=1001, extra=2000, into=5000)
 
 

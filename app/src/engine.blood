@@ -74,7 +74,7 @@ const ENVIRONMENT: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
 fn start_engine(mut b:Browser) needs { Sys } {
     if b.environment!=0 || b.starting || b.engine_failed { return }
     b.starting=true
-    let options=options_new("",b.settings.language,"120.0.2210.55")
+    let options=options_new("",web_language(b),"120.0.2210.55")
     let folder=b.folder.clone()
     let data=raw_text("$folder\\WebView2")
     let handler=handler_new(b.core,ON_ENGINE,0)
@@ -85,7 +85,7 @@ fn start_engine(mut b:Browser) needs { Sys } {
 fn engine_missing(mut b:Browser) needs { Sys } {
     b.starting=false
     b.engine_failed=true
-    let _=Sys.message(b.hwnd,wide("Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats."),wide("VYRE"),0x30)
+    let _=Sys.message(b.hwnd,wide(tr(b,"Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.")),wide("VYRE"),0x30)
 }
 
 fn engine_ready(mut b:Browser,hr:i32,result:u64) needs { Sys } {
@@ -99,7 +99,7 @@ fn engine_ready(mut b:Browser,hr:i32,result:u64) needs { Sys } {
 
 // Starts a page for the tab. The answer comes later, in view_ready.
 fn open_view(mut b:Browser,i:u64) needs { Sys } {
-    if b.tabs[i].life!=.Away || b.tabs[i].url==START && b.tabs[i].request==0 { return }
+    if b.tabs[i].life!=.Away || own_page(b.tabs[i].url) && b.tabs[i].request==0 { return }
     b.tabs[i].life=.Opening
     b.tabs[i].loading=true
     b.tabs[i].started=Sys.ticks()
@@ -119,11 +119,11 @@ fn make_view(b:Browser,i:u64) needs { Sys } {
 // so that it is ready when the address is.
 fn warm(mut b:Browser) needs { Sys } {
     let i=b.current
-    if b.tabs[i].url!=START || b.tabs[i].life!=.Away { return }
+    if !own_page(b.tabs[i].url) || b.tabs[i].life!=.Away { return }
     b.tabs[i].life=.Opening
     if b.environment==0 { start_engine(mut b) } else { make_view(b,i) }
 }
-fn page_shown(t:Tab) -> bool { t.controller!=0 && t.url!=START }
+fn page_shown(t:Tab) -> bool { t.controller!=0 && !own_page(t.url) }
 
 fn listen(c:u64,object:u64,slot:u64,kind:u64,tab:u64) needs { Sys } {
     let handler=handler_new(c,kind,tab)
@@ -157,13 +157,8 @@ fn view_ready(mut b:Browser,id:u64,hr:i32,controller:u64) needs { Sys } {
     b.tabs[i].controller=controller
     b.tabs[i].view=view
     b.tabs[i].life=.Awake
-    let plain=com_object(c,view,3)
-    let s=com_as(c,plain,SETTINGS)
-    com_drop(c,plain)
-    let _=com(c,s,16,[0])
-    let _=com(c,s,26,[if b.private_mode || own_vault(b) {0} else {1}])
-    let _=com(c,s,28,[if b.private_mode {0} else {1}])
-    com_drop(c,s)
+    release_engine(mut b)
+    prepare_view(b,view)
     listen(c,view,7,ON_START,id)
     listen(c,view,11,ON_ADDRESS,id)
     listen(c,view,13,ON_HISTORY,id)
@@ -196,10 +191,24 @@ fn view_ready(mut b:Browser,id:u64,hr:i32,controller:u64) needs { Sys } {
     if !b.synced { sync_extras(mut b) }
     if b.tabs[i].muted { let _=com(c,view,84,[1]) }
     place_view(b,i)
-    let front=i==b.current && b.tabs[i].url!=START
+    let front=i==b.current && !own_page(b.tabs[i].url)
     let _=com(c,controller,4,[if front {1} else {0}])
     if front && !b.editing { let _=com(c,controller,12,[0]) }
     if !front { b.tabs[i].hidden=Sys.ticks() }
+}
+fn prepare_view(b:Browser,view:u64) needs { Sys } {
+    let c=b.core
+    let plain=com_object(c,view,3)
+    let s=com_as(c,plain,SETTINGS)
+    com_drop(c,plain)
+    let _=com(c,s,16,[0])
+    let _=com(c,s,26,[if b.private_mode || own_vault(b) {0} else {1}])
+    let _=com(c,s,28,[if b.private_mode || !b.settings.forms {0} else {1}])
+    com_drop(c,s)
+    if b.private_mode || b.settings.downloads.is_empty() { return }
+    let profile=com_object(c,view,105)
+    let _=com_write(c,profile,7,b.settings.downloads)
+    com_drop(c,profile)
 }
 fn first_page(mut b:Browser,i:u64) needs { Sys } {
     if b.tabs[i].ready { return }
@@ -216,7 +225,9 @@ fn first_page(mut b:Browser,i:u64) needs { Sys } {
         let _=com(c,deferral,3,[])
         com_drop(c,deferral)
         com_drop(c,request)
-    } else if b.tabs[i].url!=START { let _=com_write(c,view,5,b.tabs[i].url) }
+    } else if !own_page(b.tabs[i].url) { let _=com_write(c,view,5,b.tabs[i].url) }
+    if b.wiping { b.wiping=false; wipe(b,i) }
+    if b.forgetting { b.forgetting=false; forget_view(b,i) }
 }
 
 fn view_top(b:Browser) -> i32 { if full(b) {0} else {bar_height(b)} }
@@ -305,10 +316,26 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
     b.tabs[i].stamp=b.tabs[i].stamp+1
     b.tabs[i].resume=b.tabs[i].scroll>0
     if controller!=0 {
-        shut_view(c,controller)
-        com_drop(c,controller)
+        if !keep_engine(mut b,controller,view) { shut_view(c,controller); com_drop(c,controller) }
         com_drop(c,view)
     }
+}
+// The whole engine ends with its last page, and an extension then forgets
+// everything it only keeps in memory, such as that its vault is open. So once
+// an extension has been used, the last page stays: hidden and empty.
+fn keep_engine(mut b:Browser,controller:u64,view:u64) -> bool needs { Sys } {
+    if !b.pane.used || b.pane.keeper!=0 || b.pane.controller!=0 || b.leaving || b.done || b.environment==0 { return false }
+    for t in b.tabs { if t.controller!=0 { return false } }
+    let _=com(b.core,controller,4,[0])
+    let _=com_write(b.core,view,5,"about:blank")
+    b.pane.keeper=controller
+    true
+}
+fn release_engine(mut b:Browser) needs { Sys } {
+    if b.pane.keeper==0 { return }
+    shut_view(b.core,b.pane.keeper)
+    com_drop(b.core,b.pane.keeper)
+    b.pane.keeper=0
 }
 fn drop_request(mut b:Browser,i:u64) needs { Sys } {
     if b.tabs[i].request==0 { return }
@@ -334,13 +361,13 @@ fn put_to_sleep(mut b:Browser,i:u64) needs { Sys } {
 fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
     if url.is_empty() { return }
     let was=b.tabs[i].url.clone()
-    if url==START {
-        if was!=START {
+    if own_page(url) {
+        if was!=url {
             put_away(mut b,i)
             if !was.is_empty() { b.tabs[i].before.push(was); b.tabs[i].after=[] }
         }
-        b.tabs[i].url=START.clone()
-        b.tabs[i].title="Ny flik"
+        b.tabs[i].url=url.clone()
+        b.tabs[i].title=short_name(url)
         b.tabs[i].scroll=0
         drop_icon(mut b,i)
         touch(mut b)
@@ -349,8 +376,8 @@ fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
     b.tabs[i].scroll=0
     b.tabs[i].resume=false
     if b.tabs[i].view!=0 {
-        if was==START {
-            b.tabs[i].before.push(START.clone())
+        if own_page(was) {
+            b.tabs[i].before.push(was)
             b.tabs[i].after=[]
             place_view(b,i)
             let _=com(b.core,b.tabs[i].controller,4,[1])
@@ -360,8 +387,8 @@ fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
         if b.tabs[i].ready { let _=com_write(b.core,b.tabs[i].view,5,url) }
         b.tabs[i].url=url.clone()
     } else {
-        if b.tabs[i].life==.Away || was==START {
-            if was==START || was.is_empty() {
+        if b.tabs[i].life==.Away || own_page(was) {
+            if was.is_empty() {
                 // The start page is a place to go back to.
                 b.tabs[i].before.push(START.clone())
             } else { b.tabs[i].before.push(was) }

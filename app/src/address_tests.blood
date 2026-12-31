@@ -9,7 +9,7 @@ test "addresses and searches are told apart" {
     assert resolve("192.168.1.1",g)=="http://192.168.1.1"
     assert resolve("räksmörgås.se",g)=="https://räksmörgås.se"
     assert resolve("",g)==""
-    assert resolve("vyre://start",g)==START
+    assert resolve("vyre://start",g)==START && resolve("VYRE://Settings",g)==SETUP && resolve("vyre://inställningar",g)==SETUP && own_page(SETUP) && !own_page("https://a.se")
     assert resolve(r"C:\Mina filer\a#1.html",g)=="file:///C:/Mina%20filer/a%231.html"
 }
 test "words, numbers and scripts become searches" {
@@ -22,6 +22,8 @@ test "words, numbers and scripts become searches" {
     assert resolve("data:text/html,x",g).starts_with("https://www.google.com/search?q=data")
     assert resolve("https://",g).starts_with("https://www.google.com/search")
     assert resolve("a&b","duckduckgo")=="https://duckduckgo.com/?q=a%26b"
+    assert resolve("a&b","qwant")=="https://www.qwant.com/?q=a%26b&t=web" && resolve("a b","yahoo")=="https://search.yahoo.com/search?p=a+b"
+    for e in engines() { assert search_url(e,"å").starts_with("https://") && search_url(e,"å").contains("%C3%A5") && engine_name(e)!="" }
 }
 test "the host is found even when the address tries to hide it" {
     assert host_of("https://bank.se@evil.example/x")=="evil.example"

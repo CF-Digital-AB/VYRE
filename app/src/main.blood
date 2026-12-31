@@ -23,6 +23,9 @@ fn shortcut(mut b:Browser,vk:u64) -> bool needs { Sys } {
         else if vk==0x44 && !shift { n=DO_MARK }
         else if vk==0x4e { n=if shift {DO_PRIVATE} else {DO_NEW} }
         else if vk==0x4a && !shift { n=DO_DOWNLOADS }
+        else if vk==0xbc && !shift { n=DO_SETUP }
+        else if vk==0x48 && !shift { n=DO_PAST }
+        else if vk==0x46 && !shift && on_past(b) && !b.private_mode { start_typing(mut b,.Past); return true }
         else if vk==0x46 && shift { n=DO_GAME }
         else if vk==0x52 && !shift || vk==0x74 { n=DO_RELOAD }
         else if vk>=0x31 && vk<=0x38 && !shift { switch_to(mut b,numbered_tab(b,vk-0x31)); return true }
@@ -48,8 +51,9 @@ fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
     let edit=target==b.edit
     if msg==258 {
         // Typing anywhere on the start page begins a search.
-        if edit || !on_start(b) || vk<33 || held(0x11) && !held(0x12) { return false }
-        start_typing(mut b,.Suggest)
+        let past=on_past(b) && !b.private_mode
+        if edit || !on_start(b) && !past || vk<33 || held(0x11) && !held(0x12) { return false }
+        start_typing(mut b,if past {.Past} else {.Suggest})
         let _=Sys.send(b.edit,258,vk,0)
         return true
     }
@@ -57,11 +61,14 @@ fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
         if vk==0x28 { move_pick(mut b,1); return true }
         if vk==0x26 { move_pick(mut b,-1); return true }
         if vk==0x0d && b.panel.pick>=0 { take_line(mut b,b.panel.pick.to_u64()); return true }
+        // Escape leaves the name of a folder as it was.
+        if vk==0x1b && b.panel.kind==.Name { b.panel.folder=0 }
+        if vk==0x1b && b.panel.kind==.Past { search_past(mut b,"") }
         if vk==0x1b { if edit && b.panel.kind==.Suggest { close_panel(mut b) } else { stop_typing(mut b,true) }; return true }
         if vk==0x2e && held(0x10) && b.panel.pick>=0 && b.panel.kind==.Suggest { forget_line(mut b); return true }
     }
     if edit && msg==256 {
-        if vk==0x0d && b.panel.kind==.Name { finish_name(mut b); stop_typing(mut b,true); return true }
+        if vk==0x0d && (b.panel.kind==.Name || b.panel.kind==.Past) { stop_typing(mut b,true); return true }
         if vk==0x0d {
             let url=resolve(typed(b),b.settings.engine)
             if url.is_empty() { return true }
@@ -80,20 +87,16 @@ fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
         if !url.is_empty() { stop_typing(mut b,false); open_new(mut b,url) }
         return true
     }
+    if msg==256 && target==b.hwnd && !b.editing && on_list(b) && setup_key(mut b,vk) { return true }
     if vk==0x1b && b.game_mode { return false }
     shortcut(mut b,vk)
 }
 fn forget_line(mut b:Browser) needs { Sys } {
     let l=b.panel.lines[b.panel.pick.to_u64()].clone()
     if l.act is .Go(url) {
-        for i in 0..b.visits.len() {
-            if b.visits[i].url==url {
-                let _=b.visits.remove(i) ?? Visit { url:"", title:"" }
-                b.fresh=[]
-                save_visits(b)
-                break
-            }
-        }
+        let left:Vec<Visit> = []
+        for v in read_log(mut b) { if v.url!=url { left.push(v.clone()) } }
+        write_log(mut b,left)
         suggest(mut b)
     }
 }
@@ -103,7 +106,7 @@ fn point(lp:u64) -> [i32;2] { [low_word(lp),low_word(lp/65536)] }
 
 fn set_hot(mut b:Browser,code:u64) needs { Sys } {
     if b.hot==code { return }
-    let page=(b.hot>=HOT_CENTER && b.hot<HOT_ROW) || (code>=HOT_CENTER && code<HOT_ROW)
+    let page=(b.hot>=HOT_CENTER && b.hot<HOT_ROW) || (code>=HOT_CENTER && code<HOT_ROW) || (b.hot>=HOT_ITEM && b.hot<HOT_FOLDER) || (code>=HOT_ITEM && code<HOT_FOLDER)
     b.hot=code
     if page { redraw(b) } else { redraw_bar(b) }
 }
@@ -133,6 +136,7 @@ fn on_move(mut b:Browser,x:i32,y:i32) needs { Sys } {
     }
     set_hot(mut b,hit(b,x,y))
     if b.hot==HOT_EDGE { let _=Sys.set_cursor(Sys.cursor(0,32644)) }
+    if b.hot==HOT_NOTE { let _=Sys.set_cursor(Sys.cursor(0,32649)) }
 }
 // The slot under the pointer while something is dragged. Outside the tabs it
 // is the nearest one, so that a tab can be pulled past the ends.
@@ -205,8 +209,8 @@ fn drag_folder(mut b:Browser,x:i32,y:i32) needs { Sys } {
 }
 fn on_press(mut b:Browser,x:i32,y:i32) needs { Sys } {
     let code=hit(b,x,y)
-    let kind=b.panel.kind
-    if kind!=.Closed && code!=HOT_MENU { close_panel(mut b) }
+    let menu=has_menu(b)
+    if b.panel.kind!=.Closed && code!=HOT_MENU { close_panel(mut b) }
     b.pressed=code
     b.press_x=x
     b.press_y=y
@@ -214,7 +218,7 @@ fn on_press(mut b:Browser,x:i32,y:i32) needs { Sys } {
     b.dragging=false
     if code==HOT_EDGE || code>=HOT_FOLDER && code<HOT_TAB { let _=Sys.capture(b.hwnd) }
     // The press that closed the box must not open it again.
-    if code>=HOT_EXTRA && code<HOT_FOLDER && b.pane.extra==code-HOT_EXTRA && Sys.ticks()<b.pane.closed_at+400 { b.pressed=0 }
+    if code>=HOT_EXTRA && code<HOT_ITEM && b.pane.extra==code-HOT_EXTRA && Sys.ticks()<b.pane.closed_at+400 { b.pressed=0 }
     if code>=HOT_TAB && code<HOT_SHUT {
         switch_to(mut b,code-HOT_TAB)
         b.pressed=HOT_TAB+b.current
@@ -227,7 +231,7 @@ fn on_press(mut b:Browser,x:i32,y:i32) needs { Sys } {
         return
     }
     if code==HOT_CENTER { b.pressed=0; if !b.editing { start_typing(mut b,.Suggest) }; return }
-    if b.editing { stop_typing(mut b,true) }
+    if b.editing { stop_typing(mut b,true) } else if menu && code!=HOT_MENU { focus_page(b) }
     redraw_bar(b)
 }
 fn on_release(mut b:Browser,x:i32,y:i32) needs { Sys } {
@@ -239,7 +243,15 @@ fn on_release(mut b:Browser,x:i32,y:i32) needs { Sys } {
     let _=Sys.uncapture()
     if code==HOT_EDGE { save_settings(b); return }
     if code>=HOT_FOLDER && code<HOT_TAB {
-        if !dragged && same { folder_command(mut b,DO_FOLD,b.folders[code-HOT_FOLDER].id) }
+        if !dragged && same {
+            // The second click of two changes the name instead.
+            let id=b.folders[code-HOT_FOLDER].id
+            let twice=b.folded==id && Sys.ticks()<b.folded_at+500
+            folder_command(mut b,DO_FOLD,id)
+            b.folded=if twice {0} else {id}
+            b.folded_at=Sys.ticks()
+            if twice { start_name(mut b,id); return }
+        }
         set_hot(mut b,hit(b,x,y))
         return
     }
@@ -249,10 +261,12 @@ fn on_release(mut b:Browser,x:i32,y:i32) needs { Sys } {
         let url=b.marks[code-HOT_MARK].url.clone()
         if held(0x11) { open_new(mut b,url) } else { go(mut b,b.current,url); after_go(mut b) }
     }
+    else if code==HOT_NOTE { if held(0x11) { open_new(mut b,NOTE_APP) } else { go(mut b,b.current,NOTE_APP); after_go(mut b) } }
+    else if code>=HOT_ITEM && code<HOT_FOLDER { b.focus=-1; use_item(mut b,code-HOT_ITEM) }
     else if code>=HOT_EXTRA { if b.pane.open && b.pane.extra==code-HOT_EXTRA { close_box(mut b); focus_page(b) } else { open_box(mut b,code-HOT_EXTRA) } }
     else if code==HOT_BACK { command(mut b,DO_BACK,0) }
     else if code==HOT_FORWARD { command(mut b,DO_FORWARD,0) }
-    else if code==HOT_RELOAD { if !on_start(b) { command(mut b,DO_RELOAD,0) } }
+    else if code==HOT_RELOAD { if !on_own(b) { command(mut b,DO_RELOAD,0) } }
     else if code==HOT_SHIELD { if b.settings.shield { command(mut b,DO_PAUSE,0) } else { command(mut b,DO_SHIELD,0) } }
     else if code==HOT_STAR { command(mut b,DO_MARK,0) }
     else if code==HOT_MENU { command(mut b,DO_MENU,0) }
@@ -279,17 +293,22 @@ fn on_other_button(mut b:Browser,msg:u64,wp:u64,x:i32,y:i32) -> bool needs { Sys
             let t=new_tab(mut b,url)
             add_tab(mut b,t,false)
         }
+        else if code==HOT_NOTE { let t=new_tab(mut b,NOTE_APP); add_tab(mut b,t,false) }
+        else if code>=HOT_ITEM && code<HOT_FOLDER {
+            let url=visit_at(b,code-HOT_ITEM)
+            if !url.is_empty() { let t=new_tab(mut b,url); add_tab(mut b,t,false) }
+        }
         return true
     }
     if msg==0x205 {
         if code>=HOT_SHUT { open_tab_menu(mut b,code-HOT_SHUT) }
         else if code>=HOT_TAB { open_tab_menu(mut b,code-HOT_TAB) }
         else if code>=HOT_FOLDER { open_folder_menu(mut b,code-HOT_FOLDER) }
-        else if code>=HOT_EXTRA { open_extras_menu(mut b) }
+        else if code>=HOT_EXTRA && code<HOT_ITEM { open_extras_menu(mut b) }
         else if code>=HOT_MARK && code<HOT_ROW {
             let i=code-HOT_MARK
             let name=b.marks[i].title.clone()
-            if Sys.message(b.hwnd,wide("Vill du ta bort favoriten $name?"),wide("Favoriter"),0x124)==6 {
+            if Sys.message(b.hwnd,wide(fill(tr(b,"Vill du ta bort favoriten %1?"),[name.clone()])),wide(tr(b,"Favoriter")),0x124)==6 {
                 let _=b.marks.remove(i) ?? Mark { url:"", title:"" }
                 save_marks(b)
                 redraw(b)
@@ -313,6 +332,7 @@ fn on_wheel(mut b:Browser,wp:u64,lp:u64) needs { Sys } {
     }
     let p=point(lp)
     let _=Sys.to_client(b.hwnd,mut p)
+    if on_list(b) && p[1]>=bar_height(b) && p[0]>=side_width(b) { let y=b.scroll; scroll_setup(mut b,if up {y-110} else {y+110}); return }
     if p[1]<0 || p[1]>=tools_top(b) && p[0]>=side_width(b) { return }
     let list=slots(b)
     for _ in 0..3 {
@@ -414,7 +434,7 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
         answer(c,0)
         if wp%65536!=0 && wp/65536==0 && !b.editing { focus_page(b) }
     }
-    else if msg==7 { if b.editing { let _=Sys.focus(b.edit) } else if page_shown(b.tabs[b.current]) { focus_page(b) }; answer(c,0) }
+    else if msg==7 { if b.editing { let _=Sys.focus(b.edit) } else if !has_menu(b) && page_shown(b.tabs[b.current]) { focus_page(b) }; answer(c,0) }
     else if msg==0x10 { start_leaving(mut b); answer(c,0) }
     else if msg==0x11 { save_session(mut b); answer(c,1) }
     else if msg==0x16 { if wp!=0 { save_session(mut b) } }
@@ -435,8 +455,8 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     else if msg==0x111 {
         if lp==b.edit && b.editing {
             let what=wp/65536%65536
-            if what==0x300 { suggest(mut b) }
-            else if what==0x200 { if b.panel.kind==.Name { finish_name(mut b) }; stop_typing(mut b,false) }
+            if what==0x300 { b.typed_at=Sys.ticks(); suggest(mut b) }
+            else if what==0x200 { if !writing(b) { stop_typing(mut b,false) } }
         }
         answer(c,0)
     }
@@ -499,6 +519,19 @@ fn write_places(b:Browser) needs { Sys } {
         let id=if c.slot.head {c.slot.folder} else {c.slot.tab}
         out.push(place_line(if c.slot.head {"mapp"} else {"flik"},id,a))
     }
+    if on_list(b) {
+        let rows=setup_rows(b)
+        let all=setup_places(b)
+        for i in 0..all.len() {
+            let r=rows[all[i].row]
+            let key=r.key.clone()
+            let value=(if r.sort==.Segments {r.choices[all[i].choice].value} else if r.sort==.Buttons {r.choices[all[i].choice].value} else if r.sort==.Visit && all[i].choice==1 {"bort"} else if r.sort==.Visit {display(r.value)} else {r.value}).replace(" ","_").replace(":",";")
+            let now=if r.sort==.Segments {r.choices[all[i].choice].value==r.value} else {r.on}
+            out.push(place_line("val:$key:$value:$now",i,place_area(b,all[i])))
+        }
+    }
+    if on_start(b) && roomy(b) { out.push(place_line("cfnote",0,note_area(b))) }
+    if b.editing { out.push(place_line("skriv",0,typing_area(b))) }
     for i in 0..extra_buttons(b).len() { out.push(place_line("tillagg",extra_buttons(b)[i],extra_area(b,i))) }
     out.push(place_line("ny",0,new_area(b,cells(b))))
     out.push(place_line("meny",0,menu_area(b)))
@@ -673,8 +706,8 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         b.tabs[i].downloads=b.tabs[i].downloads+1
     }
     else if kind==ON_DOWNLOADED { if e.b!=0 && com_int(c,e.b,16)!=0 && b.tabs[i].downloads>0 { b.tabs[i].downloads=b.tabs[i].downloads-1 } }
-    else if kind==ON_FOCUS { if i==b.current && (b.editing || b.panel.kind!=.Closed) && b.panel.kind!=.Toast { if b.panel.kind==.Name { finish_name(mut b) }; stop_typing(mut b,false) } }
-    else if kind==ON_CLEARED { tell(mut b,"Kakor, inloggningar och cache är raderade") }
+    else if kind==ON_FOCUS { if i==b.current && (b.editing || b.panel.kind!=.Closed) && b.panel.kind!=.Toast { if writing(b) { let _=Sys.focus(if b.editing {b.edit} else {b.hwnd}) } else { stop_typing(mut b,false) } } }
+    else if kind==ON_CLEARED { tell(mut b,tr(b,"Kakor, inloggningar och cache är raderade")) }
 }
 
 fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
@@ -690,7 +723,7 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     if !asked && shielded(b,b.tabs[i].url) {
         let _=com(c,args,6,[1])
         b.tabs[i].blocked=b.tabs[i].blocked+1
-        tell(mut b,"Shield stoppade ett fönster som sidan försökte öppna")
+        tell(mut b,tr(b,"Shield stoppade ett fönster som sidan försökte öppna"))
         return
     }
     let t=new_tab(mut b,url)
@@ -714,7 +747,7 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     com_hold(c,args)
     t.request=args
     t.deferral=deferral
-    if url.is_empty() || url=="about:blank" { t.title="Ny flik" }
+    if url.is_empty() || url=="about:blank" { t.title=tr(b,"Ny flik") }
     add_tab(mut b,t,true)
 }
 
@@ -724,12 +757,17 @@ fn page_failed(mut b:Browser,i:u64,what:i32) needs { Sys } {
         close_box(mut b)
         b.synced=false
         shut_orphans(mut b,0)
+        // Nothing in the stopped engine is worth keeping.
+        let used=b.pane.used
+        b.pane.used=false
         for k in 0..b.tabs.len() { put_away(mut b,k) }
+        release_engine(mut b)
+        b.pane.used=used
         com_drop(b.core,b.environment)
         b.environment=0
         b.starting=false
         open_view(mut b,b.current)
-        tell(mut b,"Webbmotorn startades om")
+        tell(mut b,tr(b,"Webbmotorn startades om"))
     } else if what==1 {
         let quick=Sys.ticks()-b.tabs[i].started<10000
         put_away(mut b,i)
@@ -769,7 +807,7 @@ fn hand_over(name:str,text:str) -> bool needs { Sys } {
         Sys.pause(50)
     }
     // Two programs must not write to the same profile.
-    let _=Sys.message(0,wide("VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen."),wide("VYRE"),0x30)
+    let _=Sys.message(0,wide(say(words_for(language_of("auto",(Sys.ui_language()%65536).to_u64())),"VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen.")),wide("VYRE"),0x30)
     true
 }
 
@@ -851,7 +889,7 @@ fn start(wish:Wish) needs { Sys } {
     let _=Sys.com_start(0,2)
     let c=core_new()
     if !bridge_start(c) { return }
-    let b=Browser { core:c, shield:Shield { rules:Map.new() } }
+    let b=Browser { core:c, shield:Shield { rules:Map.new() }, words:Map.new() }
     b.folder=folder.clone()
     b.testing=own
     b.private_mode=wish.private_mode
@@ -881,8 +919,20 @@ fn start(wish:Wish) needs { Sys } {
     save_session(mut b)
     for i in 0..b.tabs.len() { put_away(mut b,i); drop_icon(mut b,i) }
     shut_orphans(mut b,0)
+    release_engine(mut b)
     if b.environment!=0 { com_drop(c,b.environment) }
     Sys.plus_stop(b.plus)
+}
+
+// An engine that has hung would keep the program alive without a window, and
+// then VYRE could not be started again. Windows calls TerminateProcess for
+// this process after five seconds. Save everything before this.
+fn end_soon() needs { Sys } {
+    let name=raw_text("kernel32.dll")
+    let entry=Sys.entry_of(Sys.module(name),"TerminateProcess\0")
+    raw_drop(name)
+    let timer:u64=0
+    if entry!=0 { let _=Sys.later(mut timer,0,entry,0xffffffffffffffff,5000,0,8) }
 }
 
 fn run(mut b:Browser) needs { Sys } {

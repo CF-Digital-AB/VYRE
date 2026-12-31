@@ -31,10 +31,8 @@ def drag(v, a, b, end=None):
     for i in range(1, 25): v.post(0x200, 1, (a[1] + (b[1] - a[1]) * i // 24) << 16 | (a[0] + (b[0] - a[0]) * i // 24)); time.sleep(.008)
     v.post(0x202, 0, b[1] << 16 | b[0]); time.sleep(.2)
 def naming(v):
-    """Namnrutan stängs när fönstret tappar fokus, till exempel till ett annat testfönster. Då öppnas den igen."""
-    for i in range(5):
-        if u.IsWindowVisible(w.HANDLE(v.edit())): return
-        v.do('name', state()[1][0][0]); time.sleep(.3)
+    """Namnrutan ska öppnas på första försöket. Byt namn med riktiga klick provas i names_check.py."""
+    ok('namnrutan öppnas direkt', until(lambda: u.IsWindowVisible(w.HANDLE(v.edit())), 1, .02))
 mid = lambda r: (r[0] + min(r[2] // 2, 60), r[1] + r[3] // 2)
 def finish(): print(f'{good} ok, {bad} fel'); shutil.rmtree(folder, ignore_errors=True); sys.exit(bad > 0)
 def titled(v, n): return until(lambda: v.title().lower().startswith(n), 6)

@@ -1,0 +1,39 @@
+namespace vyre
+
+test "every choice on the settings page is accepted and kept" {
+    let rows=settings_rows(words_for("sv"),Settings {},[],false)
+    let n:u64=0
+    for r in rows {
+        if r.sort==.Radio || r.sort==.Switch { let s=Settings {}; assert setting(mut s,r.key,r.value); assert settings_write(settings_read(settings_write(s)))==settings_write(s); n=n+1 }
+        if r.sort==.Segments { for c in r.choices { let s=Settings {}; assert setting(mut s,r.key,c.value); assert settings_write(settings_read(settings_write(s)))==settings_write(s); n=n+1 } }
+    }
+    assert n==5+9+5+5
+    let s=Settings {}
+    assert !setting(mut s,"sök","altavista") && !setting(mut s,"tema","rosa") && !setting(mut s,"historik","")
+}
+test "one search engine is chosen and Qwant comes first" {
+    let titles:Vec<str> = []
+    let on:Vec<str> = []
+    for r in settings_rows(words_for("sv"),Settings {},[],false) { if r.key=="sök" { titles.push(r.title.clone()); if r.on { on.push(r.title.clone()) } } }
+    assert titles==["Qwant","DuckDuckGo","Google","Bing","Yahoo"] && on==["Qwant"]
+}
+test "nothing on the page overlaps or falls outside, wide or narrow" {
+    let s=Settings { paused:["svt.se","a.se"] }
+    let extras:Vec<Extra> = [Extra { slug:"a" },Extra { slug:"b", gone:true }]
+    for l in languages() {
+    let rows=settings_rows(words_for(l),s,extras,false)
+    for screen in [248i32,400,607,608,900,3000] {
+        let w=page_column(screen)
+        let all=places_of(rows,w)
+        for i in 0..all.len() {
+            let p=all[i]
+            assert p.x>=0 && p.x+p.w<=w && p.y>=0 && p.y+p.h<=rows_height(rows,w) && p.w>40
+            for k in i+1..all.len() { let q=all[k]; assert p.x+p.w<=q.x || q.x+q.w<=p.x || p.y+p.h<=q.y || q.y+q.h<=p.y }
+        }
+    }
+    }
+}
+test "the page scrolls just enough" {
+    let p=Place { row:0, x:0, y:500, w:10, h:40 }
+    assert scroll_to(p,0,1000)==0 && scroll_to(p,0,400)==164 && scroll_to(p,480,400)==440 && scroll_to(Place { row:0, x:0, y:20, w:9, h:9 },300,400)==0
+}

@@ -1,10 +1,11 @@
 # Start VYRE on Windows x64
 
-Extract the entire ZIP into a new folder. Launch VYRE.exe. Windows 11 with the current Microsoft Edge WebView2 Runtime is the tested configuration. Preview builds are unsigned. The interface in this snapshot is Swedish.
+Extract the entire ZIP into a new folder. Launch VYRE.exe. Windows 11 with the current Microsoft Edge WebView2 Runtime is the tested configuration. Preview builds are unsigned. The interface follows the language of Windows when it is Swedish, English, Chinese or Indonesian. Change it in Settings.
 
 - Press Ctrl + L to enter a web address. Press Ctrl + K to find a tab.
-- Press Alt + F to change the theme, tab position or memory policy.
-- Right-click a tab and choose **Ny mapp med fliken** to create a folder.
+- Press Ctrl + , for Settings: search engine, theme, tab position, language, memory and privacy.
+- Press Ctrl + H for history. Clear it by period at the top of the page.
+- Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
 - Press Ctrl + Shift + F to toggle game mode.
 - Click the shield to pause filtering for a site.
 

@@ -1,10 +1,10 @@
 # Contributing to VYRE
 
-Start with one user-visible problem. Include your OS, processor architecture, WebView2 version, VYRE commit, a short reproduction and the expected result. The host UI is Swedish in this snapshot. English or Swedish issue reports are welcome.
+Start with one user-visible problem. Include your OS, processor architecture, WebView2 version, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine.
 
 ## Test a change
 
-The shared modules handle addresses, tab lifecycle, folders, extension metadata, Shield and session data. They have no window dependencies. On Linux and macOS, install Clang and Python 3.11+ and use `python3`. On Windows, use `python`.
+The shared modules handle addresses, tab lifecycle, folders, extension metadata, Shield, settings, history, translations and session data. They have no window dependencies. On Linux and macOS, install Clang and Python 3.11+ and use `python3`. On Windows, use `python`.
 
 ```sh
 python3 tools/ci.py core --bootstrap

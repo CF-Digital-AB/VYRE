@@ -22,10 +22,12 @@ const HOT_MAX: u64 = 11
 const HOT_CLOSE: u64 = 12
 const HOT_CENTER: u64 = 13
 const HOT_EDGE: u64 = 14
+const HOT_NOTE: u64 = 15      // CF Note at the foot of the start page
 const HOT_MARK: u64 = 100
 const HOT_ROW: u64 = 200
 const HOT_EXTRA: u64 = 300
-const HOT_FOLDER: u64 = 1000
+const HOT_ITEM: u64 = 600     // on the settings and history pages
+const HOT_FOLDER: u64 = 9000
 const HOT_TAB: u64 = 10000
 const HOT_SHUT: u64 = 20000
 
@@ -147,17 +149,27 @@ fn field_area(b:Browser) -> Area {
 fn star_area(b:Browser) -> Area { let f=field_area(b); Area { x:f.x+f.w-px(b,36), y:f.y+px(b,3), w:px(b,30), h:f.h-px(b,6) } }
 fn shield_area(b:Browser) -> Area { let f=field_area(b); Area { x:f.x+f.w-px(b,92), y:f.y+px(b,3), w:px(b,54), h:f.h-px(b,6) } }
 
+fn on_own(b:Browser) -> bool { b.current<b.tabs.len() && own_page(b.tabs[b.current].url) }
 fn on_start(b:Browser) -> bool { b.current<b.tabs.len() && b.tabs[b.current].url==START }
 // The page to the right of the tabs.
 fn page_left(b:Browser) -> i32 { side_width(b) }
 fn page_width(b:Browser) -> i32 { b.w-side_width(b) }
 fn roomy(b:Browser) -> bool { b.h-bar_height(b)>px(b,330) && page_width(b)>px(b,420) }
 fn start_middle(b:Browser) -> i32 { bar_height(b)+(b.h-bar_height(b))*21/100 }
+const SIGNED: str = "VYRE by CF Digital AB  ·  Privacy first  ·  "
+const NOTE_NAME: str = "CF Note"
+fn note_area(b:Browser) -> Area needs { Sys } {
+    let dc=Sys.dc(b.hwnd)
+    let first=width_of(dc,SIGNED,b.fonts.small)
+    let w=width_of(dc,NOTE_NAME,b.fonts.small)
+    let _=Sys.release(b.hwnd,dc)
+    Area { x:page_left(b)+(page_width(b)-first-w)/2+first, y:b.h-px(b,34), w, h:px(b,24) }
+}
 fn center_area(b:Browser) -> Area {
     let w=std.num.min(px(b,640),page_width(b)-px(b,60))
     Area { x:page_left(b)+(page_width(b)-w)/2, y:start_middle(b)+px(b,72), w, h:px(b,50) }
 }
-fn mark_count(b:Browser) -> u64 { std.num.min(b.marks.len(),12) }
+fn mark_count(b:Browser) -> u64 { if b.settings.marks {std.num.min(b.marks.len(),12)} else {0} }
 fn mark_area(b:Browser,i:u64) -> Area {
     let c=center_area(b)
     let step=px(b,104)
@@ -169,9 +181,18 @@ fn mark_area(b:Browser,i:u64) -> Area {
 }
 
 // The field that is used for typing right now.
-fn typing_area(b:Browser) -> Area { if on_start(b) && roomy(b) && b.panel.kind!=.Find && b.panel.kind!=.Name { center_area(b) } else { field_area(b) } }
+// The name of a folder is written where it stands, if there is room for it.
+fn naming_in_place(b:Browser) -> bool { b.panel.kind==.Name && !(beside(b) && side_width(b)<px(b,110)) }
+fn name_area(b:Browser) -> Area {
+    let a=anchor_of(b,0,b.panel.folder)
+    if beside(b) { return Area { x:a.x+px(b,28), y:a.y+px(b,2), w:a.w-px(b,32), h:a.h-px(b,4) } }
+    let w=std.num.max(a.w-px(b,8),px(b,190))
+    Area { x:std.num.max(0,std.num.min(a.x+px(b,4),b.w-w)), y:a.y, w, h:a.h-px(b,3) }
+}
+fn typing_in(b:Browser,a:Area) -> bool { if !b.editing { return false }; let f=typing_area(b); f.x==a.x && f.y==a.y }
+fn typing_area(b:Browser) -> Area { if b.panel.kind==.Past && b.editing { return search_area(b) }; if naming_in_place(b) { return name_area(b) }; if on_start(b) && roomy(b) && b.panel.kind!=.Find && b.panel.kind!=.Name { center_area(b) } else { field_area(b) } }
 
-fn hit(b:Browser,x:i32,y:i32) -> u64 {
+fn hit(b:Browser,x:i32,y:i32) -> u64 needs { Sys } {
     if full(b) { return 0 }
     let caption=px(b,46)
     if y<caption_height(b) && x>=b.w-caption*3 { return if x>=b.w-caption {HOT_CLOSE} else if x>=b.w-caption*2 {HOT_MAX} else {HOT_MIN} }
@@ -197,16 +218,18 @@ fn hit(b:Browser,x:i32,y:i32) -> u64 {
         let extras=extra_buttons(b)
         for i in 0..extras.len() { if inside(extra_area(b,i),x,y) { return HOT_EXTRA+extras[i] } }
         if !b.editing || on_start(b) {
-            if inside(star_area(b),x,y) && !on_start(b) { return HOT_STAR }
-            if inside(shield_area(b),x,y) && !on_start(b) { return HOT_SHIELD }
+            if inside(star_area(b),x,y) && !on_own(b) { return HOT_STAR }
+            if inside(shield_area(b),x,y) && !on_own(b) { return HOT_SHIELD }
         }
         if inside(field_area(b),x,y) { return HOT_FIELD }
         return 0
     }
     if on_start(b) && roomy(b) {
         if inside(center_area(b),x,y) { return HOT_CENTER }
+        if inside(note_area(b),x,y) { return HOT_NOTE }
         for i in 0..mark_count(b) { let a=mark_area(b,i); if a.y+a.h<b.h && inside(a,x,y) { return HOT_MARK+i } }
     }
+    if on_list(b) && x>=page_left(b) { return setup_hit(b,x,y) }
     0
 }
 
@@ -276,6 +299,7 @@ fn draw_tab(b:Browser,k:Ink,c:Cell,now:u64,rule:bool) needs { Sys } {
     if t.loading && t.life!=.Away { draw_spinner(b,k,x+1,y+1,size-2,p.accent,now) }
     else if t.icon!=0 { let _=Sys.plus_image(k.g,t.icon,x,y,size,size); let _=Sys.plus_flush(k.g,0) }
     else if t.url==START { mark(k,x,y+px(b,1),size) }
+    else if t.url==SETUP || t.url==PAST { glyph(k,if t.url==PAST {"\u{E81C}"} else {"\u{E713}"},b.fonts.icon,p.accent,x,y,size,size) }
     else { draw_letter(b,k,short_name(t.url),x,y,size,b.fonts.small) }
     let shut=(a.w>=px(b,94) || active && !(slim && side)) && (active || over)
     let end=a.x+a.w-(if shut {px(b,30)} else {px(b,8)})
@@ -286,8 +310,8 @@ fn draw_tab(b:Browser,k:Ink,c:Cell,now:u64,rule:bool) needs { Sys } {
             end=end-px(b,18)
         }
         // A tab whose page is put away is written in a weaker colour.
-        let ink=if active {p.text} else if t.life==.Away && t.url!=START {p.muted} else {if b.dark {0xc5d2ce} else {0x3c5350}}
-        label(k,t.title,b.fonts.small,ink,from,a.y,end-from,h,LEFT)
+        let ink=if active {p.text} else if t.life==.Away && !own_page(t.url) {p.muted} else {if b.dark {0xc5d2ce} else {0x3c5350}}
+        label(k,title_of(b,t),b.fonts.small,ink,from,a.y,end-from,h,LEFT)
     }
     if shut {
         let s=px(b,22)
@@ -357,12 +381,20 @@ fn draw_tabs(b:Browser,k:Ink,now:u64) needs { Sys } {
     if b.hot==HOT_NEW { round(k,a.x,a.y,a.w,a.h,px(b,8),solid(weak)) }
     if side && a.w>px(b,80) {
         glyph(k,"\u{E710}",b.fonts.tiny,p.text,a.x+px(b,9),a.y,px(b,18),a.h)
-        label(k,"Ny flik",b.fonts.small,p.text,a.x+px(b,34),a.y,a.w-px(b,40),a.h,LEFT)
+        label(k,tr(b,"Ny flik"),b.fonts.small,p.text,a.x+px(b,34),a.y,a.w-px(b,40),a.h,LEFT)
     } else { glyph(k,"\u{E710}",b.fonts.tiny,p.text,a.x,a.y,a.w,a.h) }
     let f=find_area(b)
-    if f.w==0 { return }
+    if f.w==0 { draw_name(b,k); return }
     if b.hot==HOT_FIND { round(k,f.x,f.y,f.w,f.h,px(b,8),solid(weak)) }
     glyph(k,if side {"\u{E721}"} else {"\u{E70D}"},b.fonts.tiny,p.text,f.x,f.y,f.w,f.h)
+    draw_name(b,k)
+}
+fn draw_name(b:Browser,k:Ink) needs { Sys } {
+    if !b.editing || !naming_in_place(b) { return }
+    let p=paper(b.dark)
+    let a=name_area(b)
+    round(k,a.x,a.y,a.w,a.h,px(b,8),solid(p.bar))
+    ring(k,a.x,a.y,a.w,a.h,px(b,8),solid(p.accent),(b.dpi*2).to_f32()/96.0)
 }
 
 fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
@@ -376,7 +408,7 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
     if b.private_mode {
         let y=px(b,if beside(b) {12} else {9})
         round(k,px(b,42),y,px(b,62),px(b,23),px(b,11),solid(if b.dark {0x4b3560} else {0x5b3f77}))
-        label(k,"Privat",b.fonts.small,0xffffff,px(b,42),y,px(b,62),px(b,22),CENTER)
+        label(k,tr(b,"Privat"),b.fonts.small,0xffffff,px(b,42),y,px(b,62),px(b,22),CENTER)
     }
     if !beside(b) {
         draw_tabs(b,k,now)
@@ -397,7 +429,7 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
     let weak:u32=if b.dark {0x55625e} else {0xb9c5c1}
     draw_button(b,k,tool_area(b,0),HOT_BACK,"\u{E72B}",if can_back(t) {p.text} else {weak})
     draw_button(b,k,tool_area(b,1),HOT_FORWARD,"\u{E72A}",if can_forward(t) {p.text} else {weak})
-    draw_button(b,k,tool_area(b,2),HOT_RELOAD,if t.loading {"\u{E711}"} else {"\u{E72C}"},if t.url==START {weak} else {p.text})
+    draw_button(b,k,tool_area(b,2),HOT_RELOAD,if t.loading {"\u{E711}"} else {"\u{E72C}"},if own_page(t.url) {weak} else {p.text})
     draw_button(b,k,menu_area(b),HOT_MENU,"\u{E712}",p.text)
     let extras=extra_buttons(b)
     for i in 0..extras.len() {
@@ -416,21 +448,24 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
     let t=b.tabs[b.current]
     let f=field_area(b)
     let start=t.url==START
-    let typing=b.editing && typing_area(b).y==f.y
+    let own=own_page(t.url)
+    let typing=typing_in(b,f)
     round(k,f.x,f.y,f.w,f.h,f.h/2,solid(if typing {p.bar} else {p.field}))
     if typing { ring(k,f.x,f.y,f.w,f.h,f.h/2,solid(p.accent),(b.dpi*2).to_f32()/96.0) }
     let sign="\u{E721}"
     let color=p.muted
-    if !start && !typing {
+    if t.url==SETUP && !typing { sign="\u{E713}" }
+    else if t.url==PAST && !typing { sign="\u{E81C}" }
+    else if !start && !typing {
         sign=if secure(t.url) {"\u{E72E}"} else if is_web(t.url) {"\u{E7BA}"} else {"\u{E774}"}
         if is_web(t.url) && !secure(t.url) { color=0xc0722b }
     }
     glyph(k,sign,b.fonts.icon,color,f.x+px(b,8),f.y,px(b,26),f.h)
     if typing { return }
     let x=f.x+px(b,40)
-    let end=if start {f.x+f.w-px(b,12)} else {f.x+f.w-px(b,98)}
+    let end=if own {f.x+f.w-px(b,12)} else {f.x+f.w-px(b,98)}
     if !b.notice.is_empty() { label(k,b.notice,b.fonts.normal,p.accent,x,f.y,end-x,f.h,LEFT) }
-    else if start { let name=engine_name(b.settings.engine); label(k,"Sök med $name eller skriv en adress",b.fonts.normal,p.muted,x,f.y,end-x,f.h,LEFT) }
+    else if start { let name=engine_name(b.settings.engine); label(k,fill(tr(b,"Sök med %1 eller skriv en adress"),[name.clone()]),b.fonts.normal,p.muted,x,f.y,end-x,f.h,LEFT) }
     else {
         // The host stands out, so it is easy to see whose page it is.
         let whole=display(t.url)
@@ -447,7 +482,7 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
             }
         }
     }
-    if start { return }
+    if own { return }
     let s=shield_area(b)
     let on=shielded(b,t.url)
     if b.hot==HOT_SHIELD { round(k,s.x,s.y,s.w,s.h,s.h/2,solid(p.hover)) }
@@ -468,14 +503,7 @@ fn is_marked(b:Browser,url:str) -> bool {
 }
 
 fn two(n:u16) -> str { if n<10 { "0$n" } else { "$n" } }
-fn day_text(t:[u16]) -> str {
-    let days=["söndag","måndag","tisdag","onsdag","torsdag","fredag","lördag"]
-    let months=["januari","februari","mars","april","maj","juni","juli","augusti","september","oktober","november","december"]
-    let day=days[(t[2]%7).to_u64()].clone()
-    let month=months[((t[1]+11)%12).to_u64()].clone()
-    let n=t[3]
-    "$day $n $month"
-}
+fn day_text(b:Browser,t:[u16]) -> str { day_name(b.words,t[2].to_u64(),t[3].to_u64(),t[1].to_u64()) }
 
 fn draw_page(b:Browser,k:Ink) needs { Sys } {
     let p=paper(b.dark)
@@ -483,9 +511,10 @@ fn draw_page(b:Browser,k:Ink) needs { Sys } {
     let t=b.tabs[b.current]
     let left=page_left(b)
     let w=page_width(b)
+    if on_list(b) { draw_setup(b,k); return }
     if t.url!=START {
         block(k,left,top,w,b.h-top,if b.dark {p.page} else {0xffffff})
-        if t.failed { label(k,"Sidan stannade. Tryck F5 för att öppna den igen.",b.fonts.name,p.muted,left,top,w,b.h-top,CENTER) }
+        if t.failed { label(k,tr(b,"Sidan stannade. Tryck F5 för att öppna den igen."),b.fonts.name,p.muted,left,top,w,b.h-top,CENTER) }
         return
     }
     block(k,left,top,w,b.h-top,p.page)
@@ -498,17 +527,22 @@ fn draw_page(b:Browser,k:Ink) needs { Sys } {
     let middle=start_middle(b)
     let hour=two(time[4])
     let minute=two(time[5])
-    label(k,"$hour:$minute",b.fonts.big,p.text,left,middle-px(b,62),w,px(b,84),CENTER)
-    label(k,if b.private_mode {"Privat fönster. Historik, kakor och filer i cachen försvinner när du stänger det."} else {day_text(time)},b.fonts.name,p.muted,left,middle+px(b,24),w,px(b,28),CENTER)
+    if b.settings.clock { label(k,"$hour:$minute",b.fonts.big,p.text,left,middle-px(b,62),w,px(b,84),CENTER) }
+    if b.private_mode || b.settings.clock { label(k,if b.private_mode {tr(b,"Privat fönster. Historik, kakor och filer i cachen försvinner när du stänger det.")} else {day_text(b,time)},b.fonts.name,p.muted,left,middle+px(b,24),w,px(b,28),CENTER) }
     // The water of the landscape lies behind the text.
-    label(k,"VYRE by CF Digital AB  ·  Privacy first",b.fonts.small,if b.dark {0xdbe5e1} else {0x173c3c},left,b.h-px(b,34),w,px(b,24),CENTER)
+    let ink:u32=if b.dark {0xdbe5e1} else {0x173c3c}
+    let n=note_area(b)
+    label(k,SIGNED,b.fonts.small,ink,left,n.y,n.x-left,n.h,RIGHT)
+    let link=if b.hot==HOT_NOTE {p.accent} else {ink}
+    label(k,NOTE_NAME,b.fonts.small,link,n.x,n.y,n.w+px(b,4),n.h,LEFT)
+    block(k,n.x,n.y+n.h-px(b,4),n.w,px(b,1),link)
     let c=center_area(b)
-    let typing=b.editing && typing_area(b).y==c.y
+    let typing=typing_in(b,c)
     round(k,c.x,c.y+px(b,2),c.w,c.h,c.h/2,if b.dark {0x60000000} else {0x18243b39})
     round(k,c.x,c.y,c.w,c.h,c.h/2,solid(if b.dark {p.field} else {0xffffff}))
     ring(k,c.x,c.y,c.w,c.h,c.h/2,solid(if typing {p.accent} else {p.line}),(b.dpi*(if typing {2} else {1})).to_f32()/96.0)
     glyph(k,"\u{E721}",b.fonts.icon,p.muted,c.x+px(b,14),c.y,px(b,28),c.h)
-    if !typing { let name=engine_name(b.settings.engine); label(k,"Sök med $name eller skriv en adress",b.fonts.name,p.muted,c.x+px(b,52),c.y,c.w-px(b,70),c.h,LEFT) }
+    if !typing { let name=engine_name(b.settings.engine); label(k,fill(tr(b,"Sök med %1 eller skriv en adress"),[name.clone()]),b.fonts.name,p.muted,c.x+px(b,52),c.y,c.w-px(b,70),c.h,LEFT) }
     for i in 0..mark_count(b) {
         let a=mark_area(b,i)
         if a.y+a.h>=b.h { continue }

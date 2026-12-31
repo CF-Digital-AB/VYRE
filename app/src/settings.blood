@@ -1,0 +1,142 @@
+namespace vyre
+
+const VERSION: str = "0.10.0"
+
+// What the settings page shows, and where. Lengths are for a screen at 100 %.
+@derive(Copy, Eq)
+enum Sort { Title, Head, Radio, Segments, Switch, Press, Text, Search, Buttons, Visit }
+struct Choice { title:str, value:str }
+struct Row { sort:Sort, title:str, note:str="", key:str="", value:str="", choices:Vec<Choice> =[], on:bool=false, clock:str="" }
+
+// Something to click on: a whole row, or one of the choices in it.
+@derive(Copy)
+struct Place { row:u64, choice:u64=0, x:i32, y:i32, w:i32, h:i32 }
+
+// The names are the ones in the settings file, so the page and the file can
+// not disagree about what is allowed.
+fn setting(mut s:Settings,key:str,v:str) -> bool {
+    if key=="tema" && (v=="auto" || v=="ljust" || v=="mörkt") { s.theme=v.clone() }
+    else if key=="sök" && engines().contains(v) { s.engine=v.clone() }
+    else if key=="minne" && memory_levels().contains(v) { s.memory=v.clone() }
+    else if key=="flikar" && tab_layouts().contains(v) { s.tabs=v.clone() }
+    else if key=="sidbredd" && number(v)!=0 { s.side=std.num.max(52,std.num.min(480,number(v))) }
+    else if key=="språk" && (v=="auto" || is_language(v)) { s.language=v.clone() }
+    else if key=="shield" { s.shield=v!="av" }
+    else if key=="återställ" { s.restore=v!="av" }
+    else if key=="klocka" { s.clock=v!="av" }
+    else if key=="favoriter" { s.marks=v!="av" }
+    else if key=="formulär" { s.forms=v!="av" }
+    else if key=="hämtningar" { s.downloads=clean(v,1000) }
+    else { return false }
+    true
+}
+
+fn switch_row(title:str,note:str,key:str,on:bool) -> Row {
+    Row { sort:.Switch, title:title.clone(), note:note.clone(), key:key.clone(), value:if on {"av"} else {"på"}, on }
+}
+fn press_row(title:str,note:str,key:str,button:str) -> Row {
+    Row { sort:.Press, title:title.clone(), note:note.clone(), key:key.clone(), choices:[Choice { title:button.clone(), value:"" }] }
+}
+fn head_row(title:str,note:str="") -> Row { Row { sort:.Head, title:title.clone(), note:note.clone() } }
+// `w` is the word list of the language that VYRE speaks.
+fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool) -> Vec<Row> {
+    let out:Vec<Row> = [Row { sort:.Title, title:say(w,"Inställningar") }]
+    out.push(head_row(say(w,"Sökmotor"),say(w,"Används i adressfältet och på startsidan")))
+    for e in engines() {
+        let site=engine_site(e)
+        out.push(Row { sort:.Radio, title:engine_name(e), note:if e==engines()[0] {fill(say(w,"%1 · Standard"),[site])} else {site}, key:"sök", value:e.clone(), on:s.engine==e })
+    }
+    out.push(head_row(say(w,"Utseende")))
+    let themes:Vec<Choice> = [Choice { title:say(w,"Som Windows"), value:"auto" },Choice { title:say(w,"Ljust"), value:"ljust" },Choice { title:say(w,"Mörkt"), value:"mörkt" }]
+    out.push(Row { sort:.Segments, title:say(w,"Tema"), key:"tema", value:s.theme.clone(), choices:themes })
+    let places:Vec<Choice> = [Choice { title:say(w,"En rad"), value:"en" },Choice { title:say(w,"Två rader"), value:"två" },Choice { title:say(w,"Till vänster"), value:"vänster" }]
+    out.push(Row { sort:.Segments, title:say(w,"Flikarnas plats"), note:say(w,"Två rader används när en inte räcker"), key:"flikar", value:s.tabs.clone(), choices:places })
+    out.push(switch_row(say(w,"Klocka och datum på startsidan"),"","klocka",s.clock))
+    out.push(switch_row(say(w,"Favoriter på startsidan"),"","favoriter",s.marks))
+    out.push(head_row(say(w,"Språk"),say(w,"Webbsidor byter språk nästa gång VYRE startar")))
+    out.push(Row { sort:.Radio, title:say(w,"Som Windows"), key:"språk", value:"auto", on:s.language=="auto" })
+    for c in language_choices() { out.push(Row { sort:.Radio, title:c.title.clone(), key:"språk", value:c.value.clone(), on:s.language==c.value }) }
+    out.push(head_row(say(w,"Flikar och minne")))
+    let levels:Vec<Choice> = []
+    for m in memory_levels() { let n=awake_limit(m); levels.push(Choice { title:fill(say(w,"Högst %1"),["$n"]), value:m.clone() }) }
+    out.push(Row { sort:.Segments, title:say(w,"Laddade flikar"), note:say(w,"Övriga flikar laddas när du öppnar dem"), key:"minne", value:s.memory.clone(), choices:levels })
+    out.push(switch_row(say(w,"Öppna förra fönstrets flikar vid start"),"","återställ",s.restore))
+    out.push(head_row(say(w,"Integritet")))
+    out.push(switch_row("Shield",say(w,"Stoppar reklam och spårning"),"shield",s.shield))
+    if s.shield { for site in s.paused { let row=press_row(site,say(w,"Shield är pausad på webbplatsen"),"sajt",say(w,"Slå på")); row.value=site.clone(); out.push(row) } }
+    if !private_mode { out.push(press_row(say(w,"Historik"),say(w,"Se besökta sidor och rensa per tid"),"historik",say(w,"Visa"))) }
+    out.push(press_row(say(w,"Kakor, inloggningar och cache"),say(w,if private_mode || extras.is_empty() {"Du loggas ut överallt"} else {"Du loggas ut överallt. Tilläggens uppgifter finns kvar"}),"webbdata",say(w,"Rensa")))
+    if !private_mode {
+        out.push(head_row(say(w,"Formulär och filer")))
+        out.push(switch_row(say(w,"Föreslå namn och adresser i formulär"),say(w,"Det du har skrivit förut sparas bara på den här datorn"),"formulär",s.forms))
+        out.push(press_row(say(w,"Nedladdade filer"),if s.downloads.is_empty() {say(w,"Mappen Hämtade filer i Windows")} else {s.downloads.clone()},"hämtningar",say(w,"Välj mapp")))
+        out.push(head_row(say(w,"Tillägg"),say(w,"Syns inte i privata fönster")))
+        for k in 0..extras.len() {
+            let x=extras[k]
+            if x.gone { continue }
+            let row=switch_row(if x.name.is_empty() {x.slug} else {x.name},x.version,"tillägg",x.on)
+            row.value="$k"
+            out.push(row)
+        }
+        out.push(press_row(say(w,"Lägg till från mapp"),say(w,"Ett uppackat Chrome-tillägg"),"mapp",say(w,"Välj mapp")))
+    }
+    out.push(head_row(say(w,"Om")))
+    out.push(Row { sort:.Text, title:"VYRE $VERSION", note:"by CF Digital AB · Privacy first" })
+    out.push(press_row("CF Note","cfnote.app","cfnote",say(w,"Öppna")))
+    out
+}
+
+const CHOICE: i32 = 108
+const NARROW: i32 = 560       // the choices stand below the text
+fn page_column(width:i32) -> i32 { std.num.max(200,std.num.min(720,width-48)) }
+fn row_size(r:Row,width:i32) -> i32 {
+    if r.sort==.Title { return 84 }
+    if r.sort==.Head { return 58 }
+    if r.sort==.Radio { return 48 }
+    if r.sort==.Segments && width<NARROW { return 98 }
+    if r.sort==.Buttons && width<NARROW { return 104 }
+    if r.sort==.Visit { return 46 }
+    60
+}
+fn rows_height(rows:[Row],width:i32) -> i32 {
+    let h:i32=36
+    for r in rows { h=h+row_size(r,width) }
+    h
+}
+fn row_places(r:Row,i:u64,y:i32,width:i32) -> Vec<Place> {
+    let h=row_size(r,width)
+    if r.sort==.Radio || r.sort==.Switch { return [Place { row:i, x:6, y:y+3, w:width-12, h:h-6 }] }
+    if r.sort==.Press { return [Place { row:i, x:width-16-CHOICE, y:y+(h-34)/2, w:CHOICE, h:34 }] }
+    if r.sort==.Search { return [Place { row:i, x:0, y:y+6, w:width, h:46 }] }
+    // The visit itself, and the cross that removes it.
+    if r.sort==.Visit { return [Place { row:i, x:6, y:y+3, w:width-50, h:h-6 },Place { row:i, choice:1, x:width-40, y:y+8, w:30, h:30 }] }
+    let out:Vec<Place> = []
+    if r.sort==.Buttons {
+        let line:i32=if width<NARROW {3} else {6}
+        let w=(width-32-(line-1)*8)/line
+        for k in 0..r.choices.len() { let c=k.to_i32(); out.push(Place { row:i, choice:k, x:16+c%line*(w+8), y:y+13+c/line*44, w, h:34 }) }
+    }
+    if r.sort==.Segments {
+        let n=r.choices.len().to_i32()
+        let narrow=width<NARROW
+        let w=if narrow {std.num.min(CHOICE,(width-32)/n)} else {CHOICE}
+        let x=if narrow {16} else {width-16-w*n}
+        for k in 0..r.choices.len() { out.push(Place { row:i, choice:k, x:x+k.to_i32()*w, y:if narrow {y+52} else {y+(h-34)/2}, w, h:34 }) }
+    }
+    out
+}
+fn places_of(rows:[Row],width:i32) -> Vec<Place> {
+    let out:Vec<Place> = []
+    let y:i32=0
+    for i in 0..rows.len() {
+        for p in row_places(rows[i],i,y,width) { out.push(p) }
+        y=y+row_size(rows[i],width)
+    }
+    out
+}
+// The nearest scroll position where all of the place can be seen.
+fn scroll_to(p:Place,now:i32,room:i32) -> i32 {
+    if p.y-60<now { return std.num.max(0,p.y-60) }
+    if p.y+p.h+24>now+room { return p.y+p.h+24-room }
+    now
+}

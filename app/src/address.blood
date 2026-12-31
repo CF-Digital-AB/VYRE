@@ -2,20 +2,29 @@ namespace vyre
 
 // What the user typed becomes an address or a search. No network access here.
 const START: str = "vyre://start"
+const SETUP: str = "vyre://settings"
+const NOTE_APP: str = "https://cfnote.app"
+// Pages that VYRE draws itself.
+const PAST: str = "vyre://history"
+fn own_page(url:str) -> bool { url==START || url==SETUP || url==PAST }
 
-fn engines() -> Vec<str> { ["google","duckduckgo","bing","startpage"] }
+// The first one is used until the user chooses another.
+fn engines() -> Vec<str> { ["qwant","duckduckgo","google","bing","yahoo"] }
 fn engine_name(id:str) -> str {
     if id=="duckduckgo" { return "DuckDuckGo" }
+    if id=="google" { return "Google" }
     if id=="bing" { return "Bing" }
-    if id=="startpage" { return "Startpage" }
-    "Google"
+    if id=="yahoo" { return "Yahoo" }
+    "Qwant"
 }
+fn engine_site(id:str) -> str { short_name(search_url(id,"")).replace("search.","") }
 fn search_url(engine:str,q:str) -> str {
     let e=percent(q)
     if engine=="duckduckgo" { return "https://duckduckgo.com/?q=$e" }
     if engine=="bing" { return "https://www.bing.com/search?q=$e" }
-    if engine=="startpage" { return "https://www.startpage.com/sp/search?query=$e" }
-    "https://www.google.com/search?q=$e"
+    if engine=="google" { return "https://www.google.com/search?q=$e" }
+    if engine=="yahoo" { return "https://search.yahoo.com/search?p=$e" }
+    "https://www.qwant.com/?q=$e&t=web"
 }
 
 fn percent(s:str) -> str {
@@ -119,6 +128,8 @@ fn resolve(input:str,engine:str) -> str {
     if v.is_empty() { return "" }
     let low=lower(v)
     if low=="vyre://start" || low=="vyre:start" || low=="about:blank" { return START }
+    if low=="vyre://settings" || low=="vyre:settings" || low=="vyre://installningar" || low=="vyre://inställningar" { return SETUP }
+    if low=="vyre://history" || low=="vyre:history" || low=="vyre://historik" { return PAST }
     let scheme=scheme_of(low)
     if scheme=="http" || scheme=="https" {
         if !low.contains("://") || authority(v).is_empty() || v.contains(" ") { return search_url(engine,v) }
@@ -177,6 +188,8 @@ fn display(url:str) -> str {
 }
 fn short_name(url:str) -> str {
     if url==START { return "Ny flik" }
+    if url==SETUP { return "Inställningar" }
+    if url==PAST { return "Historik" }
     let h=host_of(url)
     if h.is_empty() { return url.clone() }
     if h.starts_with("www.") { cut(h,4,h.len()) } else { h }

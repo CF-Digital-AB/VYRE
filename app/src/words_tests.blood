@@ -1,0 +1,22 @@
+namespace vyre
+
+test "every text has all four languages and the same blanks" {
+    let n:u64=0
+    for line in WORDS.lines() {
+        let p=line.split("|")
+        assert p.len()==4
+        for k in 1..4 {
+            assert !p[k].is_empty()
+            for m in ["%1","%2","%3","%4"] { assert p[k].contains(m)==p[0].contains(m) }
+        }
+        n=n+1
+    }
+    assert n>150 && words_for("en").len()==n && words_for("sv").is_empty()
+}
+test "the language follows Windows until one is chosen" {
+    assert language_of("auto",0x41d)=="sv" && language_of("auto",0x804)=="zh" && language_of("auto",0x421)=="id" && language_of("auto",0x407)=="en"
+    assert language_of("sv-SE",0x409)=="sv" && language_of("id-ID",0x41d)=="id" && language_of("fr-FR",0x41d)=="en"
+    let w=words_for("zh")
+    assert say(w,"Ny flik")=="新标签页" && say(w,"finns inte")=="finns inte" && say(words_for("sv"),"Ny flik")=="Ny flik"
+    assert fill("%1 och %2, %1",["a","b"])=="a och b, a"
+}

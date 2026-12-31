@@ -17,9 +17,13 @@ struct Mark { url:str, title:str }
 struct Visit { url:str, title:str, when:u64=0 }
 struct Settings {
     theme:str="auto"
-    engine:str="google"
+    engine:str="qwant"
     memory:str="normal"
-    language:str="sv-SE"
+    language:str="auto"
+    clock:bool=true
+    marks:bool=true       // the favourites on the start page
+    forms:bool=true       // the engine suggests names and addresses
+    downloads:str=""      // a folder, or nothing for the one in Windows
     tabs:str="en"         // one row, two rows or to the left
     side:u64=240          // width of the tabs to the left
     shield:bool=true
@@ -107,8 +111,12 @@ fn settings_write(s:Settings) -> str {
     let language=s.language.clone()
     let shield=if s.shield {"på"} else {"av"}
     let restore=if s.restore {"på"} else {"av"}
+    let clock=if s.clock {"på"} else {"av"}
+    let marks=if s.marks {"på"} else {"av"}
+    let forms=if s.forms {"på"} else {"av"}
+    let downloads=clean(s.downloads,1000)
     let paused=std.text.join(s.paused," ")
-    "flikar=$tabs\nsidbredd=$side\ntema=$theme\nsök=$engine\nminne=$memory\nspråk=$language\nshield=$shield\nåterställ=$restore\npausade=$paused\n"
+    "version=2\nflikar=$tabs\nsidbredd=$side\ntema=$theme\nsök=$engine\nminne=$memory\nspråk=$language\nshield=$shield\nåterställ=$restore\nklocka=$clock\nfavoriter=$marks\nformulär=$forms\nhämtningar=$downloads\npausade=$paused\n"
 }
 fn is_language(s:str) -> bool {
     let b:[u8]=s
@@ -118,19 +126,14 @@ fn is_language(s:str) -> bool {
 }
 fn settings_read(text:str) -> Settings {
     let s=Settings {}
+    let old=true
     for line in text.lines() {
         let at=line.find("=") ?? line.len()
         if at==line.len() { continue }
         let key=cut(line,0,at)
         let v=line[at+1..line.len()].trim().clone()
-        if key=="tema" && (v=="ljust" || v=="mörkt" || v=="auto") { s.theme=v }
-        else if key=="sök" && engines().contains(v) { s.engine=v }
-        else if key=="minne" && memory_levels().contains(v) { s.memory=v }
-        else if key=="flikar" && tab_layouts().contains(v) { s.tabs=v }
-        else if key=="sidbredd" && number(v)!=0 { s.side=std.num.max(52,std.num.min(480,number(v))) }
-        else if key=="språk" && is_language(v) { s.language=v }
-        else if key=="shield" { s.shield=v!="av" }
-        else if key=="återställ" { s.restore=v!="av" }
+        if setting(mut s,key,v) { continue }
+        if key=="version" { old=false }
         else if key=="pausade" {
             for site in v.split(" ") {
                 let r=rule_of(site)
@@ -138,6 +141,8 @@ fn settings_read(text:str) -> Settings {
             }
         }
     }
+    // Google was written to every file before it was possible to choose here.
+    if old && s.engine=="google" { s.engine=engines()[0].clone() }
     s
 }
 

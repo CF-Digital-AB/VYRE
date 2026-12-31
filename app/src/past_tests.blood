@@ -1,0 +1,52 @@
+namespace vyre
+
+fn sample_log() -> Vec<Visit> {
+    let text=""
+    for v in [Visit { url:"https://a.se", title:"A", when:1000 },Visit { url:"https://b.se", title:"", when:5000 },Visit { url:"https://a.se", title:"A igen", when:9000 }] { text.push(visit_line(v)) }
+    text.push("trasig rad\n\t\t\n")
+    visits_log(text,100)
+}
+test "every visit is kept, newest first, and written back the same" {
+    let log=sample_log()
+    assert log.len()==3 && log[0].when==9000 && log[0].title=="A igen" && log[2].when==1000
+    assert visits_log(log_write(log),100).len()==3 && log_write(visits_log(log_write(log),100))==log_write(log)
+    assert visits_log(log_write(log),2)[1].when==5000
+}
+test "clearing the latest time leaves what is older" {
+    let log=sample_log()
+    assert before(log,9001-3600).len()==2 && before(log,1000).is_empty() && before(log,1001).len()==1 && before(log,0).is_empty()
+    let last:u64=0
+    for id in spans() { let n=span_seconds(id); assert n>last || id=="allt" && n==0; last=n }
+    assert span_seconds("1h")==3600 && span_seconds("8h")==8*3600 && span_seconds("24h")==24*3600
+}
+test "visits stand under their day" {
+    let w=words_for("sv")
+    let list:[Seen;4]=[Seen { url:"https://www.a.se/x", title:"A", day:20270101, weekday:5, clock:"09:05" },Seen { url:"https://b.se", day:20261231, weekday:4 },Seen { url:"https://c.se", day:20261230, weekday:3 },Seen { url:"https://d.se", day:20261230, weekday:3 }]
+    let heads:Vec<str> = []
+    let visits:u64=0
+    for r in past_rows(w,list,"",true,false,20270101,20261231) {
+        let t=r.title.clone()
+        let n=r.note.clone()
+        if r.sort==.Head { heads.push("$t|$n") }
+        if r.sort==.Visit { visits=visits+1 }
+    }
+    assert heads==["Rensa historik|Välj hur långt tillbaka","Idag|fredag 1 januari","Igår|torsdag 31 december","Onsdag 30 december 2026|"] && visits==4
+    let empty:Vec<Seen> = []
+    let rows=past_rows(w,empty,"xyz",false,false,20270101,20261231)
+    assert rows[rows.len()-1].title=="Inga träffar på xyz"
+    for r in past_rows(w,list,"",false,true,20270101,20261231) { assert r.sort!=.Visit && r.sort!=.Buttons }
+}
+test "nothing on the history page overlaps or falls outside" {
+    let list:[Seen;2]=[Seen { url:"https://a.se", day:20261231 },Seen { url:"https://b.se", day:20261230 }]
+    for l in languages() { for screen in [248i32,400,607,608,900,3000] {
+        let w=page_column(screen)
+        let rows=past_rows(words_for(l),list,"",true,false,20261231,20261230)
+        let all=places_of(rows,w)
+        assert all.len()==1+6+4+1
+        for i in 0..all.len() {
+            let p=all[i]
+            assert p.x>=0 && p.x+p.w<=w && p.y>=0 && p.y+p.h<=rows_height(rows,w) && p.w>=28
+            for k in i+1..all.len() { let q=all[k]; assert p.x+p.w<=q.x || q.x+q.w<=p.x || p.y+p.h<=q.y || q.y+q.h<=p.y }
+        }
+    } }
+}

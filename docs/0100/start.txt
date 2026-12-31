@@ -1,0 +1,2 @@
+VYRE        fönster    25 ms   sidan klar   320 ms   (316, 322, 314, 320, 322)
+jämförelse  fönster   154 ms   sidan klar   200 ms   (200, 203, 200, 201, 199)

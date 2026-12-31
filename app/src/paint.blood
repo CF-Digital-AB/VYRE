@@ -96,7 +96,7 @@ fn typeface(dpi:i32,size:i32,weight:i32,face:str) -> u64 needs { Sys } {
     Sys.font(-scale(dpi,size),0,0,0,weight,0,0,0,1,0,0,5,0,wide(face))
 }
 fn make_fonts(mut b:Browser) needs { Sys } {
-    for f in [b.fonts.small,b.fonts.strong_small,b.fonts.normal,b.fonts.strong,b.fonts.icon,b.fonts.tiny,b.fonts.big,b.fonts.name] {
+    for f in [b.fonts.small,b.fonts.strong_small,b.fonts.normal,b.fonts.strong,b.fonts.icon,b.fonts.tiny,b.fonts.big,b.fonts.name,b.fonts.title] {
         if f!=0 { let _=Sys.drop_object(f) }
     }
     // Windows 11 has the newer set of symbols with the same codes.
@@ -106,7 +106,7 @@ fn make_fonts(mut b:Browser) needs { Sys } {
     let d=b.dpi
     b.fonts=Fonts {
         small:typeface(d,12,400,"Segoe UI"), strong_small:typeface(d,12,600,"Segoe UI"), normal:typeface(d,14,400,"Segoe UI"), strong:typeface(d,14,600,"Segoe UI"),
-        icon:typeface(d,14,400,symbols), tiny:typeface(d,10,400,symbols), big:typeface(d,68,300,"Segoe UI"), name:typeface(d,17,400,"Segoe UI")
+        icon:typeface(d,14,400,symbols), tiny:typeface(d,10,400,symbols), big:typeface(d,68,300,"Segoe UI"), name:typeface(d,17,400,"Segoe UI"), title:typeface(d,28,600,"Segoe UI")
     }
 }
 

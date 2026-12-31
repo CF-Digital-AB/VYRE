@@ -22,7 +22,7 @@ TARGETS = {
 SDK = "1.0.4402.50"
 NUGET = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK}/microsoft.web.webview2.{SDK}.nupkg"
 SDK_HASH = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
-CORE = ("address", "folders", "plugin", "policy", "shield", "store")
+CORE = ("address", "folders", "past", "plugin", "policy", "settings", "shield", "store", "words")
 
 
 def fetch(url, expected, path):
@@ -48,7 +48,7 @@ def stage_core(path):
     for name in CORE:
         for suffix in (".blood", "_tests.blood"):
             shutil.copyfile(APP / "src" / (name + suffix), path / (name + suffix))
-    (path / "package.blood").write_text('Package { name: "vyre", version: "0.9.0" }\n', encoding="utf-8")
+    (path / "package.blood").write_text('Package { name: "vyre", version: "0.10.0" }\n', encoding="utf-8")
 
 
 def stage_windows(path):

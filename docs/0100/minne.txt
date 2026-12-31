@@ -1,0 +1,6 @@
+tomt fönster (1.9, 4.3, 1, 0.03)
+inställningar (1.9, 4.3, 1, 0.05)
+historik (1.9, 4.3, 1, 0.05)
+en sida (111.8, 187.6, 8, 1.34)
+en sida efter att CF-AUTH-PASS använts (123.6, 208.3, 8, 1.89)
+bara egna sidor, valvet hålls öppet (124.1, 215.3, 8, 2.27) 

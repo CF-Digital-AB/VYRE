@@ -1,0 +1,12 @@
+0.10.0-1 5.08 % av en kärna VYRE.exe 0.00 % störst 2.54 %
+0.10.0-1 8.98 % av en kärna VYRE.exe 0.00 % störst 8.98 %
+0.10.0-1 11.13 % av en kärna VYRE.exe 0.00 % störst 9.18 %
+0.10.0-2 14.06 % av en kärna VYRE.exe 0.00 % störst 4.69 %
+0.10.0-2 2.15 % av en kärna VYRE.exe 0.00 % störst 1.76 %
+0.10.0-2 8.20 % av en kärna VYRE.exe 0.00 % störst 6.25 %
+0.9.0-1 4.88 % av en kärna VYRE.exe 0.00 % störst 2.15 %
+0.9.0-1 8.79 % av en kärna VYRE.exe 0.00 % störst 8.79 %
+0.9.0-1 11.33 % av en kärna VYRE.exe 0.00 % störst 9.38 %
+0.9.0-2 7.23 % av en kärna VYRE.exe 0.00 % störst 4.10 %
+0.9.0-2 1.56 % av en kärna VYRE.exe 0.00 % störst 1.37 %
+0.9.0-2 8.01 % av en kärna VYRE.exe 0.00 % störst 5.86 %

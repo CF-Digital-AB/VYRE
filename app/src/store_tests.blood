@@ -17,12 +17,16 @@ test "a damaged session gives what can be read" {
     assert r.tabs.len()==1 && r.active==0 && r.tabs[0].at==0 && r.tabs[0].trail.is_empty()
 }
 test "settings survive and unknown values fall back" {
-    let s=Settings { theme:"mörkt", engine:"duckduckgo", memory:"snål", shield:false, paused:["svt.se"] }
+    let s=Settings { theme:"mörkt", engine:"duckduckgo", memory:"snål", shield:false, clock:false, downloads:"F:\\Mina filer=1", paused:["svt.se"] }
     let r=settings_read(settings_write(s))
-    assert r.theme=="mörkt" && r.engine=="duckduckgo" && r.memory=="snål" && !r.shield && r.restore
+    assert r.theme=="mörkt" && r.engine=="duckduckgo" && r.memory=="snål" && !r.shield && r.restore && !r.clock && r.marks && r.downloads=="F:\\Mina filer=1"
     assert r.paused==["svt.se"]
     let d=settings_read("tema=rosa\nminne=allt\nspråk=../x\nsök=x\nskräp\npausade='];alert(1)//\n")
-    assert d.theme=="auto" && d.memory=="normal" && d.language=="sv-SE" && d.engine=="google" && d.shield && d.paused.is_empty()
+    assert d.theme=="auto" && d.memory=="normal" && d.language=="auto" && d.engine=="qwant" && d.shield && d.paused.is_empty()
+}
+test "the old standard engine gives way, a chosen one stays" {
+    assert settings_read("tema=auto\nsök=google\n").engine=="qwant" && settings_read("sök=duckduckgo\n").engine=="duckduckgo" && settings_read("sök=startpage\n").engine=="qwant"
+    assert settings_read(settings_write(Settings { engine:"google" })).engine=="google"
 }
 test "history is read newest first without repeats" {
     let text=visit_line(Visit { url:"https://a.se", title:"A", when:1 })

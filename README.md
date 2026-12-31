@@ -12,27 +12,29 @@
 
 </div>
 
-![VYRE's Swedish start page with the address bar, Shield, CF Auth Pass and a mountain lake illustration](docs/start.jpg)
+![VYRE's start page in English with the address bar, CF Auth Pass and a mountain lake illustration](docs/start.jpg)
 
-VYRE is a Windows browser by **CF Digital AB**. [Blood](https://github.com/anomalyco/blood) powers the window, tab manager, session storage and Shield. [Microsoft Edge WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) renders web pages. This **0.9.0 preview** has a Swedish interface.
+VYRE is a Windows browser by **CF Digital AB**. [Blood](https://github.com/anomalyco/blood) powers the window, tab manager, session storage and Shield. [Microsoft Edge WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) renders web pages. This **0.10.0 preview** speaks Swedish, English, Simplified Chinese and Indonesian.
 
 ## Where the memory goes
 
 Open a hundred articles and keep the five most recent pages loaded under the default policy. VYRE remembers the other tabs and reloads them when you return. Audio, calls and unfinished forms can keep more pages awake.
 
-| Windows 11 test | 0.8.0 | 0.9.0 with CF Auth Pass |
-| --- | ---: | ---: |
-| Window visible, median of five starts | 21 ms | 25 ms |
-| First local page ready, median | 302 ms | 351 ms |
-| One Wikipedia tab | 88.8 MiB | 109.9 MiB |
-| 100 tabs after 16 seconds, five pages loaded | 394.4 MiB | 418.7 MiB |
-| Time to bring back two unloaded tabs | 298 / 318 ms | 311 / 322 ms |
+| Windows 11 test | 0.8.0 | 0.9.0 with CF Auth Pass | 0.10.0 with CF Auth Pass |
+| --- | ---: | ---: | ---: |
+| Window visible, median of five starts | 21 ms | 25 ms | 25 ms |
+| First local page ready, median | 302 ms | 351 ms | 320 ms |
+| One Wikipedia tab | 88.8 MiB | 109.9 MiB | 112.2 MiB |
+| 100 tabs after 16 seconds, five pages loaded | 394.4 MiB | 418.7 MiB | 414.8 MiB |
+| Time to bring back two unloaded tabs | 298 / 318 ms | 311 / 322 ms | 356 / 316 ms |
 
 These are individual measurements on one machine. Memory is the private working set across the browser process tree. **Unloading trades memory for reload time.** [See the Chrome comparison, raw logs and reproduction steps](docs/BENCHMARKS.md).
 
 ## Try it
 
 - **Organize a session.** Choose one row, two rows or a sidebar. Drag tabs into color-coded folders. Press **Ctrl + K** to find a tab.
+- **Pick a search engine.** Qwant is the default. DuckDuckGo, Google, Bing and Yahoo are one click away in Settings (**Ctrl + ,**), next to theme, tab position and language.
+- **Look back, or forget.** **Ctrl + H** shows your history by day. Search it, or clear the last hour, 8 hours, 24 hours, 7 days, 4 weeks or everything.
 - **Pause Shield for a site.** Click the shield in the address bar if filtering breaks the page.
 - **Play full screen.** Press **Ctrl + Shift + F** to enter game mode. WebGL and WebGPU availability depends on your runtime, hardware and driver.
 - **Fill a login.** The bundled edition includes CF Auth Pass as the default password manager for new standard profiles. Click its button beside the address bar. Private windows skip extensions.

@@ -50,7 +50,7 @@ enum Do {
 }
 struct Line { icon:str="", title:str, note:str="", act:Do=.Nothing, on:bool=false }
 @derive(Copy, Eq)
-enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name }
+enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name, Past }
 struct Panel {
     kind:Kind=.Closed
     lines:Vec<Line> =[]
@@ -60,7 +60,7 @@ struct Panel {
     folder:u64=0          // the folder that the menu or the name is about
 }
 
-struct Fonts { small:u64=0, strong_small:u64=0, normal:u64=0, strong:u64=0, icon:u64=0, tiny:u64=0, big:u64=0, name:u64=0 }
+struct Fonts { small:u64=0, strong_small:u64=0, normal:u64=0, strong:u64=0, icon:u64=0, tiny:u64=0, big:u64=0, name:u64=0, title:u64=0 }
 
 // The small window where an extension shows its page.
 struct Box {
@@ -71,6 +71,8 @@ struct Box {
     view:u64=0
     ready:bool=false
     closed_at:u64=0
+    used:bool=false       // an extension has been open since VYRE started
+    keeper:u64=0          // see keep_engine
 }
 // The view in the box has a number of its own. Tabs start at 2.
 const BOX_ID: u64 = 1
@@ -111,14 +113,18 @@ struct Browser {
     press_y:i32=0
     over:u64=0            // what a dragged tab was last above
     dragging:bool=false
+    folded:u64=0          // the folder that was just clicked on, and when
+    folded_at:u64=0
     tracking:bool=false
     editing:bool=false
+    typed_at:u64=0        // when a field or menu was opened, or last written in
     panel:Panel=Panel {}
     fonts:Fonts=Fonts {}
     brush:u64=0
     brush_color:u32=0
     dark:bool=false
     settings:Settings=Settings {}
+    words:Map<str,str>
     shield:Shield
     marks:Vec<Mark> =[]
     visits:Vec<Visit> =[]
@@ -130,6 +136,15 @@ struct Browser {
     window_full:bool=false
     game_mode:bool=false
     placement:[u32;11]=[0;11]
+    scroll:i32=0          // how far down the settings or history page is
+    listed:str=""         // which of the two that is about
+    past:Vec<Visit> =[]   // all visits, while the history page is open
+    list:Vec<Row> =[]     // the rows on it
+    query:str=""
+    most:u64=200          // how many visits it shows
+    focus:i64=-1          // what the keyboard has chosen on it
+    forgetting:bool=false // the engine still has to forget what it has visited
+    wiping:bool=false     // web data is to be cleared when a page is ready
     changed:bool=false
     changed_at:u64=0
     animating:bool=false
@@ -177,6 +192,9 @@ fn look(b:Browser,i:u64,now:u64) -> Look {
         idle:if now>t.hidden {(now-t.hidden)/1000} else {0}
     }
 }
+fn tr(b:Browser,s:str) -> str { say(b.words,s) }
+// VYRE's own pages follow the language. Other pages have names of their own.
+fn title_of(b:Browser,t:Tab) -> str { if own_page(t.url) {tr(b,short_name(t.url))} else {t.title.clone()} }
 fn can_back(t:Tab) -> bool { t.can_back || !t.before.is_empty() }
 fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
 fn site_paused(b:Browser,url:str) -> bool { b.settings.paused.contains(site_of(host_of(url))) }
