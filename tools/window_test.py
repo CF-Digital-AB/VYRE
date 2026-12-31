@@ -956,6 +956,9 @@ def check_download(t):
     t.ok("a page does not save many files by itself", 2 <= len(saved) <= 3, ", ".join(saved))
     t.hit_in(page, "#fil")
     t.ok("a click saves a file again", until(lambda: len(list(t.downloads.iterdir())) == len(saved) + 1, 6))
+    if t.system == "macos":
+        bare = [p.name for p in t.downloads.iterdir() if subprocess.run(["xattr", "-p", "com.apple.quarantine", p], stdout=subprocess.DEVNULL).returncode]
+        t.ok("macOS knows that the files were downloaded", not bare, ", ".join(bare))
     s = t.when(lambda s: not s.now["downloads"], 3)
     t.ok("the page stays and no download is left open", s and s.now["url"].endswith("/ett"))
 

@@ -73,6 +73,9 @@
         <key>NSAllowsArbitraryLoadsInWebContent</key>
         <true/>
     </dict>
+    <!-- WebKit marks what it saves as downloaded. This is for the files that VYRE writes itself, such as a PDF. -->
+    <key>LSFileQuarantineEnabled</key>
+    <true/>
     <key>NSCameraUsageDescription</key>
     <string>Web pages that you say yes to can use the camera, for example for video calls.</string>
     <key>NSMicrophoneUsageDescription</key>
