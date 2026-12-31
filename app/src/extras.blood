@@ -79,6 +79,7 @@ fn describe_extra(mut b:Browser,k:u64) needs { Sys } {
     b.extras[k].name=plugin_name(folder,json)
     if b.extras[k].name.is_empty() { b.extras[k].name=b.extras[k].slug.clone() }
     b.extras[k].popup=p.popup.clone()
+    b.extras[k].own=plugin_id(plugin_key(std.json.Value.parse(json) ?? std.json.Value.Null,b.extras[k].slug))
     if b.extras[k].icon!=0 { let _=Sys.plus_drop_image(b.extras[k].icon); b.extras[k].icon=0 }
     if p.icon.is_empty() { return }
     let file=p.icon.replace("/","\\")
@@ -88,6 +89,26 @@ fn describe_extra(mut b:Browser,k:u64) needs { Sys } {
     com_drop(b.core,stream)
 }
 
+// The files of an extension, named as in an address.
+fn files_in(folder:str,place:str) -> Vec<str> needs { Sys } {
+    let out:Vec<str> = []
+    for e in list_dir(folder) {
+        let name=e.name.clone()
+        if e.dir { for f in files_in("$folder\\$name","$place$name/") { out.push(f.clone()) } } else { out.push("$place$name") }
+    }
+    out
+}
+fn new_secret() -> str needs { Sys } {
+    let v:[u8;32]=[0;32]
+    if Sys.random(mut v,32)==0 { "" } else { std.enc.hex_str(v) }
+}
+// What VYRE adds to the copy in the profile.
+fn dress_extra(to:str,json:str,slug:str) -> bool needs { Sys } {
+    let p=plugin_read(json)
+    let place=folder_part(p.worker).replace("/","\\")
+    write_file("$to\\manifest.json",plugin_adapted(json,slug,files_in(to,""))) && write_file("$to\\$KEY_FILE",new_secret()) &&
+        (p.worker.is_empty() || write_file("$to\\$place$HELP_FILE",HELP))
+}
 // Copies an extension into the profile. The answer is empty when it went well.
 fn add_extra(mut b:Browser,from:str,asked:bool) -> str needs { Sys } {
     let json=manifest_of(from)
@@ -108,10 +129,10 @@ fn add_extra(mut b:Browser,from:str,asked:bool) -> str needs { Sys } {
     let _=Sys.make_dir(wide(home),0)
     drop_folder(to)
     let most:u64=5000
-    let ok=copy_folder(from,to,mut most) && write_file("$to\\manifest.json",plugin_adapted(json,slug))
+    let ok=copy_folder(from,to,mut most) && dress_extra(to,json,slug)
     if ok && !p.worker.is_empty() {
         let place=folder_part(p.worker).replace("/","\\")
-        ok=write_file("$to\\$place$HELP_FILE",HELP) && write_file("$to\\$place$WORKER",worker_text(p))
+        ok=write_file("$to\\$place$WORKER",worker_text(p))
     }
     if !ok { drop_folder(to); b.extras[k].on=false; return tr(b,"Tillägget kunde inte kopieras") }
     b.extras[k].id=""
@@ -130,10 +151,20 @@ fn program_folder() -> str needs { Sys } {
     for i in 0..bytes.len() { if bytes[i]==92 { at=i } }
     cut(s,0,at)
 }
+// An extension that another version of VYRE copied has the helper of that one.
+// Without an id it is handed to the engine again, which then reads the files.
+fn renew_extra(mut b:Browser,k:u64) needs { Sys } {
+    let folder=extra_folder(b,k)
+    let json=manifest_of(folder)
+    let p=plugin_read(json)
+    let place=folder_part(p.worker).replace("/","\\")
+    if !p.third || (p.worker.is_empty() || read_file("$folder\\$place$HELP_FILE")==HELP) && read_file("$folder\\$KEY_FILE").len()==64 { return }
+    if dress_extra(folder,json,b.extras[k].slug) { b.extras[k].id="" }
+}
 fn load_extras(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     b.extras=extras_read(read_file("$f\\tillagg.txt"))
-    for k in 0..b.extras.len() { if !b.extras[k].gone { describe_extra(mut b,k) } }
+    for k in 0..b.extras.len() { if !b.extras[k].gone { describe_extra(mut b,k); renew_extra(mut b,k) } }
     let own=program_folder()
     for e in list_dir("$own\\tillagg") {
         let name=e.name.clone()
@@ -365,10 +396,30 @@ fn on_box(mut b:Browser,kind:u64,e:Event) needs { Sys } {
         let url=com_read(c,e.c,3)
         let _=com(c,e.c,6,[1])
         // The box may close now, so the new tab must not depend on it.
-        open_from_extra(mut b,url)
+        if is_plugin_page(url) { open_from_page(mut b,e.c,url) } else { open_from_extra(mut b,url) }
     }
 }
-// True when the address belongs to an extension and has been taken care of.
+// The page or frame that asks for a new window.
+fn asker_of(c:u64,args:u64) -> str needs { Sys } {
+    let three=com_as(c,args,"842bed3c-6ad6-4dd9-b938-28c96667ad66")
+    let frame=com_object(c,three,12)
+    let from=com_read(c,frame,4)
+    com_drop(c,frame)
+    com_drop(c,three)
+    from
+}
+// A page of an extension is wanted, by the extension or by a web page.
+fn open_from_page(mut b:Browser,args:u64,url:str) needs { Sys } {
+    let key=""
+    for k in 0..b.extras.len() {
+        let x=b.extras[k]
+        if !x.on || x.gone || host_of(url)!=id_of(x) { continue }
+        let folder=extra_folder(b,k)
+        key=read_file("$folder\\$KEY_FILE")
+    }
+    let plain=plugin_door(url,asker_of(b.core,args),key)
+    if !plain.is_empty() { open_from_extra(mut b,plain) }
+}
 fn open_from_extra(mut b:Browser,url:str) needs { Sys } {
     if is_plugin_page(url) && url.ends_with("?vyre=oppna") {
         for k in 0..b.extras.len() { if !b.extras[k].id.is_empty() && host_of(url)==b.extras[k].id { open_box(mut b,k); return } }

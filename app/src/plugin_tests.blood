@@ -10,13 +10,39 @@ test "the manifest gives what VYRE shows" {
     assert !plugin_read("skräp").third && plugin_read("{\"action\":{\"default_popup\":\"../../x.html\"}}").popup.is_empty()
 }
 test "the helper starts before the extension's own worker" {
-    let m=plugin_adapted(SAMPLE,"prov")
+    let m=plugin_adapted(SAMPLE,"prov",[])
     let p=plugin_read(m)
     assert p.worker=="js/vyre-worker.js" && p.module && p.version=="0.1.15" && m.contains("\"permissions\":[\"storage\"]")
-    assert plugin_adapted(m,"annat")==m && m.contains("\"key\":\"VllSRSBwcm92\"") && base64("ab")=="YWI=" && base64("a")=="YQ=="
+    assert plugin_adapted(m,"annat",[])==m && m.contains("\"key\":\"VllSRSBwcm92\"") && base64("ab")=="YWI=" && base64("a")=="YQ=="
     assert worker_text(plugin_read(SAMPLE))=="import \"./vyre-help.js\";\nimport \"./background.js\";\n"
     assert worker_text(Plugin { worker:"b.js" })=="importScripts(\"vyre-help.js\",\"b.js\");\n"
-    assert plugin_adapted("{\"key\":\"k\"}","x")=="{\"key\":\"k\"}"
+    assert plugin_adapted("{\"key\":\"k\"}","x",[])=="{\"key\":\"k\"}"
+}
+test "the id is the one that the engine makes from the key" {
+    let none=std.json.Value.Null
+    assert plugin_id(plugin_key(none,"cf-auth-pass"))=="ebpplbmoikabheeohinnfbjhjpohccfg" && plugin_id(plugin_key(none,"alfa-valv"))=="mkkcboghkgplfkobhhoafgfejoommkio"
+    // Only one way to write a key is taken, so that two keys can be compared.
+    for bad in ["","k","YWI","YW I=","YWJ=","-----BEGIN PUBLIC KEY-----YWI="] { assert plugin_id(bad).is_empty() }
+}
+test "only the extension itself opens its pages" {
+    let key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let page="chrome-extension://abc/sida.html?a=1"
+    assert plugin_door("$page#vyre-nyckel=$key","https://a.se/",key)==page && plugin_door("$page#del1vyre-nyckel=$key","https://a.se/",key)=="$page#del1"
+    assert plugin_door(page,"chrome-extension://abc/annan.html",key)==page && plugin_door("$page#vyre-nyckel=","chrome-extension://abc/",key)==page
+    for from in ["https://a.se/","about:blank","","chrome-extension://abcd/","https://chrome-extension://abc/","chrome-extension://"] {
+        for url in [page.clone(),"$page#vyre-nyckel=","$page#vyre-nyckel=fel","$page#vyre-nyckel=$key ","$page#vyre-nyckel=vyre-nyckel=$key","chrome-extension://abc/$key"] { assert plugin_door(url,from,key).is_empty() }
+        // Without a secret nothing can be right.
+        assert plugin_door("$page#vyre-nyckel=",from,"").is_empty()
+    }
+    assert HELP.contains("'$KEY_FILE'") && HELP.contains("'$KEY_MARK'")
+}
+test "web pages can't read the file with the secret" {
+    assert fits("*",KEY_FILE) && fits("/*",KEY_FILE) && fits("*.TXT",KEY_FILE) && fits("vyre*n*l.txt*",KEY_FILE) && fits("a/*/c","a/b/b/c") && fits("","")
+    assert !fits("*.js",KEY_FILE) && !fits("bilder/*",KEY_FILE) && !fits("vyre-nyckel.txt?",KEY_FILE) && !fits("",KEY_FILE) && !fits("*a","b")
+    let open="{\"web_accessible_resources\":[{\"resources\":[\"*\"],\"matches\":[\"https://a.se/*\"]},{\"resources\":[\"b/*\",\"/*.txt\"]}]}"
+    let m=plugin_adapted(open,"x",["a.js","b/å ä.png","läs.txt","VYRE-Nyckel.txt","ö-nyckel.txt"])
+    assert m.contains("\"resources\":[\"a.js\",\"b/*****.png\",\"l**s.txt\"],\"matches\":[\"https://a.se/*\"]") && m.contains("\"resources\":[\"b/*\",\"l**s.txt\"]")
+    assert plugin_adapted(m,"x",["a.js",KEY_FILE])==m
 }
 test "the user is told what an extension can read" {
     assert plugin_reach(SAMPLE)=="inga webbplatser"

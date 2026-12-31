@@ -722,10 +722,10 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let c=b.core
     let url=ask_url(c,args)
     let asked=ask_by_hand(c,args)
-    // Only an extension can ask for its own pages.
+    // Only an extension may open its own pages.
     if is_plugin_page(url) {
         ask_refuse(c,args)
-        open_from_extra(mut b,url)
+        open_from_page(mut b,args,url)
         return
     }
     if !asked && shielded(b,b.tabs[i].url) {
