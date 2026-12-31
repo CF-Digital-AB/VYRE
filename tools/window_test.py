@@ -1137,9 +1137,17 @@ def check_restore(t):
 
 
 def check_private(t):
+    rules = t.profile / ("WebKitGTK/filters" if t.system == "linux" else "Shield")
+    before = {p.name for p in rules.rglob("*")}
     t.start("--privat", t.site.here + "/osynlig")
     t.ok("a private window opens", t.came("/osynlig", 10))
     t.shot("private")
+    # The rules of Shield have the names of the sites where it is paused.
+    t.do("pause")
+    t.ok("a private window loads the page again without Shield", until(lambda: t.site.count("/osynlig") > 1, 6))
+    time.sleep(1)
+    left = {p.name for p in rules.rglob("*")} - before
+    t.ok("a private window leaves no rules of its own", before and not left, " ".join(left) if before else f"nothing in {rules}")
     leave(t, True)
     found = [p.name for p in t.profile.glob("*.txt*") if p.is_file() and b"/osynlig" in p.read_bytes() and p.name not in ("state.txt", "lage.txt")]
     t.ok("a private window leaves no trace", not found, " ".join(found))

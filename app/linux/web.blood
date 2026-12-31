@@ -20,6 +20,7 @@ const W_FRONT: u64 = 792      // the page that is shown
 const W_RULES: u64 = 800      // 0 none, 1 being built, 2 ready, 3 failed
 const W_TOLD: u64 = 804
 const W_BOX: u64 = 808        // the sandbox: 0 not tried, 1 on, 2 does not work here
+const W_PRIVATE: u64 = 812
 
 const V_TAB: u64 = 0
 const V_WAITS: u64 = 8        // a load has begun but nothing has arrived
@@ -91,6 +92,7 @@ fn web_tells(block:u64,kind:u64,what:u64=0) needs { Sys } { let _=web_event(root
 // ------------------------------------------------------------- The engine
 fn web_start(b:Browser) -> bool needs { Sys } {
     let c=b.core
+    put32(c+W_PRIVATE,if b.private_mode {1} else {0})
     web_note_folder(b)
     let folder=b.folder.clone()
     let given=raw_text(disk_path("$folder\\WebKitGTK"))
@@ -250,7 +252,11 @@ pub fn vyre_web_built(store:u64,result:u64,turn:u64) {
     provide { Sys } {
         let filter=Sys.web_filter_saved(store,result,0)
         let c=root()
-        if turn==get64(c+W_TURN) && filter!=0 { web_sweep(c) }
+        if turn==get64(c+W_TURN) && filter!=0 {
+            // The rules tell where Shield is paused. A private window must not
+            // leave that behind. What WebKit has built stays in memory.
+            if get32(c+W_PRIVATE)!=0 { Sys.web_filter_remove(store,get64(c+W_NAME),0,Sys.web_done_entry().raw(),0) } else { web_sweep(c) }
+        }
         web_rules_came(c,turn,filter)
     }
 }
