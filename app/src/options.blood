@@ -5,7 +5,7 @@ namespace vyre
 fn on_past(b:Browser) -> bool { b.current<b.tabs.len() && b.tabs[b.current].url==PAST }
 // Both pages are lists of rows and share everything that is about rows.
 fn on_list(b:Browser) -> bool { b.current<b.tabs.len() && (b.tabs[b.current].url==SETUP || b.tabs[b.current].url==PAST) }
-fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode)} }
+fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS)} }
 fn setup_width(b:Browser) -> i32 { page_column(page_width(b)*96/b.dpi) }
 fn setup_room(b:Browser) -> i32 { (b.h-bar_height(b))*96/b.dpi }
 fn setup_left(b:Browser) -> i32 { page_left(b)+(page_width(b)-px(b,setup_width(b)))/2 }
@@ -262,7 +262,7 @@ fn draw_row(b:Browser,k:Ink,r:Row,left:i32,y:i32,w:i32,h:i32,u:i32,line:bool,spo
     let x=left+px(b,18)
     if r.sort==.Title { label(k,r.title,b.fonts.title,p.text,left,y+px(b,26),w,px(b,40),LEFT); return }
     if r.sort==.Head {
-        let t=width_of(k.dc,r.title,b.fonts.strong)+px(b,12)
+        let t=width_of(k,r.title,b.fonts.strong)+px(b,12)
         label(k,r.title,b.fonts.strong,p.text,left+px(b,2),y+px(b,24),w,px(b,26),LEFT)
         label(k,r.note,b.fonts.small,p.muted,left+px(b,2)+t,y+px(b,25),w-t-px(b,4),px(b,26),LEFT)
         return
@@ -289,7 +289,7 @@ fn draw_row(b:Browser,k:Ink,r:Row,left:i32,y:i32,w:i32,h:i32,u:i32,line:bool,spo
         label(k,r.clock,b.fonts.small,p.muted,x,y,px(b,44),h,LEFT)
         let from=x+px(b,52)
         let stop=a.x+a.w-px(b,8)
-        let t=std.num.min(width_of(k.dc,r.title,b.fonts.normal)+px(b,14),std.num.max(px(b,60),(stop-from)*72/100))
+        let t=std.num.min(width_of(k,r.title,b.fonts.normal)+px(b,14),std.num.max(px(b,60),(stop-from)*72/100))
         label(k,r.title,b.fonts.normal,p.text,from,y,t-px(b,10),h,LEFT)
         label(k,r.note,b.fonts.small,p.muted,from+t,y+px(b,1),stop-from-t,h,LEFT)
         glyph(k,"\u{E711}",b.fonts.tiny,if b.hot==HOT_ITEM+n+1 {p.text} else {p.muted},cross.x,cross.y,cross.w,cross.h)
@@ -312,7 +312,7 @@ fn draw_row(b:Browser,k:Ink,r:Row,left:i32,y:i32,w:i32,h:i32,u:i32,line:bool,spo
         round(k,x,cy,s,s,s/2,solid(if r.on {p.accent} else {p.field}))
         if r.on { let d=px(b,6); round(k,x+d,cy+d,s-d*2,s-d*2,(s-d*2)/2,0xffffffff) } else { ring(k,x,cy,s,s,s/2,solid(p.muted),(b.dpi*3).to_f32()/192.0) }
         text_x=x+px(b,32)
-        let t=std.num.min(width_of(k.dc,r.title,b.fonts.normal)+px(b,14),end-text_x)
+        let t=std.num.min(width_of(k,r.title,b.fonts.normal)+px(b,14),end-text_x)
         label(k,r.title,b.fonts.normal,p.text,text_x,y,end-text_x,h,LEFT)
         label(k,r.note,b.fonts.small,p.muted,text_x+t,y,end-text_x-t,h,RIGHT)
     } else {

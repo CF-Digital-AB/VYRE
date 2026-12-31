@@ -138,7 +138,16 @@ Sökmotor|Search engine|搜索引擎|Mesin pencari
 Används i adressfältet och på startsidan|Used in the address bar and on the start page|用于地址栏和起始页|Dipakai di bilah alamat dan halaman awal
 %1 · Standard|%1 · Default|%1 · 默认|%1 · Bawaan
 Tema|Theme|主题|Tema
-Som Windows|Match Windows|跟随 Windows|Ikuti Windows
+Som systemet|Match system|跟随系统|Ikuti sistem
+Vill du låta %1 använda %2?|Do you want to let %1 use %2?|要允许 %1 使用%2吗？|Izinkan %1 menggunakan %2?
+kameran eller mikrofonen|the camera or microphone|摄像头或麦克风|kamera atau mikrofon
+skärmen|the screen|屏幕|layar
+din plats|your location|您的位置|lokasi Anda
+aviseringar|notifications|通知|notifikasi
+skyddad uppspelning|protected playback|受保护的播放|pemutaran terlindungi
+%1 är nedladdad|%1 has been downloaded|%1 已下载|%1 telah diunduh
+Hämtar %1|Downloading %1|正在下载 %1|Mengunduh %1
+Webbmotorn gick inte att starta.|The web engine could not be started.|无法启动网页引擎。|Mesin web tidak dapat dimulai.
 Ljust|Light|浅色|Terang
 Mörkt|Dark|深色|Gelap
 Två rader används när en inte räcker|The second row is used when one isn't enough|一行放不下时使用第二行|Baris kedua dipakai bila satu tidak cukup
@@ -163,7 +172,7 @@ Formulär och filer|Forms and files|表单与文件|Formulir dan file
 Föreslå namn och adresser i formulär|Suggest names and addresses in forms|在表单中建议姓名和地址|Sarankan nama dan alamat di formulir
 Det du har skrivit förut sparas bara på den här datorn|What you have typed before is only saved on this computer|您填写过的内容仅保存在此电脑上|Yang pernah Anda ketik hanya disimpan di komputer ini
 Nedladdade filer|Downloaded files|下载的文件|File unduhan
-Mappen Hämtade filer i Windows|The Downloads folder in Windows|Windows 的“下载”文件夹|Folder Unduhan di Windows
+Mappen Hämtade filer|The Downloads folder|“下载”文件夹|Folder Unduhan
 Välj mapp|Choose folder|选择文件夹|Pilih folder
 Välj mappen för nedladdade filer|Choose the folder for downloaded files|选择下载文件的保存文件夹|Pilih folder untuk file unduhan
 Syns inte i privata fönster|Not shown in private windows|不在隐私窗口中显示|Tidak tampil di jendela privat

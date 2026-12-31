@@ -1,0 +1,192 @@
+namespace vyre
+
+// The windows of VYRE on Windows, and everything about them that other systems
+// do in another way.
+// Gets the system ready. Everything else starts from the block it returns.
+fn system_start() -> u64 needs { Sys } {
+    let _=Sys.dpi_aware(-4)
+    let _=Sys.com_start(0,2)
+    let c=core_new()
+    if bridge_start(c) {c} else {0}
+}
+// Gives the addresses to a window that is already open.
+fn hand_over(name:str,text:str) -> bool needs { Sys } {
+    let other=Sys.find_window(wide(name),0)
+    if other==0 { return false }
+    let _=Sys.allow_front(0xffffffff)
+    let data=raw_text(text)
+    let n=wide(text).len()*2
+    // The other window says no while it is in the middle of something.
+    for _ in 0..60 {
+        let taken:u64=0
+        if Sys.send_words(other,0x4a,0,[0x56595245,n,data],2,3000,mut taken)!=0 && taken==1 { return true }
+        if Sys.find_window(wide(name),0)==0 { return false }
+        Sys.pause(50)
+    }
+    // Two programs must not write to the same profile.
+    let _=Sys.message(0,wide(say(words_for(language_of("auto",(Sys.ui_language()%65536).to_u64())),"VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen.")),wide("VYRE"),0x30)
+    true
+}
+fn window_name(folder:str,private_mode:bool,own:bool) -> str {
+    let kind=if private_mode {"Privat"} else {"Main"}
+    if !own { return "VYRE8.$kind" }
+    let n:u64=7
+    let bytes:[u8]=folder
+    for x in bytes { n=(n*131+x.to_u64())%4294967291 }
+    "VYRE8.$kind.$n"
+}
+// What another start of VYRE has handed over, if that is what it is.
+fn handed(at:u64) -> Option<str> needs { Sys } {
+    let n=get32(at+8)
+    if get64(at)!=0x56595245 || n<2 || n>32768 { return .None }
+    let bytes:Vec<u16> = Vec.filled(n.to_u64()/2,0)
+    let _=Sys.load16(mut bytes,get64(at+16),n.to_u64()/2*2)
+    .Some(narrow(bytes))
+}
+fn make_windows(mut b:Browser,name:str) needs { Sys } {
+    let c=b.core
+    let inst=Sys.module(0)
+    // The menu has a class of its own, so that hand_over finds the right window.
+    let panel="$name.Panel"
+    let pane="$name.Ruta"
+    for title in [name.clone(),panel.clone(),pane.clone()] {
+        let cls=WindowClass {
+            size:80, style:0, proc:Sys.window_entry().raw(), extra:0, instance:inst, icon:Sys.icon(inst,1),
+            cursor:Sys.cursor(0,32512), background:0, menu:0, name:raw_text(title), small:0
+        }
+        let _=Sys.register(cls)
+    }
+    let w=std.num.min(scale(96,1360),Sys.screen_metric(0)*9/10)
+    let h=std.num.min(880,Sys.screen_metric(1)*85/100)
+    b.hwnd=Sys.window(0,wide(name),wide("VYRE"),0x02cf0000,-2147483648,-2147483648,w,h,0,0,inst,0)
+    put64(c+HWND,b.hwnd)
+    b.dpi=Sys.dpi(b.hwnd).to_i32()
+    let _=Sys.set_long(b.hwnd,-21,c)
+    b.panel_window=Sys.window(0x08000080,wide(panel),wide(""),0x80000000,0,0,10,10,b.hwnd,0,inst,0)
+    let _=Sys.set_long(b.panel_window,-21,c)
+    let _=Sys.dwm(b.panel_window,33,Cell32 { v:2 },4)
+    b.pane.window=Sys.window(0x80,wide(pane),wide(""),0x82000000,0,0,10,10,b.hwnd,0,inst,0)
+    put64(c+BOX,b.pane.window)
+    let _=Sys.set_long(b.pane.window,-21,c)
+    let _=Sys.dwm(b.pane.window,33,Cell32 { v:2 },4)
+    b.edit=Sys.window(0,wide("EDIT"),wide(""),0x40000080,0,0,10,10,b.hwnd,0,inst,0)
+    put64(c+EDIT,b.edit)
+    let _=Sys.send(b.edit,0xc5,8000,0)
+    let _=Sys.tidy_edit(b.edit,0xa0000000)
+    make_fonts(mut b)
+}
+
+fn spot_of(hwnd:u64) -> [u32;11] needs { Sys } {
+    let p:[u32;11]=[44,0,0,0,0,0,0,0,0,0,0]
+    let _=Sys.get_placement(hwnd,mut p)
+    p
+}
+fn window_place(b:Browser) -> str needs { Sys } {
+    let p=if full(b) {b.placement} else {spot_of(b.hwnd)}
+    let out=""
+    for i in 0..11 { let n=p[i]; out.push("$n ") }
+    out
+}
+fn place_window(b:Browser,text:str) needs { Sys } {
+    let parts=text.trim().split(" ")
+    if parts.len()==11 {
+        let p:[u32;11]=[0;11]
+        for i in 0..11 { p[i]=(number(parts[i])%4294967296).to_u32() }
+        // Never start minimized. Windows moves the window if its screen is gone.
+        if p[0]==44 && p[9].to_i32()-p[7].to_i32()>300 && p[10].to_i32()-p[8].to_i32()>200 {
+            p[2]=if p[2]==3 {3} else {1}
+            let _=Sys.set_placement(b.hwnd,p)
+            return
+        }
+    }
+    let _=Sys.show(b.hwnd,1)
+}
+// Covers the whole screen, and goes back to where it was.
+fn fill_screen(b:Browser) needs { Sys } {
+    let info:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
+    let _=Sys.monitor_info(Sys.monitor(b.hwnd,2),mut info)
+    let _=Sys.set_long(b.hwnd,-16,0x96000000)
+    let _=Sys.place(b.hwnd,0,info[1],info[2],info[3]-info[1],info[4]-info[2],0x20)
+}
+fn leave_screen(b:Browser) needs { Sys } {
+    let _=Sys.set_long(b.hwnd,-16,0x12cf0000)
+    let place=b.placement
+    let _=Sys.set_placement(b.hwnd,place)
+    let _=Sys.place(b.hwnd,0,0,0,0,0,0x37)
+}
+// ------------------------------------------------------------- Settings
+fn system_dark() -> bool needs { Sys } {
+    let v:i32=1
+    let n:u32=4
+    let _=Sys.registry(0x80000001,wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),wide("AppsUseLightTheme"),16,0,mut v,mut n)
+    v==0
+}
+fn tint_windows(b:Browser) needs { Sys } {
+    for w in [b.hwnd,b.panel_window] { let _=Sys.dwm(w,20,Cell32 { v:if b.dark {1} else {0} },4) }
+}
+// Windows asks for the colours of the address field each time it draws it.
+fn dress_edit(_b:Browser) needs { Sys } {}
+fn edit_colors(mut b:Browser,dc:u64) -> i64 needs { Sys } {
+    let k=paper(b.dark)
+    let center=typing_area(b).h>px(b,40)
+    let back=if center && b.dark {k.field} else if center {0xffffff} else {k.bar}
+    if b.brush==0 || b.brush_color!=back {
+        if b.brush!=0 { let _=Sys.drop_object(b.brush) }
+        b.brush=Sys.brush(bgr(back))
+        b.brush_color=back
+    }
+    let _=Sys.text_color(dc,bgr(k.text))
+    let _=Sys.back_color(dc,bgr(back))
+    b.brush.to_i64()
+}
+fn open_private(b:Browser) needs { Sys } {
+    let path:[u16;1024]=[0;1024]
+    let _=Sys.exe(0,mut path,1024)
+    let folder=b.folder.clone()
+    let _=Sys.launch(0,0,path,wide(if b.testing {"--privat --profil \"$folder\""} else {"--privat"}),0,1)
+}
+// How a shortcut is written in a menu.
+fn key_note(s:str) -> str { s.clone() }
+// The usual Windows dialog for choosing a folder.
+fn choose_folder(b:Browser,title:str) -> str needs { Sys } {
+    let c=b.core
+    if b.testing { let f=b.folder.clone(); return read_file("$f\\prov-mapp.txt").trim().clone() }
+    let d:u64=0
+    let _=Sys.com_new(guid_words("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"),0,1,guid_words("d57c7288-d4ad-4768-be02-9d969532d960"),mut d)
+    if d==0 { return "" }
+    let _=com(c,d,9,[0x60])
+    let _=com_write(c,d,17,title)
+    let out=""
+    if com(c,d,3,[b.hwnd])==0 {
+        let item=com_object(c,d,20)
+        put64(c+OUT,0)
+        if com(c,item,5,[0x80058000,c+OUT])==0 {
+            let p=get64(c+OUT)
+            out=text_at(p)
+            if p!=0 { Sys.task_free(p) }
+        }
+        com_drop(c,item)
+    }
+    com_drop(c,d)
+    out
+}
+
+// An engine that has hung would keep the program alive without a window, and
+// then VYRE could not be started again. Windows calls TerminateProcess for
+// this process after five seconds. Save everything before this.
+fn end_soon() needs { Sys } {
+    let name=raw_text("kernel32.dll")
+    let entry=Sys.entry_of(Sys.module(name),"TerminateProcess\0")
+    raw_drop(name)
+    let timer:u64=0
+    if entry!=0 { let _=Sys.later(mut timer,0,entry,0xffffffffffffffff,5000,0,8) }
+}
+
+fn run(mut b:Browser) needs { Sys } {
+    while !b.done {
+        let e=wait_event(b.core)
+        if e.source==0 { break }
+        on_event(mut b,e)
+        if e.held!=0 { com_drop(b.core,e.held) }
+    }
+}

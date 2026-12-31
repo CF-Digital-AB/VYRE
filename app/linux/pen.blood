@@ -1,0 +1,27 @@
+namespace vyre
+
+// STUB. pen: every path starts with pen_start. Coordinates are logical pixels with y downwards.
+fn pen_start(_k:Ink) needs { Sys } {}
+// Moves to a point (first) or draws a line to it.
+fn pen_to(_k:Ink,_x:f64,_y:f64,_first:bool) needs { Sys } {}
+// Adds an arc around (x,y), clockwise on the screen, from one angle to another in radians. A line joins it to the point before.
+fn pen_arc(_k:Ink,_x:f64,_y:f64,_r:f64,_from:f64,_to:f64) needs { Sys } {}
+fn pen_shut(_k:Ink) needs { Sys } {}
+fn pen_fill(_k:Ink,_argb:u32) needs { Sys } {}
+// Round ends and round corners.
+fn pen_draw(_k:Ink,_argb:u32,_thick:f64) needs { Sys } {}
+// One line, in the middle of the height, cut with an ellipsis when it is too long. mode is LEFT, CENTER or RIGHT.
+fn pen_text(_k:Ink,_s:str,_font:u64,_argb:u32,_x:i32,_y:i32,_w:i32,_h:i32,_mode:u32) needs { Sys } {}
+fn width_of(_k:Ink,_s:str,_font:u64) -> i32 needs { Sys } { 0 }
+// The same size and weight give the same font. make_fonts is called more than once, so they are kept. size is in pixels.
+fn typeface(_core:u64,_size:i32,_weight:i32) -> u64 needs { Sys } { 0 }
+fn font_size(_font:u64) -> f64 needs { Sys } { 14.0 }
+fn picture(_k:Ink,_image:u64,_x:i32,_y:i32,_s:i32) needs { Sys } {}
+fn drop_picture(_image:u64) needs { Sys } {}
+// Moves everything that is drawn after this to the right.
+fn shift(_k:Ink,_x:i32) needs { Sys } {}
+// Makes a small picture (at most 32 logical pixels, sharp on a dense screen) of what ON_ICON_DATA carried in `c`. 0 if it cannot.
+fn icon_from(_data:u64) -> u64 needs { Sys } { 0 }
+// Opens the pad of a window for drawing: (re)creates its surface when the size or the scale has changed (then everything is dirty), clips to the dirty part. dc 0 means nothing to draw.
+fn pad_open(b:Browser,_hwnd:u64,_pad:u64,_w:i32,_h:i32) -> Ink needs { Sys } { Ink { dc:0, core:b.core, dpi:b.dpi, dark:b.dark } }
+fn pad_close(_k:Ink) needs { Sys } {}

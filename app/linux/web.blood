@@ -1,0 +1,59 @@
+namespace vyre
+
+// STUB.
+const ENGINE_HELP: str = "Webbmotorn gick inte att starta."
+fn web_start(_b:Browser) -> bool needs { Sys } { false }
+fn web_engine(_c:u64,result:u64) -> u64 needs { Sys } { result }
+fn web_engine_drop(_c:u64,_engine:u64) needs { Sys } {}
+fn make_view(_b:Browser,_i:u64) needs { Sys } {}
+fn web_view_of(_c:u64,controller:u64) -> u64 needs { Sys } { controller }
+fn web_hold(_c:u64,_object:u64) needs { Sys } {}
+fn web_drop(_c:u64,_object:u64) needs { Sys } {}
+fn web_attach(_b:Browser,_i:u64) needs { Sys } {}
+fn prepare_view(_b:Browser,_view:u64) needs { Sys } {}
+fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
+fn web_show(_c:u64,_controller:u64,_on:bool) needs { Sys } {}
+fn web_focus(_c:u64,_controller:u64) needs { Sys } {}
+fn web_moved(_c:u64,_controller:u64) needs { Sys } {}
+fn web_place(_c:u64,_controller:u64,_left:i32,_top:i32,_right:i32,_bottom:i32) needs { Sys } {}
+fn shut_view(_c:u64,_controller:u64) needs { Sys } {}
+fn web_go(_c:u64,_view:u64,_url:str) needs { Sys } {}
+fn web_url(_c:u64,_view:u64) -> str needs { Sys } { "" }
+fn web_title(_c:u64,_view:u64) -> str needs { Sys } { "" }
+fn web_can(_c:u64,_view:u64,_back:bool) -> bool needs { Sys } { false }
+fn web_step(_c:u64,_view:u64,_back:bool) needs { Sys } {}
+fn web_reload(_c:u64,_view:u64) needs { Sys } {}
+fn web_stop(_c:u64,_view:u64) needs { Sys } {}
+fn web_full(_c:u64,_view:u64) -> bool needs { Sys } { false }
+fn web_sounds(_c:u64,_view:u64) -> bool needs { Sys } { false }
+fn web_mute(_c:u64,_view:u64,_on:bool) needs { Sys } {}
+fn web_tools(_c:u64,_view:u64) needs { Sys } {}
+fn web_print(_c:u64,_view:u64) needs { Sys } {}
+fn web_sleep(_b:Browser,_i:u64) -> bool needs { Sys } { false }
+fn web_wake(_c:u64,_view:u64) needs { Sys } {}
+fn web_find(_c:u64,_view:u64,_text:str) needs { Sys } {}
+fn web_find_next(_c:u64,_view:u64,_on:bool) needs { Sys } {}
+fn web_find_end(_c:u64,_view:u64) needs { Sys } {}
+fn web_zoom(_c:u64,_view:u64,_by:i32) needs { Sys } {}
+fn run_script(_b:Browser,_i:u64,_source:str) needs { Sys } {}
+fn ask_place(_b:Browser,_i:u64) needs { Sys } {}
+fn ask_trail(_b:Browser,_i:u64) needs { Sys } {}
+fn ask_icon(mut _b:Browser,_i:u64) needs { Sys } {}
+fn web_loaded(_c:u64,_e:Event) -> bool needs { Sys } { false }
+fn web_word(_c:u64,_e:Event) -> str needs { Sys } { "" }
+fn web_crash(_c:u64,_e:Event) -> i32 needs { Sys } { -1 }
+fn web_place_of(_e:Event) -> u64 needs { Sys } { 0 }
+fn web_trail_of(_e:Event) -> Trail needs { Sys } { Trail {} }
+fn web_downloading(_c:u64,_e:Event,_id:u64) -> bool needs { Sys } { false }
+fn web_downloaded(_c:u64,_e:Event) -> bool needs { Sys } { false }
+fn permission_kind(_ask:u64) -> i32 needs { Sys } { 0 }
+fn permission_answer(_ask:u64,_yes:bool) needs { Sys } {}
+fn ask_url(_c:u64,_args:u64) -> str needs { Sys } { "" }
+fn ask_by_hand(_c:u64,_args:u64) -> bool needs { Sys } { false }
+fn ask_refuse(_c:u64,_args:u64) needs { Sys } {}
+fn ask_keep(_c:u64,args:u64) -> u64 needs { Sys } { args }
+fn ask_answer(_c:u64,_args:u64,_deferral:u64,_view:u64) needs { Sys } {}
+fn memory_use(_b:Browser) -> Use needs { Sys } { Use {} }
+fn memory_load() -> u32 needs { Sys } { 0 }
+fn forget_view(_b:Browser,_i:u64) needs { Sys } {}
+fn wipe(_b:Browser,_i:u64) needs { Sys } {}

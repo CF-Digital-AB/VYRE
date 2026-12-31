@@ -1,5 +1,11 @@
 namespace vyre
 
+// What is different about Windows: Chrome extensions work, and the window has
+// three buttons in its upper right corner.
+const HAS_EXTRAS: bool = true
+const CAPTIONS: i32 = 3
+const INSET: i32 = 0
+
 // Everything that crosses into Windows is declared here. Structures match the
 // 64-bit Windows ABI. Raw addresses are u64 and are only read or written
 // through the get/put helpers further down.

@@ -1,7 +1,8 @@
 namespace vyre
 
-// VYRE is one program with one thread of its own. WebView2 shows web pages in
-// processes that Microsoft keeps up to date. Everything else is here.
+// What happens when something happens. VYRE is one program with one thread of
+// its own. The web engine of the system shows web pages in processes of its
+// own. bridge.blood brings the events here, one for each system.
 
 // ------------------------------------------------------------- Keyboard
 fn held(code:i32) -> bool needs { Sys } { Sys.key(code)<0 }
@@ -69,6 +70,7 @@ fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
     }
     if edit && msg==256 {
         if vk==0x0d && (b.panel.kind==.Name || b.panel.kind==.Past) { stop_typing(mut b,true); return true }
+        if vk==0x0d && b.panel.kind==.Seek { web_find_next(b.core,b.tabs[b.current].view,!held(0x10)); return true }
         if vk==0x0d {
             let url=resolve(typed(b),b.settings.engine)
             if url.is_empty() { return true }
@@ -412,7 +414,7 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
             b.asleep=small
             let i=b.current
             if small { b.tabs[i].hidden=Sys.ticks() } else { wake(mut b,i) }
-            if b.tabs[i].controller!=0 { let _=com(c,b.tabs[i].controller,4,[if small || !page_shown(b.tabs[i]) {0} else {1}]) }
+            if b.tabs[i].controller!=0 { web_show(c,b.tabs[i].controller,!small && page_shown(b.tabs[i])) }
         }
         if !small { relayout(mut b) }
         close_menus(mut b)
@@ -426,7 +428,7 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     }
     else if msg==3 {
         let t=b.tabs[b.current]
-        if t.controller!=0 { let _=com(c,t.controller,23,[]) }
+        if t.controller!=0 { web_moved(c,t.controller) }
         if b.panel.kind!=.Closed { show_panel(b) }
     }
     else if msg==6 {
@@ -442,11 +444,8 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     else if msg==0x4a {
         // Another start of VYRE hands its addresses over. The text is checked
         // the same way as text in the address field.
-        let n=get32(lp+8)
-        if get64(lp)==0x56595245 && n>1 && n<=32768 {
-            let bytes:Vec<u16> = Vec.filled(n.to_u64()/2,0)
-            let _=Sys.load16(mut bytes,get64(lp+16),n.to_u64()/2*2)
-            open_text(mut b,narrow(bytes))
+        if handed(lp) is .Some(text) {
+            open_text(mut b,text)
             if Sys.iconic(b.hwnd)!=0 { let _=Sys.show(b.hwnd,9) }
             let _=Sys.to_front(b.hwnd)
         }
@@ -461,17 +460,8 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
         answer(c,0)
     }
     else if msg==0x133 {
-        let k=paper(b.dark)
-        let center=typing_area(b).h>px(b,40)
-        let back=if center && b.dark {k.field} else if center {0xffffff} else {k.bar}
-        if b.brush==0 || b.brush_color!=back {
-            if b.brush!=0 { let _=Sys.drop_object(b.brush) }
-            b.brush=Sys.brush(bgr(back))
-            b.brush_color=back
-        }
-        let _=Sys.text_color(wp,bgr(k.text))
-        let _=Sys.back_color(wp,bgr(back))
-        answer(c,b.brush.to_i64())
+        let v=edit_colors(mut b,wp)
+        answer(c,v)
     }
     else if msg==0x113 {
         if wp==1 { tick(mut b) }
@@ -507,7 +497,7 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     }
     else if msg==0x8004 && b.testing {
         // Only with --profil: tests reach the same commands as the menu.
-        if wp==1000 { switch_to(mut b,lp) } else if wp==1001 { write_places(b) } else { command(mut b,wp,lp) }
+        if wp==1000 { switch_to(mut b,lp) } else if wp==1001 { write_places(b) } else if wp==1002 { write_state(b) } else { command(mut b,wp,lp) }
         answer(c,1)
     }
 }
@@ -541,6 +531,37 @@ fn write_places(b:Browser) needs { Sys } {
     for i in 0..3 { let d=b.core+DRAGS+i*16; out.push(place_line("dra",i,Area { x:get32(d), y:get32(d+4), w:get32(d+8)-get32(d), h:get32(d+12)-get32(d+4) })) }
     let f=b.folder.clone()
     let _=write_file("$f\\lage.txt",out)
+}
+// Tells a test how the tabs are: number, life, loading, history, blocked and
+// open downloads, and then the address and the title.
+fn write_state(b:Browser) needs { Sys } {
+    let out=""
+    for i in 0..b.tabs.len() {
+        let t=b.tabs[i]
+        let life=if t.life==.Away {"away"} else if t.life==.Opening {"opening"} else if t.life==.Asleep {"asleep"} else {"awake"}
+        let mark_=if i==b.current {"*"} else {"-"}
+        let loading=t.loading
+        let back=can_back(t)
+        let forward=can_forward(t)
+        let sound=t.sound || t.media
+        let icon=t.icon!=0
+        let downloads=t.downloads
+        let unsaved=t.unsaved
+        let url=t.url.clone()
+        let title=title_of(b,t)
+        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved\t$url\t$title\n")
+    }
+    let use=memory_use(b)
+    let bytes=use.bytes
+    let processes=use.processes
+    let kind=b.panel.kind
+    let panel=if kind==.Closed {"closed"} else if kind==.Menu {"menu"} else if kind==.Seek {"seek"} else {"open"}
+    let editing=b.editing
+    let whole=full(b)
+    let notice=b.notice.clone()
+    out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole\t$notice\n")
+    let f=b.folder.clone()
+    let _=write_file("$f\\state.txt",out)
 }
 fn place_line(name:str,id:u64,a:Area) -> str {
     let x=a.x
@@ -596,7 +617,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_ADDRESS {
-        let url=com_read(c,view,4)
+        let url=web_url(c,view)
         if url=="about:blank" && b.tabs[i].opener==0 { return }
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
         b.tabs[i].url=url
@@ -604,14 +625,14 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_HISTORY {
-        b.tabs[i].can_back=com_int(c,view,38)!=0
-        b.tabs[i].can_forward=com_int(c,view,39)!=0
+        b.tabs[i].can_back=web_can(c,view,true)
+        b.tabs[i].can_forward=web_can(c,view,false)
         ask_trail(b,i)
         redraw_bar(b)
     }
     else if kind==ON_LOADED {
         b.tabs[i].loading=false
-        let ok=e.held==0 && e.c!=0 && com_int(c,e.c,3)!=0
+        let ok=web_loaded(c,e)
         if ok { let url=b.tabs[i].url.clone(); let title=b.tabs[i].title.clone(); remember(mut b,url,title) }
         if b.tabs[i].resume && ok {
             b.tabs[i].resume=false
@@ -623,7 +644,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_TITLE {
-        let title=clean(com_read(c,view,48),300)
+        let title=clean(web_title(c,view),300)
         b.tabs[i].title=if title.is_empty() {short_name(b.tabs[i].url)} else {title}
         if !b.fresh.is_empty() && b.fresh[b.fresh.len()-1].url==b.tabs[i].url {
             b.fresh[b.fresh.len()-1].title=b.tabs[i].title.clone()
@@ -634,42 +655,27 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_WINDOW { if e.c!=0 { new_window(mut b,i,e.c) } }
-    else if kind==ON_CRASH { if e.c!=0 { page_failed(mut b,i,com_int(c,e.c,3)) } }
+    else if kind==ON_CRASH { let what=web_crash(c,e); if what>=0 { page_failed(mut b,i,what) } }
     else if kind==ON_FULL {
         if i!=b.current { return }
-        let on=com_int(c,view,54)!=0
+        let on=web_full(c,view)
         set_full(mut b,on,b.window_full,b.game_mode)
     }
     else if kind==ON_CLOSE { close_tab(mut b,i) }
     else if kind==ON_SOUND {
-        b.tabs[i].sound=com_int(c,view,87)!=0
+        b.tabs[i].sound=web_sounds(c,view)
         if !b.tabs[i].sound { b.tabs[i].heard=Sys.ticks() }
         redraw_bar(b)
     }
-    else if kind==ON_KEY {
-        if e.c==0 { return }
-        let what=com_int(c,e.c,3)
-        if what!=0 && what!=2 { return }
-        let vk=com_int(c,e.c,4).to_u32().to_u64()
-        // Holding a key down must not close one tab after the other.
-        let again=com_int(c,e.c,5).to_u32()/1073741824%2==1
-        if vk==0x7b || vk==0x50 { return }
-        if again && (vk==0x57 || vk==0x7a || vk==0x46) { let _=com(c,e.c,8,[1]); return }
-        if shortcut(mut b,vk) { let _=com(c,e.c,8,[1]) }
-    }
-    else if kind==ON_ICON {
-        let handler=handler_new(c,ON_ICON_DATA,id,b.tabs[i].stamp)
-        let _=com(c,view,112,[0,handler])
-        handler_drop(handler)
-    }
+    else if kind==ON_KEY { on_page_key(mut b,e) }
+    else if kind==ON_ICON { ask_icon(mut b,i) }
     else if kind==ON_ICON_DATA {
         if e.c==0 || e.d!=b.tabs[i].stamp { return }
         let icon=icon_from(e.c)
         if icon!=0 { drop_icon(mut b,i); b.tabs[i].icon=icon; redraw_bar(b) }
     }
     else if kind==ON_WORD {
-        if e.c==0 { return }
-        let word=com_read(c,e.c,5)
+        let word=web_word(c,e)
         if word=="form" { b.tabs[i].unsaved=true }
         else if word=="klar" { b.tabs[i].unsaved=false }
         else if word=="bakom" { b.tabs[i].behind=Sys.ticks() }
@@ -684,44 +690,45 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
             b.tabs[i].again=Sys.ticks()+30000
         }
     }
-    else if kind==ON_PERMISSION { if e.c!=0 { let what=com_int(c,e.c,4); if what==1 || what==2 { b.tabs[i].call=true } } }
+    else if kind==ON_PERMISSION { on_permission(mut b,i,e) }
     else if kind==ON_REQUEST { if e.c!=0 { stop_request(mut b,i,e.c); if i==b.current { redraw_bar(b) } } }
     else if kind==ON_PLACE {
         if e.d==b.tabs[i].stamp {
-            let n=number(text_at(e.c))
+            let n=web_place_of(e)
             b.tabs[i].scroll=n
             touch(mut b)
         }
         if b.leaving && i==b.current { b.done=true }
     }
     else if kind==ON_TRAIL {
-        let trail=trail_read(text_at(e.c))
+        let trail=web_trail_of(e)
         if !trail.urls.is_empty() { b.tabs[i].seen=trail }
     }
     else if kind==ON_DOWNLOAD {
-        if e.c==0 { return }
-        let file=com_object(c,e.c,3)
-        listen(c,file,7,ON_DOWNLOADED,id)
-        com_drop(c,file)
+        if !web_downloading(c,e,id) { return }
         b.tabs[i].downloads=b.tabs[i].downloads+1
+        note_download(mut b,e,false)
     }
-    else if kind==ON_DOWNLOADED { if e.b!=0 && com_int(c,e.b,16)!=0 && b.tabs[i].downloads>0 { b.tabs[i].downloads=b.tabs[i].downloads-1 } }
+    else if kind==ON_DOWNLOADED {
+        if web_downloaded(c,e) && b.tabs[i].downloads>0 { b.tabs[i].downloads=b.tabs[i].downloads-1 }
+        note_download(mut b,e,true)
+    }
     else if kind==ON_FOCUS { if i==b.current && (b.editing || b.panel.kind!=.Closed) && b.panel.kind!=.Toast { if writing(b) { let _=Sys.focus(if b.editing {b.edit} else {b.hwnd}) } else { stop_typing(mut b,false) } } }
     else if kind==ON_CLEARED { tell(mut b,tr(b,"Kakor, inloggningar och cache är raderade")) }
 }
 
 fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let c=b.core
-    let url=com_read(c,args,3)
-    let asked=com_int(c,args,8)!=0
+    let url=ask_url(c,args)
+    let asked=ask_by_hand(c,args)
     // Only an extension can ask for its own pages.
     if is_plugin_page(url) {
-        let _=com(c,args,6,[1])
+        ask_refuse(c,args)
         open_from_extra(mut b,url)
         return
     }
     if !asked && shielded(b,b.tabs[i].url) {
-        let _=com(c,args,6,[1])
+        ask_refuse(c,args)
         b.tabs[i].blocked=b.tabs[i].blocked+1
         tell(mut b,tr(b,"Shield stoppade ett fönster som sidan försökte öppna"))
         return
@@ -731,7 +738,7 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let behind=asked && !held(0x10) && (held(0x11) || b.tabs[i].behind+3000>Sys.ticks())
     b.tabs[i].behind=0
     if behind && is_web(url) {
-        let _=com(c,args,6,[1])
+        ask_refuse(c,args)
         let loaded:u64=0
         for x in b.tabs { if x.life!=.Away { loaded=loaded+1 } }
         let id=t.id
@@ -743,8 +750,7 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     }
     // The page keeps its connection to the window it opened. Sign-in windows
     // depend on that.
-    let deferral=com_object(c,args,9)
-    com_hold(c,args)
+    let deferral=ask_keep(c,args)
     t.request=args
     t.deferral=deferral
     if url.is_empty() || url=="about:blank" { t.title=tr(b,"Ny flik") }
@@ -763,7 +769,7 @@ fn page_failed(mut b:Browser,i:u64,what:i32) needs { Sys } {
         for k in 0..b.tabs.len() { put_away(mut b,k) }
         release_engine(mut b)
         b.pane.used=used
-        com_drop(b.core,b.environment)
+        web_engine_drop(b.core,b.environment)
         b.environment=0
         b.starting=false
         open_view(mut b,b.current)
@@ -792,89 +798,6 @@ fn read_wish(args:[str]) -> Wish {
     w
 }
 
-// Gives the addresses to a window that is already open.
-fn hand_over(name:str,text:str) -> bool needs { Sys } {
-    let other=Sys.find_window(wide(name),0)
-    if other==0 { return false }
-    let _=Sys.allow_front(0xffffffff)
-    let data=raw_text(text)
-    let n=wide(text).len()*2
-    // The other window says no while it is in the middle of something.
-    for _ in 0..60 {
-        let taken:u64=0
-        if Sys.send_words(other,0x4a,0,[0x56595245,n,data],2,3000,mut taken)!=0 && taken==1 { return true }
-        if Sys.find_window(wide(name),0)==0 { return false }
-        Sys.pause(50)
-    }
-    // Two programs must not write to the same profile.
-    let _=Sys.message(0,wide(say(words_for(language_of("auto",(Sys.ui_language()%65536).to_u64())),"VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen.")),wide("VYRE"),0x30)
-    true
-}
-
-fn window_name(folder:str,private_mode:bool,own:bool) -> str {
-    let kind=if private_mode {"Privat"} else {"Main"}
-    if !own { return "VYRE8.$kind" }
-    let n:u64=7
-    let bytes:[u8]=folder
-    for x in bytes { n=(n*131+x.to_u64())%4294967291 }
-    "VYRE8.$kind.$n"
-}
-
-fn make_windows(mut b:Browser,name:str) needs { Sys } {
-    let c=b.core
-    let inst=Sys.module(0)
-    // The menu has a class of its own, so that hand_over finds the right window.
-    let panel="$name.Panel"
-    let pane="$name.Ruta"
-    for title in [name.clone(),panel.clone(),pane.clone()] {
-        let cls=WindowClass {
-            size:80, style:0, proc:Sys.window_entry().raw(), extra:0, instance:inst, icon:Sys.icon(inst,1),
-            cursor:Sys.cursor(0,32512), background:0, menu:0, name:raw_text(title), small:0
-        }
-        let _=Sys.register(cls)
-    }
-    let w=std.num.min(scale(96,1360),Sys.screen_metric(0)*9/10)
-    let h=std.num.min(880,Sys.screen_metric(1)*85/100)
-    b.hwnd=Sys.window(0,wide(name),wide("VYRE"),0x02cf0000,-2147483648,-2147483648,w,h,0,0,inst,0)
-    put64(c+HWND,b.hwnd)
-    b.dpi=Sys.dpi(b.hwnd).to_i32()
-    let _=Sys.set_long(b.hwnd,-21,c)
-    b.panel_window=Sys.window(0x08000080,wide(panel),wide(""),0x80000000,0,0,10,10,b.hwnd,0,inst,0)
-    let _=Sys.set_long(b.panel_window,-21,c)
-    let _=Sys.dwm(b.panel_window,33,Cell32 { v:2 },4)
-    b.pane.window=Sys.window(0x80,wide(pane),wide(""),0x82000000,0,0,10,10,b.hwnd,0,inst,0)
-    put64(c+BOX,b.pane.window)
-    let _=Sys.set_long(b.pane.window,-21,c)
-    let _=Sys.dwm(b.pane.window,33,Cell32 { v:2 },4)
-    b.edit=Sys.window(0,wide("EDIT"),wide(""),0x40000080,0,0,10,10,b.hwnd,0,inst,0)
-    put64(c+EDIT,b.edit)
-    let _=Sys.send(b.edit,0xc5,8000,0)
-    let _=Sys.tidy_edit(b.edit,0xa0000000)
-    make_fonts(mut b)
-}
-
-fn window_place(b:Browser) -> str needs { Sys } {
-    let p:[u32;11]=[44,0,0,0,0,0,0,0,0,0,0]
-    if full(b) { p=b.placement } else { let _=Sys.get_placement(b.hwnd,mut p) }
-    let out=""
-    for i in 0..11 { let n=p[i]; out.push("$n ") }
-    out
-}
-fn place_window(b:Browser,text:str) needs { Sys } {
-    let parts=text.trim().split(" ")
-    if parts.len()==11 {
-        let p:[u32;11]=[0;11]
-        for i in 0..11 { p[i]=(number(parts[i])%4294967296).to_u32() }
-        // Never start minimized. Windows moves the window if its screen is gone.
-        if p[0]==44 && p[9].to_i32()-p[7].to_i32()>300 && p[10].to_i32()-p[8].to_i32()>200 {
-            p[2]=if p[2]==3 {3} else {1}
-            let _=Sys.set_placement(b.hwnd,p)
-            return
-        }
-    }
-    let _=Sys.show(b.hwnd,1)
-}
-
 fn main() needs { std.sys.Env } {
     let wish=read_wish(std.os.args())
     provide { Sys } { start(wish) }
@@ -885,16 +808,14 @@ fn start(wish:Wish) needs { Sys } {
     let folder=if own {wish.folder.clone()} else {home_folder()}
     let name=window_name(folder,wish.private_mode,own)
     if !wish.private_mode && hand_over(name,wish.text) { return }
-    let _=Sys.dpi_aware(-4)
-    let _=Sys.com_start(0,2)
-    let c=core_new()
-    if !bridge_start(c) { return }
+    let c=system_start()
+    if c==0 { return }
     let b=Browser { core:c, shield:Shield { rules:Map.new() }, words:Map.new() }
     b.folder=folder.clone()
     b.testing=own
     b.private_mode=wish.private_mode
-    let _=Sys.make_dir(wide(folder),0)
-    let _=Sys.plus_start(mut b.plus,[1,0,0],0)
+    make_folder(folder)
+    ink_start(mut b)
     load_all(mut b)
     make_windows(mut b,name)
     let old=if b.private_mode || !b.settings.restore {Session {}} else {load_session(folder)}
@@ -920,28 +841,12 @@ fn start(wish:Wish) needs { Sys } {
     for i in 0..b.tabs.len() { put_away(mut b,i); drop_icon(mut b,i) }
     shut_orphans(mut b,0)
     release_engine(mut b)
-    if b.environment!=0 { com_drop(c,b.environment) }
-    Sys.plus_stop(b.plus)
+    if b.environment!=0 { web_engine_drop(c,b.environment) }
+    ink_stop(b)
 }
 
-// An engine that has hung would keep the program alive without a window, and
-// then VYRE could not be started again. Windows calls TerminateProcess for
-// this process after five seconds. Save everything before this.
-fn end_soon() needs { Sys } {
-    let name=raw_text("kernel32.dll")
-    let entry=Sys.entry_of(Sys.module(name),"TerminateProcess\0")
-    raw_drop(name)
-    let timer:u64=0
-    if entry!=0 { let _=Sys.later(mut timer,0,entry,0xffffffffffffffff,5000,0,8) }
-}
-
-fn run(mut b:Browser) needs { Sys } {
-    while !b.done {
-        let e=wait_event(b.core)
-        if e.source==0 { break }
-        if e.source==FROM_WINDOW { on_window(mut b,e) }
-        else if e.source==FROM_KEY { if on_key(mut b,e.a,e.b,e.c) { answer(b.core,1) } }
-        else if e.source==FROM_WEB { on_web(mut b,e) }
-        if e.held!=0 { com_drop(b.core,e.held) }
-    }
+fn on_event(mut b:Browser,e:Event) needs { Sys } {
+    if e.source==FROM_WINDOW { on_window(mut b,e) }
+    else if e.source==FROM_KEY { if system_key(mut b,e) || on_key(mut b,e.a,e.b,e.c) { answer(b.core,1) } }
+    else if e.source==FROM_WEB { on_web(mut b,e) }
 }

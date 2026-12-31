@@ -96,6 +96,39 @@ fn shield_patterns(s:Shield) -> Vec<str> {
     out
 }
 
+// The same rules in the form that WebKit reads. It stops the requests in its
+// own network process and never tells anybody about them.
+fn kit_escape(s:str) -> str {
+    let out=""
+    for c in s.chars() {
+        if ".?+*()[]{}^$|\\/".contains(std.text.from_scalar(c)) && c!=47 { out.push("\\\\") }
+        if c!=34 && c>=32 && c<127 { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+fn shield_json(s:Shield,paused:[str]) -> str {
+    let hosts:Vec<str> = []
+    for h in s.rules.keys_view() { hosts.push(h.clone()) }
+    hosts.sort()
+    let out="["
+    for h in hosts {
+        let host=kit_escape(h)
+        for p in s.rules.lookup(h) ?? [] {
+            if out.len()>1 { out.push(",") }
+            let path=kit_escape(p)
+            if p.is_empty() { out.push("{\"trigger\":{\"url-filter\":\"^[a-z]+://([^/]*\\\\.)?$host[/:]\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}") }
+            else { out.push("{\"trigger\":{\"url-filter\":\"^[a-z]+://([^/]*\\\\.)?$host$path\"},\"action\":{\"type\":\"block\"}}") }
+        }
+    }
+    if !paused.is_empty() && out.len()>1 {
+        let list=""
+        for p in paused { if !list.is_empty() { list.push(",") }; let site=kit_escape(p).replace("\\\\",""); list.push("\"*$site\"") }
+        out.push(",{\"trigger\":{\"url-filter\":\".*\",\"if-domain\":[$list]},\"action\":{\"type\":\"ignore-previous-rules\"}}")
+    }
+    out.push("]")
+    out
+}
+
 fn path_of(url:str) -> str {
     let at=url.find("://") ?? url.len()
     if at+3>=url.len() { return "/" }
@@ -130,7 +163,7 @@ fn shield_blocks(s:Shield,url:str,page:str) -> bool {
 // page would lose something. A page can send the same words itself, which at
 // most lets it stay in memory.
 const WATCH: str = r#"(()=>{if(window!==window.top||window.__vyre)return;Object.defineProperty(window,'__vyre',{value:1});
-const post=window.chrome&&chrome.webview?chrome.webview.postMessage.bind(chrome.webview):null;if(!post)return;let form=0,game=0;
+const kit=window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.vyre;const post=window.chrome&&chrome.webview?chrome.webview.postMessage.bind(chrome.webview):kit?m=>kit.postMessage(m):null;if(!post)return;let form=0,game=0;
 addEventListener('input',e=>{const t=e.target;if(form||!e.isTrusted||!t)return;const k=(t.type||'').toLowerCase();
 if(k==='search'||k==='password'||k==='checkbox'||k==='radio'||k==='range'||t.getAttribute&&/search|combobox/.test((t.getAttribute('role')||'')+(t.name||'')+(t.getAttribute('aria-label')||'').toLowerCase()))return;
 const v=t.isContentEditable?t.textContent:t.value;if(v&&v.length>3&&(t.isContentEditable||t.tagName==='TEXTAREA'||t.form&&t.form.elements.length>2)){form=1;post('form')}},true);

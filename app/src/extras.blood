@@ -402,7 +402,6 @@ fn open_extras_menu(mut b:Browser) needs { Sys } {
     open_list(mut b,move Panel { kind:.Menu, lines:l })
     redraw_bar(b)
 }
-fn sure(b:Browser,text:str,title:str) -> bool needs { Sys } { Sys.message(b.hwnd,wide(text),wide(title),0x134)==6 }
 fn switch_extra(mut b:Browser,k:u64) needs { Sys } {
     if k>=b.extras.len() { return }
     b.extras[k].on=!b.extras[k].on
@@ -465,65 +464,4 @@ fn ask_add(mut b:Browser) needs { Sys } {
     let reach=plugin_reach(json)
     if p.third && !b.testing && !sure(b,fill(tr(b,"Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på."),[name.clone(),p.version.clone(),tr(b,reach)]),tr(b,"Tillägg")) { return }
     finish_add(mut b,from)
-}
-// The usual Windows dialog for choosing a folder.
-fn choose_folder(b:Browser,title:str) -> str needs { Sys } {
-    let c=b.core
-    if b.testing { let f=b.folder.clone(); return read_file("$f\\prov-mapp.txt").trim().clone() }
-    let d:u64=0
-    let _=Sys.com_new(guid_words("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"),0,1,guid_words("d57c7288-d4ad-4768-be02-9d969532d960"),mut d)
-    if d==0 { return "" }
-    let _=com(c,d,9,[0x60])
-    let _=com_write(c,d,17,title)
-    let out=""
-    if com(c,d,3,[b.hwnd])==0 {
-        let item=com_object(c,d,20)
-        put64(c+OUT,0)
-        if com(c,item,5,[0x80058000,c+OUT])==0 {
-            let p=get64(c+OUT)
-            out=text_at(p)
-            if p!=0 { Sys.task_free(p) }
-        }
-        com_drop(c,item)
-    }
-    com_drop(c,d)
-    out
-}
-
-// ------------------------------------------------------------- Clearing web data
-// Extensions keep passwords in the same kind of database as web pages do. The
-// engine can only clear that kind for everybody at once, so it is left out
-// here, and the databases are cleared one site at a time instead.
-// Cookies, cache, downloads, forms, passwords, history, settings, local
-// storage, workers, files and WebSQL.
-const WIPE_KINDS: u64 = 0xbf4d
-// The engine keeps a list of its own of what has been visited (0x1000) and
-// downloaded (0x200). VYRE has no use for it, so all of it goes.
-fn forget_view(b:Browser,i:u64) needs { Sys } {
-    let c=b.core
-    let profile=com_object(c,b.tabs[i].view,105)
-    let two_=com_as(c,profile,"fa740d4b-5eae-4344-a8ad-74be31925397")
-    com_drop(c,profile)
-    let _=com(c,two_,10,[0x1200,0])
-    com_drop(c,two_)
-}
-fn wipe(b:Browser,i:u64) needs { Sys } {
-    let c=b.core
-    let view=b.tabs[i].view
-    let profile=com_object(c,view,105)
-    let two_=com_as(c,profile,"fa740d4b-5eae-4344-a8ad-74be31925397")
-    com_drop(c,profile)
-    let handler=handler_new(c,ON_CLEARED,b.tabs[i].id)
-    if b.private_mode { let _=com(c,two_,12,[handler]) } else { let _=com(c,two_,10,[WIPE_KINDS,handler]) }
-    handler_drop(handler)
-    com_drop(c,two_)
-    if b.private_mode { return }
-    let f=b.folder.clone()
-    let method=raw_text("Storage.clearDataForStorageKey")
-    for key in storage_keys(read_bytes("$f\\WebView2\\EBWebView\\Default\\WebStorage\\QuotaManager",64000000)) {
-        let args=raw_text("{\"storageKey\":\"$key\",\"storageTypes\":\"all\"}")
-        let _=com(c,view,36,[method,args,0])
-        raw_drop(args)
-    }
-    raw_drop(method)
 }

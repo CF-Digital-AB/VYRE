@@ -1,0 +1,362 @@
+namespace vyre
+
+// The only file that knows how WebView2 looks from the inside. The numbers are
+// positions in the interface tables of WebView2 SDK 1.0.4402.50. An interface
+// never changes once it is published, so they stay valid in later runtimes.
+fn handler_id(kind:u64) -> str {
+    if kind==ON_ENGINE { return "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d" }
+    if kind==ON_VIEW { return "6c4819f3-c9b7-4260-8127-c9f5bde7f68c" }
+    if kind==ON_START { return "9adbe429-f36d-432b-9ddc-f8881fbd76e3" }
+    if kind==ON_ADDRESS { return "3c067f9f-5388-4772-8b48-79f7ef1ab37c" }
+    if kind==ON_HISTORY { return "c79a420c-efd9-4058-9295-3e8b4bcab645" }
+    if kind==ON_LOADED { return "d33a35bf-1c49-4f98-93ab-006e0533fe1c" }
+    if kind==ON_TITLE { return "f5f2b923-953e-4042-9f95-f3a118e1afd4" }
+    if kind==ON_WINDOW { return "d4c185fe-c81c-4989-97af-2d3fa7ab5651" }
+    if kind==ON_CRASH { return "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1" }
+    if kind==ON_FULL { return "e45d98b1-afef-45be-8baf-6c7728867f73" }
+    if kind==ON_CLOSE { return "5c19e9e0-092f-486b-affa-ca8231913039" }
+    if kind==ON_SOUND { return "5def109a-2f4b-49fa-b7f6-11c39e513328" }
+    if kind==ON_KEY { return "b29c7e28-fa79-41a8-8e44-65811c76dcb2" }
+    if kind==ON_ICON { return "2913da94-833d-4de0-8dca-900fc524a1a4" }
+    if kind==ON_ICON_DATA { return "a2508329-7da8-49d7-8c05-fa125e4aee8d" }
+    if kind==ON_WORD { return "57213f19-00e6-49fa-8e07-898ea01ecbd2" }
+    if kind==ON_SLEEP { return "00f206a7-9d17-4605-91f6-4e8e4de192e3" }
+    if kind==ON_PERMISSION { return "15e1c6a3-c72a-4df3-91d7-d097fbec6bfd" }
+    if kind==ON_REQUEST { return "ab00b74c-15f1-4646-80e8-e76341d25d71" }
+    if kind==ON_PLACE { return "49511172-cc67-4bca-9923-137112f4c4cc" }
+    if kind==ON_TRAIL { return "5c4889f0-5ef6-4c5a-952c-d8f1b92d0574" }
+    if kind==ON_DOWNLOAD { return "efedc989-c396-41ca-83f7-07f845a55724" }
+    if kind==ON_DOWNLOADED { return "81336594-7ede-4ba9-bf71-acf0a95b58dd" }
+    if kind==ON_SCRIPT { return "b99369f3-9b11-47b5-bc6f-8e7895fcea17" }
+    if kind==ON_EXTRAS { return "fce16a1c-f107-4601-8b75-fc4940ae25d0" }
+    if kind==ON_EXTRA { return "df1aab27-82b9-4ab6-aae8-017a49398c14" }
+    if kind==ON_EXTRA_GONE { return "8e41909a-9b18-4bb1-8cdf-930f467a50be" }
+    if kind==ON_EXTRA_SET { return "30c186ce-7fad-421f-a3bc-a8eaf071ddb8" }
+    if kind==ON_FOCUS { return "05ea24bd-6452-4926-9014-4b82b498135d" }
+    "e9710a06-1d1d-49b2-8234-226f35846ae5"
+}
+
+const VIEW: str = "db75dfc7-a857-4632-a398-6969dde26c0a"
+const SETTINGS: str = "cb56846c-4168-4d53-b04f-03b6d6796ff2"
+const ENVIRONMENT: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
+
+const ENGINE_HELP: str = "Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats."
+// Starts the engine. The answer comes later, as ON_ENGINE.
+fn web_start(b:Browser) -> bool needs { Sys } {
+    let options=options_new("",web_language(b),"120.0.2210.55")
+    let folder=b.folder.clone()
+    let data=raw_text("$folder\\WebView2")
+    let handler=handler_new(b.core,ON_ENGINE,0)
+    let hr=Sys.web_start(0,data,options,handler)
+    handler_drop(handler)
+    hr>=0
+}
+fn web_engine(c:u64,result:u64) -> u64 needs { Sys } { com_as(c,result,ENVIRONMENT) }
+fn web_engine_drop(c:u64,engine:u64) needs { Sys } { com_drop(c,engine) }
+
+// A page has two handles: the controller is its place in the window, the view
+// is the page itself.
+fn make_view(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let options=com_object(c,b.environment,20)
+    if b.private_mode { let _=com(c,options,6,[1]) }
+    let handler=handler_new(c,ON_VIEW,b.tabs[i].id)
+    let _=com(c,b.environment,21,[b.hwnd,options,handler])
+    handler_drop(handler)
+    com_drop(c,options)
+}
+fn listen(c:u64,object:u64,slot:u64,kind:u64,tab:u64) needs { Sys } {
+    let handler=handler_new(c,kind,tab)
+    let _=com(c,object,slot,[handler,c+OUT])
+    handler_drop(handler)
+}
+fn web_view_of(c:u64,controller:u64) -> u64 needs { Sys } {
+    let base=com_object(c,controller,25)
+    let view=com_as(c,base,VIEW)
+    com_drop(c,base)
+    view
+}
+fn web_hold(c:u64,object:u64) needs { Sys } { com_hold(c,object) }
+fn web_drop(c:u64,object:u64) needs { Sys } { com_drop(c,object) }
+// Everything that VYRE wants to know about a page, and its scripts.
+fn web_attach(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let id=b.tabs[i].id
+    let view=b.tabs[i].view
+    let controller=b.tabs[i].controller
+    prepare_view(b,view)
+    listen(c,view,7,ON_START,id)
+    listen(c,view,11,ON_ADDRESS,id)
+    listen(c,view,13,ON_HISTORY,id)
+    listen(c,view,15,ON_LOADED,id)
+    listen(c,view,23,ON_PERMISSION,id)
+    listen(c,view,25,ON_CRASH,id)
+    listen(c,view,34,ON_WORD,id)
+    listen(c,view,44,ON_WINDOW,id)
+    listen(c,view,46,ON_TITLE,id)
+    listen(c,view,52,ON_FULL,id)
+    listen(c,view,59,ON_CLOSE,id)
+    listen(c,view,75,ON_DOWNLOAD,id)
+    listen(c,view,85,ON_SOUND,id)
+    listen(c,view,109,ON_ICON,id)
+    listen(c,controller,15,ON_FOCUS,id)
+    listen(c,controller,19,ON_KEY,id)
+    if b.settings.shield {
+        listen(c,view,55,ON_REQUEST,id)
+        for p in b.patterns { let _=com(c,view,123,[p,0,0xffffffff]) }
+    }
+    // The first page waits until the scripts are in place. Without that a page
+    // that is found at once can start without them.
+    let handler=handler_new(c,ON_SCRIPT,id)
+    let _=com(c,view,27,[b.script,handler])
+    handler_drop(handler)
+    let profile=com_object(c,view,105)
+    let _=com(c,profile,9,[if b.settings.theme=="ljust" {1} else if b.settings.theme=="mörkt" {2} else {0}])
+    com_drop(c,profile)
+}
+fn prepare_view(b:Browser,view:u64) needs { Sys } {
+    let c=b.core
+    let plain=com_object(c,view,3)
+    let s=com_as(c,plain,SETTINGS)
+    com_drop(c,plain)
+    let _=com(c,s,16,[0])
+    let _=com(c,s,26,[if b.private_mode || own_vault(b) {0} else {1}])
+    let _=com(c,s,28,[if b.private_mode || !b.settings.forms {0} else {1}])
+    com_drop(c,s)
+    if b.private_mode || b.settings.downloads.is_empty() { return }
+    let profile=com_object(c,view,105)
+    let _=com_write(c,profile,7,b.settings.downloads)
+    com_drop(c,profile)
+}
+fn web_theme(b:Browser,view:u64) needs { Sys } {
+    let profile=com_object(b.core,view,105)
+    let _=com(b.core,profile,9,[if b.settings.theme=="ljust" {1} else if b.settings.theme=="mörkt" {2} else {0}])
+    com_drop(b.core,profile)
+}
+fn web_show(c:u64,controller:u64,on:bool) needs { Sys } { let _=com(c,controller,4,[if on {1} else {0}]) }
+fn web_focus(c:u64,controller:u64) needs { Sys } { let _=com(c,controller,12,[0]) }
+fn web_moved(c:u64,controller:u64) needs { Sys } { let _=com(c,controller,23,[]) }
+fn web_place(c:u64,controller:u64,left:i32,top:i32,right:i32,bottom:i32) needs { Sys } {
+    put32(c+AREA,left)
+    put32(c+AREA+4,top)
+    put32(c+AREA+8,right)
+    put32(c+AREA+12,bottom)
+    let _=com(c,controller,6,[c+AREA])
+}
+// WebView2 159 keeps a handle to the process of every page that is closed
+// while it is visible, so it is hidden first.
+fn shut_view(c:u64,controller:u64) needs { Sys } {
+    let _=com(c,controller,4,[0])
+    let _=com(c,controller,24,[])
+}
+fn web_go(c:u64,view:u64,url:str) needs { Sys } { let _=com_write(c,view,5,url) }
+fn web_url(c:u64,view:u64) -> str needs { Sys } { com_read(c,view,4) }
+fn web_title(c:u64,view:u64) -> str needs { Sys } { com_read(c,view,48) }
+fn web_can(c:u64,view:u64,back:bool) -> bool needs { Sys } { com_int(c,view,if back {38} else {39})!=0 }
+fn web_step(c:u64,view:u64,back:bool) needs { Sys } { let _=com(c,view,if back {40} else {41},[]) }
+fn web_reload(c:u64,view:u64) needs { Sys } { let _=com(c,view,31,[]) }
+fn web_stop(c:u64,view:u64) needs { Sys } { let _=com(c,view,43,[]) }
+fn web_full(c:u64,view:u64) -> bool needs { Sys } { com_int(c,view,54)!=0 }
+fn web_sounds(c:u64,view:u64) -> bool needs { Sys } { com_int(c,view,87)!=0 }
+fn web_mute(c:u64,view:u64,on:bool) needs { Sys } { let _=com(c,view,84,[if on {1} else {0}]) }
+fn web_tools(c:u64,view:u64) needs { Sys } { let _=com(c,view,51,[]) }
+fn web_print(c:u64,view:u64) needs { Sys } { let _=com(c,view,114,[0]) }
+fn web_downloads(mut b:Browser,view:u64) needs { Sys } {
+    if view!=0 { let _=com(b.core,view,91,[]) } else { tell(mut b,tr(b,"Öppna en sida först för att se nedladdningarna")) }
+}
+// Low memory use lets the page give back what it does not need while it waits.
+fn web_sleep(b:Browser,i:u64) -> bool needs { Sys } {
+    let handler=handler_new(b.core,ON_SLEEP,b.tabs[i].id,b.tabs[i].stamp)
+    let hr=com(b.core,b.tabs[i].view,68,[handler])
+    handler_drop(handler)
+    if hr<0 { return false }
+    let _=com(b.core,b.tabs[i].view,120,[1])
+    true
+}
+fn web_wake(c:u64,view:u64) needs { Sys } {
+    let _=com(c,view,69,[])
+    let _=com(c,view,120,[0])
+}
+fn run_script(b:Browser,i:u64,source:str) needs { Sys } {
+    let script=raw_text(source)
+    let _=com(b.core,b.tabs[i].view,29,[script,0])
+    raw_drop(script)
+}
+fn ask_place(b:Browser,i:u64) needs { Sys } {
+    let t=b.tabs[i]
+    if t.life!=.Awake || t.loading { return }
+    let c=b.core
+    let handler=handler_new(c,ON_PLACE,t.id,t.stamp)
+    let script=raw_text("Math.round(scrollY)")
+    let _=com(c,t.view,29,[script,handler])
+    raw_drop(script)
+    handler_drop(handler)
+}
+fn ask_trail(b:Browser,i:u64) needs { Sys } {
+    let t=b.tabs[i]
+    if t.life!=.Awake { return }
+    let c=b.core
+    let handler=handler_new(c,ON_TRAIL,t.id,t.stamp)
+    let method=raw_text("Page.getNavigationHistory")
+    let none=raw_text("{}")
+    let _=com(c,t.view,36,[method,none,handler])
+    raw_drop(method)
+    raw_drop(none)
+    handler_drop(handler)
+}
+fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
+    let handler=handler_new(b.core,ON_ICON_DATA,b.tabs[i].id,b.tabs[i].stamp)
+    let _=com(b.core,b.tabs[i].view,112,[0,handler])
+    handler_drop(handler)
+}
+
+// ------------------------------------------------------------- What events carry
+fn web_loaded(c:u64,e:Event) -> bool needs { Sys } { e.held==0 && e.c!=0 && com_int(c,e.c,3)!=0 }
+fn web_word(c:u64,e:Event) -> str needs { Sys } { if e.c==0 {""} else {com_read(c,e.c,5)} }
+// 0 when the whole engine has stopped, 1 when only the page has.
+fn web_crash(c:u64,e:Event) -> i32 needs { Sys } { if e.c==0 {-1} else {com_int(c,e.c,3)} }
+// WebView2 asks the user itself. A page with a camera or a microphone stays.
+fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
+    if e.c==0 { return }
+    let what=com_int(b.core,e.c,4)
+    if what==1 || what==2 { b.tabs[i].call=true }
+}
+fn note_download(mut _b:Browser,_e:Event,_done:bool) needs { Sys } {}
+// WebView2 has a search field of its own for the page.
+fn web_find(_c:u64,_view:u64,_text:str) needs { Sys } {}
+fn web_find_next(_c:u64,_view:u64,_on:bool) needs { Sys } {}
+fn web_find_end(_c:u64,_view:u64) needs { Sys } {}
+fn system_key(mut _b:Browser,_e:Event) -> bool needs { Sys } { false }
+fn web_place_of(e:Event) -> u64 needs { Sys } { number(text_at(e.c)) }
+fn web_trail_of(e:Event) -> Trail needs { Sys } { trail_read(text_at(e.c)) }
+fn web_downloading(c:u64,e:Event,id:u64) -> bool needs { Sys } {
+    if e.c==0 { return false }
+    let file=com_object(c,e.c,3)
+    listen(c,file,7,ON_DOWNLOADED,id)
+    com_drop(c,file)
+    true
+}
+fn web_downloaded(c:u64,e:Event) -> bool needs { Sys } { e.b!=0 && com_int(c,e.b,16)!=0 }
+// A key that was pressed on a page.
+fn on_page_key(mut b:Browser,e:Event) needs { Sys } {
+    let c=b.core
+    if e.c==0 { return }
+    let what=com_int(c,e.c,3)
+    if what!=0 && what!=2 { return }
+    let vk=com_int(c,e.c,4).to_u32().to_u64()
+    // Holding a key down must not close one tab after the other.
+    let again=com_int(c,e.c,5).to_u32()/1073741824%2==1
+    if vk==0x7b || vk==0x50 { return }
+    if again && (vk==0x57 || vk==0x7a || vk==0x46) { let _=com(c,e.c,8,[1]); return }
+    if shortcut(mut b,vk) { let _=com(c,e.c,8,[1]) }
+}
+
+// ------------------------------------------------------- Pages that open windows
+fn ask_url(c:u64,args:u64) -> str needs { Sys } { com_read(c,args,3) }
+fn ask_by_hand(c:u64,args:u64) -> bool needs { Sys } { com_int(c,args,8)!=0 }
+fn ask_refuse(c:u64,args:u64) needs { Sys } { let _=com(c,args,6,[1]) }
+// Keeps the question until the new tab has a page to answer with.
+fn ask_keep(c:u64,args:u64) -> u64 needs { Sys } {
+    let deferral=com_object(c,args,9)
+    com_hold(c,args)
+    deferral
+}
+fn ask_answer(c:u64,args:u64,deferral:u64,view:u64) needs { Sys } {
+    if view!=0 { let _=com(c,args,4,[view]) }
+    let _=com(c,args,6,[1])
+    let _=com(c,deferral,3,[])
+    com_drop(c,deferral)
+    com_drop(c,args)
+}
+
+// Answers a stopped request with 403 at once. Nothing is sent to the network.
+fn stop_request(mut b:Browser,i:u64,args:u64) needs { Sys } {
+    let c=b.core
+    let request=com_object(c,args,3)
+    let url=com_read(c,request,3)
+    com_drop(c,request)
+    if !shield_blocks(b.shield,url,b.tabs[i].url) || site_paused(b,b.tabs[i].url) { return }
+    let reason=raw_text("Shield")
+    let none=raw_text("")
+    put64(c+OUT,0)
+    let _=com(c,b.environment,4,[0,403,reason,none,c+OUT])
+    let response=get64(c+OUT)
+    raw_drop(reason)
+    raw_drop(none)
+    let _=com(c,args,5,[response])
+    com_drop(c,response)
+    b.tabs[i].blocked=b.tabs[i].blocked+1
+}
+
+struct Use { bytes:u64=0, processes:u64=0 }
+fn memory_of(h:u64) -> u64 needs { Sys } {
+    let m:[u64;12]=[0;12]
+    if Sys.process_memory(h,mut m,96)!=0 { return m[10] }
+    if Sys.process_memory(h,mut m,80)!=0 { return m[9] }
+    0
+}
+// The browser and every process WebView2 has started for it.
+fn memory_use(b:Browser) -> Use needs { Sys } {
+    let c=b.core
+    let r=Use { bytes:memory_of(std.u64.MAX), processes:1 }
+    if b.environment==0 { return r }
+    let list=com_object(c,b.environment,18)
+    let n=com_int(c,list,3)
+    for i in 0..std.num.max(0,n).to_u64() {
+        put64(c+OUT,0)
+        let _=com(c,list,4,[i,c+OUT])
+        let info=get64(c+OUT)
+        let pid=com_int(c,info,3).to_u32()
+        com_drop(c,info)
+        let h=Sys.open_process(0x1000,0,pid)
+        if h==0 { continue }
+        r.bytes=r.bytes+memory_of(h)
+        r.processes=r.processes+1
+        let _=Sys.close(h)
+    }
+    com_drop(c,list)
+    r
+}
+fn memory_load() -> u32 needs { Sys } {
+    let m:[u64;8]=[64,0,0,0,0,0,0,0]
+    if Sys.memory(mut m)==0 { return 0 }
+    (m[0]/4294967296).to_u32()
+}
+
+// ------------------------------------------------------------- Clearing web data
+// Extensions keep passwords in the same kind of database as web pages do. The
+// engine can only clear that kind for everybody at once, so it is left out
+// here, and the databases are cleared one site at a time instead.
+// Cookies, cache, downloads, forms, passwords, history, settings, local
+// storage, workers, files and WebSQL.
+const WIPE_KINDS: u64 = 0xbf4d
+// The engine keeps a list of its own of what has been visited (0x1000) and
+// downloaded (0x200). VYRE has no use for it, so all of it goes.
+fn forget_view(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let profile=com_object(c,b.tabs[i].view,105)
+    let two_=com_as(c,profile,"fa740d4b-5eae-4344-a8ad-74be31925397")
+    com_drop(c,profile)
+    let _=com(c,two_,10,[0x1200,0])
+    com_drop(c,two_)
+}
+fn wipe(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let view=b.tabs[i].view
+    let profile=com_object(c,view,105)
+    let two_=com_as(c,profile,"fa740d4b-5eae-4344-a8ad-74be31925397")
+    com_drop(c,profile)
+    let handler=handler_new(c,ON_CLEARED,b.tabs[i].id)
+    if b.private_mode { let _=com(c,two_,12,[handler]) } else { let _=com(c,two_,10,[WIPE_KINDS,handler]) }
+    handler_drop(handler)
+    com_drop(c,two_)
+    if b.private_mode { return }
+    let f=b.folder.clone()
+    let method=raw_text("Storage.clearDataForStorageKey")
+    for key in storage_keys(read_bytes("$f\\WebView2\\EBWebView\\Default\\WebStorage\\QuotaManager",64000000)) {
+        let args=raw_text("{\"storageKey\":\"$key\",\"storageTypes\":\"all\"}")
+        let _=com(c,view,36,[method,args,0])
+        raw_drop(args)
+    }
+    raw_drop(method)
+}

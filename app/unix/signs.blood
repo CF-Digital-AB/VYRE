@@ -1,0 +1,106 @@
+namespace vyre
+
+// The symbols in the window, for systems without a font that has them. They
+// are written in a square of 160 by 160. A line goes from point to point.
+// c is a circle, d a filled one and a an arc: middle, radius, start and turn.
+// f fills the shape. The codes are the ones that the symbols have in Windows.
+const SPEAKER: str = "28,64 52,64 80,38 80,122 52,96 28,96 28,64"
+const FOLDER: str = "26,44 64,44 76,58 134,58 134,122 26,122 26,44"
+const STAR: str = "80,24 97,61 136,65 107,92 115,131 80,111 45,131 53,92 24,65 63,61 80,24"
+fn sign_path(code:u32) -> str {
+    if code==0xe710 { return "30,80 130,80;80,30 80,130" }
+    if code==0xe711 { return "40,40 120,120;120,40 40,120" }
+    if code==0xe8bb { return "34,34 126,126;126,34 34,126" }
+    if code==0xe921 { return "30,80 130,80" }
+    if code==0xe922 { return "34,34 126,34 126,126 34,126 34,34" }
+    if code==0xe923 { return "34,58 102,58 102,126 34,126 34,58;56,58 56,34 126,34 126,104 102,104" }
+    if code==0xe72b { return "132,80 30,80;74,36 30,80 74,124" }
+    if code==0xe72a { return "28,80 130,80;86,36 130,80 86,124" }
+    if code==0xe72c { return "a 80,80,48,-40,300;118,20 118,50 88,50" }
+    if code==0xe712 { return "d 34,80,9;d 80,80,9;d 126,80,9" }
+    if code==0xe721 { return "c 68,68,40;98,98 134,134" }
+    if code==0xe727 { return "c 48,94,21;c 112,94,21;69,90 91,90;22,64 138,64;48,64 58,32 102,32 112,64" }
+    if code==0xe7a7 { return "62,32 30,64 62,96;30,64 100,64;a 100,94,30,-90,180;100,124 62,124" }
+    if code==0xea18 { return "80,22 130,40 126,88 106,118 80,138 54,118 34,88 30,40 80,22" }
+    if code==0xe7fc { return "46,50 114,50 134,70 142,112 122,122 100,98 60,98 38,122 18,112 26,70 46,50;52,62 52,86;40,74 64,74;d 110,68,7;d 96,82,7" }
+    if code==0xe950 { return "42,42 118,42 118,118 42,118 42,42;64,64 96,64 96,96 64,96 64,64;62,42 62,24;98,42 98,24;62,118 62,136;98,118 98,136;42,62 24,62;42,98 24,98;118,62 136,62;118,98 136,98" }
+    if code==0xe708 { return "a 76,84,48,-80,-250;a 119,64,44,218,-127" }
+    if code==0xe896 { return "80,26 80,104;46,72 80,106 114,72;34,132 126,132" }
+    if code==0xe81c { return "a 84,82,46,-140,310;48,24 48,52 76,52;84,56 84,84 104,96" }
+    if code==0xe749 { return "48,60 48,28 112,28 112,60;48,110 26,110 26,60 134,60 134,110 112,110;48,92 112,92 112,134 48,134 48,92" }
+    if code==0xe943 { return "54,46 22,80 54,114;106,46 138,80 106,114;92,34 68,126" }
+    if code==0xea86 { return "32,60 60,60 60,38 88,38 88,60 116,60 116,84 136,84 136,110 116,110 116,134 32,134 32,60" }
+    if code==0xe8a9 { return "32,32 70,32 70,70 32,70 32,32;90,32 128,32 128,70 90,70 90,32;32,90 70,90 70,128 32,128 32,90;90,90 128,90 128,128 90,128 90,90" }
+    if code==0xe706 { return "c 80,80,26;80,18 80,36;80,124 80,142;18,80 36,80;124,80 142,80;36,36 49,49;111,111 124,124;124,36 111,49;49,111 36,124" }
+    if code==0xe713 { return "c 80,80,18;c 80,80,42;80,20 80,38;80,122 80,140;20,80 38,80;122,80 140,80;38,38 50,50;110,110 122,122;122,38 110,50;50,110 38,122" }
+    if code==0xe9d9 { return "20,84 50,84 66,40 94,124 110,84 140,84" }
+    if code==0xe8c8 { return "34,54 98,54 98,134 34,134 34,54;58,54 58,28 124,28 124,108 98,108" }
+    if code==0xe767 { return "$SPEAKER;a 84,80,22,-50,100;a 84,80,46,-50,100" }
+    if code==0xe74f { return "$SPEAKER;102,62 138,98;138,62 102,98" }
+    if code==0xe718 { return "54,26 106,26;64,26 64,68 44,94 116,94 96,68 96,26;80,94 80,138" }
+    if code==0xe8b7 { return FOLDER.clone() }
+    if code==0xe838 { return "26,122 26,44 64,44 76,58 120,58 120,74;26,122 48,74 144,74 120,122 26,122" }
+    if code==0xe8de || code==0xe8a7 { return "72,34 28,34 28,132 126,132 126,88;92,28 132,28 132,68;132,28 76,84" }
+    if code==0xe8f4 { return "$FOLDER;80,72 80,108;62,90 98,90" }
+    if code==0xe8ac { return "88,48 24,48 24,112 88,112;124,48 136,48 136,112 124,112;92,28 120,28;106,28 106,132;92,132 120,132" }
+    if code==0xe790 { return "c 80,80,52;d 58,64,9;d 88,52,9;d 110,76,9;d 64,102,10" }
+    if code==0xe774 { return "c 80,80,52;28,80 132,80;a 125,80,69,131,98;a 35,80,69,-49,98" }
+    if code==0xe734 { return STAR.clone() }
+    if code==0xe735 { return "f $STAR" }
+    if code==0xe70d { return "38,60 80,102 122,60" }
+    if code==0xe76c { return "60,38 102,80 60,122" }
+    if code==0xe72e { return "38,72 122,72 122,132 38,132 38,72;56,72 56,52;a 80,52,24,180,180;104,52 104,72" }
+    if code==0xe7ba { return "80,24 140,130 20,130 80,24;80,62 80,98;d 80,114,6" }
+    if code==0xe946 { return "c 80,80,52;80,74 80,112;d 80,52,7" }
+    if code==0xe74d { return "30,46 130,46;60,46 60,28 100,28 100,46;44,46 52,134 108,134 116,46;70,66 72,114;90,66 88,114" }
+    "c 80,80,44"
+}
+
+enum Stroke { Line(Vec<f64>,bool), Circle(Vec<f64>,bool), Arc(Vec<f64>) }
+fn sign_strokes(path:str) -> Vec<Stroke> {
+    let out:Vec<Stroke> = []
+    for part in path.split(";") {
+        let v:Vec<f64> = []
+        let kind=""
+        for word in part.trim().split(" ") {
+            let bytes:[u8]=word
+            if bytes.len()==1 && bytes[0]>=97 { kind=word.clone(); continue }
+            for n in word.split(",") { v.push(small_number(n).to_f64()) }
+        }
+        if kind=="c" || kind=="d" { if v.len()==3 { out.push(.Circle(v,kind=="d")) } }
+        else if kind=="a" { if v.len()==5 { out.push(.Arc(v)) } }
+        else if v.len()>=4 && v.len()%2==0 { out.push(.Line(v,kind=="f")) }
+    }
+    out
+}
+fn small_number(s:str) -> i64 {
+    if s.starts_with("-") { return -(number(cut(s,1,s.len())).to_i64()) }
+    number(s).to_i64()
+}
+
+fn draw_sign(k:Ink,path:str,x:f64,y:f64,size:f64,argb:u32) needs { Sys } {
+    let u=size/160.0
+    let thick=std.num.max(1.0,size*0.082)
+    for s in sign_strokes(path) {
+        pen_start(k)
+        match s {
+            .Line(v,filled) => {
+                for i in 0..v.len()/2 { pen_to(k,x+v[i*2]*u,y+v[i*2+1]*u,i==0) }
+                if v[0]==v[v.len()-2] && v[1]==v[v.len()-1] { pen_shut(k) }
+                if filled { pen_fill(k,argb) } else { pen_draw(k,argb,thick) }
+            }
+            .Circle(v,filled) => {
+                pen_arc(k,x+v[0]*u,y+v[1]*u,v[2]*u,0.0,PI*2.0)
+                pen_shut(k)
+                if filled { pen_fill(k,argb) } else { pen_draw(k,argb,thick) }
+            }
+            .Arc(v) => {
+                let from=v[3]*PI/180.0
+                let to=(v[3]+v[4])*PI/180.0
+                // The pen only turns with the clock.
+                pen_arc(k,x+v[0]*u,y+v[1]*u,v[2]*u,if v[4]<0.0 {to} else {from},if v[4]<0.0 {from} else {to})
+                pen_draw(k,argb,thick)
+            }
+        }
+    }
+}

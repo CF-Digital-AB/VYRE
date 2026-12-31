@@ -1,0 +1,85 @@
+namespace vyre
+
+// Files on Linux and macOS. The shared code writes paths with a backslash
+// between the folders, and they are turned around here.
+fn disk_path(path:str) -> str { path.replace("\\","/") }
+fn disk_open(path:str,how:str) -> u64 needs { Sys } {
+    let p=raw_text(disk_path(path))
+    let mode=raw_text(how)
+    let f=Sys.open(p,mode)
+    raw_drop(mode)
+    raw_drop(p)
+    f
+}
+fn read_bytes(path:str,cap:u64) -> Vec<u8> needs { Sys } {
+    let out:Vec<u8> = []
+    let f=disk_open(path,"rb")
+    if f==0 { return out }
+    // Files that the system makes up have no size, so they are read to the end.
+    let part:Vec<u8> = Vec.filled(65536,0)
+    while out.len()<cap {
+        let n=Sys.read(mut part,1,std.num.min(65536,cap-out.len()),f)
+        if n==0 { break }
+        for i in 0..n { out.push(part[i]) }
+    }
+    let _=Sys.close(f)
+    out
+}
+fn put_bytes(path:str,text:str,how:str,sure_:bool) -> bool needs { Sys } {
+    let f=disk_open(path,how)
+    if f==0 { return false }
+    let data:[u8]=text
+    let ok=data.is_empty() || Sys.write(data,1,data.len(),f)==data.len()
+    let sent=Sys.flush(f)==0 && (!sure_ || Sys.to_disk(Sys.number_of(f))==0)
+    Sys.close(f)==0 && ok && sent
+}
+fn move_file(from:str,to:str) -> bool needs { Sys } {
+    let a=raw_text(disk_path(from))
+    let b=raw_text(disk_path(to))
+    let ok=Sys.rename(a,b)==0
+    raw_drop(a)
+    raw_drop(b)
+    ok
+}
+fn drop_file(path:str) needs { Sys } {
+    let p=raw_text(disk_path(path))
+    let _=Sys.unlink(p)
+    raw_drop(p)
+}
+fn file_exists(path:str) -> bool needs { Sys } {
+    let p=raw_text(disk_path(path))
+    let yes=Sys.access(p,0)==0
+    raw_drop(p)
+    yes
+}
+// The new contents reach the disk before they take the place of the old, so
+// a power cut leaves one of the two and never half a file.
+fn write_file(path:str,text:str) -> bool needs { Sys } {
+    if !put_bytes("$path.ny",text,"wb",true) { drop_file("$path.ny"); return false }
+    move_file("$path.ny",path)
+}
+// For the tabs, which are saved often. The last version is kept as well and
+// used if the new one turns out to be damaged.
+fn write_quickly(path:str,text:str) -> bool needs { Sys } {
+    if !put_bytes("$path.ny",text,"wb",false) { return false }
+    let _=move_file(path,"$path.gammal")
+    move_file("$path.ny",path)
+}
+fn append_file(path:str,text:str) needs { Sys } { let _=put_bytes(path,text,"ab",false) }
+// Only the user may look into what VYRE saves.
+fn make_folder(path:str) needs { Sys } {
+    let full_path=disk_path(path)
+    let bytes:[u8]=full_path
+    for i in 1..bytes.len()+1 {
+        if i<bytes.len() && bytes[i]!=47 { continue }
+        let p=raw_text(cut(full_path,0,i))
+        let _=Sys.make_dir(p,0x1c0)
+        raw_drop(p)
+    }
+}
+fn from_system(name:str) -> str needs { Sys } {
+    let p=raw_text(name)
+    let s=text_at(Sys.setting(p))
+    raw_drop(p)
+    s
+}

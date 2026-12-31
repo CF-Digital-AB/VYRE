@@ -1,0 +1,24 @@
+namespace vyre
+
+test "every symbol in the window can be drawn" {
+    let codes:[u32]=[0xe706,0xe708,0xe70d,0xe710,0xe711,0xe712,0xe713,0xe718,0xe721,0xe727,0xe72a,0xe72b,0xe72c,0xe72e,0xe734,0xe735,0xe749,0xe74d,0xe74f,0xe767,0xe76c,0xe774,0xe790,0xe7a7,0xe7ba,0xe7fc,0xe81c,0xe838,0xe896,0xe8a7,0xe8a9,0xe8ac,0xe8b7,0xe8bb,0xe8c8,0xe8de,0xe8f4,0xe921,0xe922,0xe923,0xe943,0xe946,0xe950,0xe9d9,0xea18,0xea86]
+    for c in codes {
+        assert sign_path(c)!="c 80,80,44"
+        for s in sign_strokes(sign_path(c)) {
+            match s {
+                .Line(v,_) => { for n in v { assert n>=10.0 && n<=150.0 } }
+                .Circle(v,_) => { assert v[0]+v[2]<=150.0 && v[0]-v[2]>=10.0 }
+                .Arc(v) => { assert v[2]>0.0 && v[4]!=0.0 }
+            }
+        }
+    }
+}
+test "a symbol keeps all its strokes" {
+    assert sign_strokes("c 80,80,20;10,20 30,40;f 1,2 3,4 5,6;a 1,2,3,-40,90;d 1,2,3").len()==5
+    if sign_strokes("a 80,80,48,-40,300")[0] is .Arc(v) { assert v[3]==-40.0 && v[4]==300.0 } else { assert false }
+}
+test "the place of a window is only used when it makes sense" {
+    assert read_place("44 0 3 0 0 0 0 10 20 1000 700 ") is .Some(_)
+    assert read_place("44 0 3 0 0 0 0 10 20 100 700") is .None
+    assert read_place("rubbish") is .None
+}

@@ -55,8 +55,8 @@ struct Cell { slot:Slot, at:Area }
 @derive(Copy)
 struct Rows { left:i32, end:i32, room:i32, more:i32 }
 fn rows_of(b:Browser) -> Rows {
-    let left=px(b,if b.private_mode {112} else {44})
-    let end=b.w-px(b,46)*3-px(b,36)-px(b,34)
+    let left=px(b,INSET+(if b.private_mode {112} else {44}))
+    let end=b.w-px(b,46)*CAPTIONS-px(b,36)-px(b,34)
     Rows { left, end, room:std.num.max(px(b,60),end-left-px(b,38)), more:std.num.max(px(b,60),b.w-px(b,8)*2-px(b,38)) }
 }
 fn heads_of(list:[Slot]) -> Vec<bool> {
@@ -129,11 +129,11 @@ fn keep_visible(mut b:Browser) {
     while b.first>0 && b.first-1+cells_from(b,list,b.first-1).len()>=list.len() { b.first=b.first-1 }
 }
 
-fn tools_left(b:Browser) -> i32 { px(b,if !beside(b) {8} else if b.private_mode {112} else {44}) }
+fn tools_left(b:Browser) -> i32 { px(b,if !beside(b) {8} else if b.private_mode {INSET+112} else {INSET+44}) }
 fn tool_area(b:Browser,i:i32) -> Area { Area { x:tools_left(b)+i*px(b,38), y:tools_top(b)+px(b,6), w:px(b,34), h:px(b,34) } }
 fn menu_area(b:Browser) -> Area {
     // Beside the caption buttons there has to be room to drag the window.
-    let right=if beside(b) {px(b,46)*3+px(b,44)} else {px(b,8)}
+    let right=if beside(b) {px(b,46)*CAPTIONS+px(b,44)} else {px(b,8)}
     Area { x:b.w-right-px(b,34), y:tools_top(b)+px(b,6), w:px(b,34), h:px(b,34) }
 }
 fn extra_area(b:Browser,i:u64) -> Area {
@@ -159,10 +159,8 @@ fn start_middle(b:Browser) -> i32 { bar_height(b)+(b.h-bar_height(b))*21/100 }
 const SIGNED: str = "VYRE by CF Digital AB  ·  Privacy first  ·  "
 const NOTE_NAME: str = "CF Note"
 fn note_area(b:Browser) -> Area needs { Sys } {
-    let dc=Sys.dc(b.hwnd)
-    let first=width_of(dc,SIGNED,b.fonts.small)
-    let w=width_of(dc,NOTE_NAME,b.fonts.small)
-    let _=Sys.release(b.hwnd,dc)
+    let first=measure(b,SIGNED,b.fonts.small)
+    let w=measure(b,NOTE_NAME,b.fonts.small)
     Area { x:page_left(b)+(page_width(b)-first-w)/2+first, y:b.h-px(b,34), w, h:px(b,24) }
 }
 fn center_area(b:Browser) -> Area {
@@ -190,12 +188,12 @@ fn name_area(b:Browser) -> Area {
     Area { x:std.num.max(0,std.num.min(a.x+px(b,4),b.w-w)), y:a.y, w, h:a.h-px(b,3) }
 }
 fn typing_in(b:Browser,a:Area) -> bool { if !b.editing { return false }; let f=typing_area(b); f.x==a.x && f.y==a.y }
-fn typing_area(b:Browser) -> Area { if b.panel.kind==.Past && b.editing { return search_area(b) }; if naming_in_place(b) { return name_area(b) }; if on_start(b) && roomy(b) && b.panel.kind!=.Find && b.panel.kind!=.Name { center_area(b) } else { field_area(b) } }
+fn typing_area(b:Browser) -> Area { if b.panel.kind==.Past && b.editing { return search_area(b) }; if naming_in_place(b) { return name_area(b) }; if on_start(b) && roomy(b) && b.panel.kind!=.Find && b.panel.kind!=.Name && b.panel.kind!=.Seek { center_area(b) } else { field_area(b) } }
 
 fn hit(b:Browser,x:i32,y:i32) -> u64 needs { Sys } {
     if full(b) { return 0 }
     let caption=px(b,46)
-    if y<caption_height(b) && x>=b.w-caption*3 { return if x>=b.w-caption {HOT_CLOSE} else if x>=b.w-caption*2 {HOT_MAX} else {HOT_MIN} }
+    if y<caption_height(b) && x>=b.w-caption*CAPTIONS { return if x>=b.w-caption {HOT_CLOSE} else if x>=b.w-caption*2 {HOT_MAX} else {HOT_MIN} }
     if y<tools_top(b) || x<side_width(b) && y>=bar_height(b) {
         let w=side_width(b)
         if beside(b) && x>=w-px(b,5) { return HOT_EDGE }
@@ -240,15 +238,7 @@ fn draw_button(b:Browser,k:Ink,a:Area,code:u64,sign:str,color:u32) needs { Sys }
 }
 
 fn draw_spinner(b:Browser,k:Ink,x:i32,y:i32,s:i32,color:u32,now:u64) needs { Sys } {
-    let path:u64=0
-    let _=Sys.plus_path(0,mut path)
-    let _=Sys.plus_arc(path,x,y,s,s,(now/3%360).to_f32(),250.0)
-    let pen:u64=0
-    let _=Sys.plus_pen(solid(color),(b.dpi*2).to_f32()/96.0,2,mut pen)
-    let _=Sys.plus_draw_path(k.g,pen,path)
-    let _=Sys.plus_flush(k.g,0)
-    let _=Sys.plus_drop_pen(pen)
-    let _=Sys.plus_drop_path(path)
+    arc(k,x,y,s,(now/3%360).to_i32(),250,solid(color),(b.dpi*2).to_f32()/96.0)
 }
 fn letter_color(s:str) -> u32 {
     let colors:[u32]=[0xb23839,0x167965,0x2f6690,0x8a5a9e,0xc0722b,0x4d7c2c,0xa3476b,0x3a7d89]
@@ -297,7 +287,7 @@ fn draw_tab(b:Browser,k:Ink,c:Cell,now:u64,rule:bool) needs { Sys } {
     let y=a.y+(h-size)/2
     let x=a.x+(if slim && (side || !active) {(a.w-size)/2} else {px(b,10)})
     if t.loading && t.life!=.Away { draw_spinner(b,k,x+1,y+1,size-2,p.accent,now) }
-    else if t.icon!=0 { let _=Sys.plus_image(k.g,t.icon,x,y,size,size); let _=Sys.plus_flush(k.g,0) }
+    else if t.icon!=0 { picture(k,t.icon,x,y,size) }
     else if t.url==START { mark(k,x,y+px(b,1),size) }
     else if t.url==SETUP || t.url==PAST { glyph(k,if t.url==PAST {"\u{E81C}"} else {"\u{E713}"},b.fonts.icon,p.accent,x,y,size,size) }
     else { draw_letter(b,k,short_name(t.url),x,y,size,b.fonts.small) }
@@ -404,11 +394,11 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
     block(k,0,0,b.w,top,p.strip)
     block(k,0,top,b.w,total-top,p.bar)
     block(k,0,total-1,b.w,1,p.line)
-    mark(k,px(b,14),px(b,if beside(b) {15} else {12}),px(b,19))
+    mark(k,px(b,INSET+14),px(b,if beside(b) {15} else {12}),px(b,19))
     if b.private_mode {
         let y=px(b,if beside(b) {12} else {9})
-        round(k,px(b,42),y,px(b,62),px(b,23),px(b,11),solid(if b.dark {0x4b3560} else {0x5b3f77}))
-        label(k,tr(b,"Privat"),b.fonts.small,0xffffff,px(b,42),y,px(b,62),px(b,22),CENTER)
+        round(k,px(b,INSET+42),y,px(b,62),px(b,23),px(b,11),solid(if b.dark {0x4b3560} else {0x5b3f77}))
+        label(k,tr(b,"Privat"),b.fonts.small,0xffffff,px(b,INSET+42),y,px(b,62),px(b,22),CENTER)
     }
     if !beside(b) {
         draw_tabs(b,k,now)
@@ -419,8 +409,8 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
     let high=px(b,STRIP-4)
     let maximized=Sys.zoomed(b.hwnd)!=0
     let signs=["\u{E921}",if maximized {"\u{E923}"} else {"\u{E922}"},"\u{E8BB}"]
-    for i in 0..3 {
-        let x=b.w-caption*(3-i.to_i32())
+    for i in 0..CAPTIONS.to_u64() {
+        let x=b.w-caption*(CAPTIONS-i.to_i32())
         let hot=b.hot==HOT_MIN+i
         if hot { block(k,x,0,caption,high,if i==2 {0xc42b1c} else if b.dark {0x2b3533} else {0xd0dbd7}) }
         glyph(k,signs[i],b.fonts.tiny,if hot && i==2 {0xffffff} else {p.text},x,0,caption,high)
@@ -437,7 +427,7 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
         let x=b.extras[extras[i]]
         if b.hot==HOT_EXTRA+extras[i] || b.pane.open && b.pane.extra==extras[i] { round(k,a.x,a.y,a.w,a.h,px(b,8),solid(p.hover)) }
         let s=px(b,20)
-        if x.icon!=0 { let _=Sys.plus_image(k.g,x.icon,a.x+(a.w-s)/2,a.y+(a.h-s)/2,s,s); let _=Sys.plus_flush(k.g,0) }
+        if x.icon!=0 { picture(k,x.icon,a.x+(a.w-s)/2,a.y+(a.h-s)/2,s) }
         else { draw_letter(b,k,x.name,a.x+(a.w-s)/2,a.y+(a.h-s)/2,s,b.fonts.small) }
     }
     draw_field(b,k)
@@ -477,7 +467,7 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
             let parts=[cut(whole,0,at),name.clone(),cut(whole,at+name.len(),whole.len())]
             for i in 0..3 {
                 label(k,parts[i],b.fonts.normal,if i==1 {p.text} else {p.muted},x,f.y,end-x,f.h,LEFT)
-                x=x+width_of(k.dc,parts[i],b.fonts.normal)
+                x=x+width_of(k,parts[i],b.fonts.normal)
                 if x>=end { break }
             }
         }
@@ -518,9 +508,9 @@ fn draw_page(b:Browser,k:Ink) needs { Sys } {
         return
     }
     block(k,left,top,w,b.h-top,p.page)
-    let _=Sys.plus_shift(k.g,left.to_f32(),0.0,0)
+    shift(k,left)
     hills(k,top,w,b.h)
-    let _=Sys.plus_shift(k.g,(-left).to_f32(),0.0,0)
+    shift(k,-left)
     if !roomy(b) { return }
     let time:[u16;8]=[0;8]
     Sys.local_time(mut time)
@@ -608,59 +598,10 @@ fn draw_panel(b:Browser,k:Ink,w:i32,h:i32) needs { Sys } {
         let still=l.act is .Nothing
         if b.panel.pick==i.to_i64() { round(k,px(b,6),y+1,w-px(b,12),rh-2,px(b,7),solid(p.hover)) }
         glyph(k,l.icon,b.fonts.icon,if l.on {p.accent} else {p.muted},px(b,12),y,px(b,28),rh)
-        let note=if l.note.is_empty() {0} else {std.num.min(width_of(k.dc,l.note,b.fonts.small)+px(b,6),w/2)}
+        let note=if l.note.is_empty() {0} else {std.num.min(width_of(k,key_note(l.note),b.fonts.small)+px(b,6),w/2)}
         label(k,l.title,if still {b.fonts.small} else {b.fonts.normal},if still {p.muted} else {p.text},px(b,48),y,w-px(b,66)-note,rh,LEFT)
-        label(k,l.note,b.fonts.small,p.muted,w-px(b,16)-note,y,note,rh,RIGHT)
+        label(k,key_note(l.note),b.fonts.small,p.muted,w-px(b,16)-note,y,note,rh,RIGHT)
         y=y+rh
     }
 }
 
-// Draws into a buffer first, so nothing flickers.
-fn paint(b:Browser,hwnd:u64,now:u64) needs { Sys } {
-    let buf:[u64;16]=[0;16]
-    let dc=Sys.begin(hwnd,mut buf)
-    if dc==0 { return }
-    let panel=hwnd==b.panel_window
-    let size:[i32;4]=[0;4]
-    let _=Sys.client(hwnd,mut size)
-    let w=size[2]
-    let h=size[3]
-    if hwnd==b.pane.window {
-        block(Ink { dc, g:0, dpi:b.dpi, dark:b.dark },0,0,w,h,paper(b.dark).panel)
-        let _=Sys.end(hwnd,buf)
-        return
-    }
-    // Only the parts that Windows asks for are drawn.
-    let top=bar_height(b)
-    let left=side_width(b)
-    let bar=!panel && Sys.sees(dc,[0,0,w,top])!=0
-    let side=!panel && left>0 && Sys.sees(dc,[0,top,left,h])!=0
-    let page=!panel && Sys.sees(dc,[left,top,w,h])!=0
-    let whole=panel || full(b)
-    if !whole && !page { if !bar { w=left }; if !side { h=std.num.min(h,top) } }
-    if w>0 && h>0 {
-        let mem=Sys.buffer(dc)
-        let bits=Sys.bitmap(dc,w,h)
-        let old=Sys.select(mem,bits)
-        let _=Sys.back_mode(mem,1)
-        let g:u64=0
-        let _=Sys.plus_open(mem,mut g)
-        let _=Sys.plus_smooth(g,4)
-        let _=Sys.plus_offset(g,4)
-        let _=Sys.plus_scaling(g,7)
-        let k=Ink { dc:mem, g, dpi:b.dpi, dark:b.dark }
-        if panel { draw_panel(b,k,w,h) }
-        else if full(b) { block(k,0,0,w,h,0) }
-        else {
-            if page { draw_page(b,k) }
-            if side { draw_tabs(b,k,now) }
-            if bar { draw_bar(b,k,now) }
-        }
-        let _=Sys.plus_close(g)
-        let _=Sys.blit(dc,0,0,w,h,mem,0,0,0x00cc0020)
-        let _=Sys.select(mem,old)
-        let _=Sys.drop_object(bits)
-        let _=Sys.drop_buffer(mem)
-    }
-    let _=Sys.end(hwnd,buf)
-}
