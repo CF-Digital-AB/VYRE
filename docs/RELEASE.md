@@ -48,6 +48,8 @@ Administrators and tests can use these options.
 
 The exit code is 0 when everything went well, 1 for a damaged package, 2 when VYRE did not close within 25 seconds, 3 when a file could not be changed, 4 when Windows did not accept a registry value or shortcut, 5 when the user gave up and 6 when a newer version is installed and `--aldre` was not given. Nothing is changed or closed then. With a window, the setup program says that it is older and lets the user decide. VYRE is never ended by force.
 
+A setup program that was started as an administrator installs VYRE but does not offer to start it, because the browser would get the same rights.
+
 `tools/setup_test.py` installs, updates and removes VYRE for real. It only runs in GitHub Actions because it changes the registry, the Start menu and the profile.
 
 ## Review a new extension

@@ -185,6 +185,7 @@ extern service Sys {
 
     // Files, clock and process information
     fn folder(hwnd:u64,id:i32,token:u64,flags:u32,@ptr mut path:[u16]) -> i32 = "SHGetFolderPathW";
+    fn is_admin() -> i32 = "IsUserAnAdmin";
     fn make_dir(@ptr path:[u16],security:u64) -> i32 = "CreateDirectoryW";
     fn open(@ptr path:[u16],access:u32,share:u32,security:u64,mode:u32,flags:u32,template:u64) -> u64 = "CreateFileW";
     fn close(h:u64) -> i32 = "CloseHandle";
