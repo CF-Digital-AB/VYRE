@@ -59,6 +59,8 @@ exe, bad = os.path.abspath(sys.argv[1]), 0
 tell('notice', 'desktop', ' '.join(open_desktop()))
 for suite in sys.argv[2:]:
     name, *part = suite.split(':'); base = tempfile.mkdtemp(prefix='vyre-'); [os.makedirs(os.path.join(base, d)) for d in ('shots', 'tillagg')]
+    # The folder belongs to the administrators, and the suite is not one of them.
+    subprocess.run(['icacls', base, '/grant', '*S-1-1-0:(OI)(CI)F', '/T'], capture_output=True, check=True)
     log = os.path.join(base, 'log.txt')
     code = ordinary(f'cmd /s /c ""{sys.executable}" -X utf8 app/tests/{name}_check.py "{exe}" "{base}" {" ".join(part)} > "{log}" 2>&1"', 280)
     text = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else 'no output'
