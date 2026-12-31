@@ -62,7 +62,7 @@ if fr: fr.js(idb)
 v.do('wipe'); time.sleep(3)
 ok('rensning tar kakorna', q.js('document.cookie') == '', q.js('document.cookie')); left = q.js('indexedDB.databases().then(x=>x.length+" databaser, "+localStorage.length+" lokala")'); ok('rensning tar sidans egen lagring', left == '0 databaser, 0 lokala', left)
 if fr: left = fr.js('indexedDB.databases().then(x=>x.length)'); ok('rensning tar inbäddade sidors lagring', left == 0, str(left))
-p = open_box(v); l = send(p, type='LIST_ENTRIES'); ok('valvet finns kvar efter rensning', 'Prov' in str(l), str(l)[:90]); ok('stängs rent', v.close() == 0)
+p = open_box(v); send(p, type='UNLOCK_PASSPHRASE', passphrase=phrase); l = send(p, type='LIST_ENTRIES'); ok('valvet finns kvar efter rensning', 'Prov' in str(l), str(l)[:90]); ok('stängs rent', v.close() == 0)
 new = os.path.join(base, 'ny-version'); shutil.rmtree(new, ignore_errors=True); os.makedirs(new); shutil.copy(exe, new); shutil.copytree(os.path.join(os.path.dirname(exe), 'tillagg'), new + r'\tillagg'); m = new + r'\tillagg\cf-auth-pass\manifest.json'; t = json.load(open(m, encoding='utf-8')); t['version'] = '9.0.0'; json.dump(t, open(m, 'w', encoding='utf-8')); before = registry()[0]
 v = Vyre(os.path.join(new, 'VYRE.exe'), folder, port=cdp); p = open_box(v); ok('en ny version tar över', p.js('chrome.runtime.getManifest().version') == '9.0.0' and registry()[0][2] == before[2], str(registry()[0][:3])); send(p, type='UNLOCK_PASSPHRASE', passphrase=phrase); ok('valvet finns kvar efter uppdatering', 'Prov' in str(send(p, type='LIST_ENTRIES')))
 ok('den gamla versionen är borta', os.listdir(os.path.join(folder, 'tillagg', 'cf-auth-pass')) == ['9.0.0']); v.close()
