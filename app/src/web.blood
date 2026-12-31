@@ -42,8 +42,14 @@ const SETTINGS: str = "cb56846c-4168-4d53-b04f-03b6d6796ff2"
 const ENVIRONMENT: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
 
 const ENGINE_HELP: str = "Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats."
+// WebView2 takes orders from these. One of them opens a port that gives every
+// page away, and another chooses which engine is run. The tests need them, and
+// have a folder of their own.
+const STEERING: str = "ADDITIONAL_BROWSER_ARGUMENTS BROWSER_EXECUTABLE_FOLDER USER_DATA_FOLDER CHANNEL_SEARCH_KIND RELEASE_CHANNELS PIPE_FOR_SCRIPT_DEBUGGER WAIT_FOR_SCRIPT_DEBUGGER"
+fn forget_steering() needs { Sys } { for name in STEERING.split(" ") { let _=Sys.set_env(wide("WEBVIEW2_$name"),0) } }
 // Starts the engine. The answer comes later, as ON_ENGINE.
 fn web_start(b:Browser) -> bool needs { Sys } {
+    if !b.testing { forget_steering() }
     drop_crashes(b)
     let options=options_new("",web_language(b),"120.0.2210.55")
     let folder=b.folder.clone()

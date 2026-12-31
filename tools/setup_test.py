@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -537,7 +538,7 @@ def update_in_window(exe, files):
     check("the last button starts VYRE", window(MAIN) and until(lambda: process.poll() is not None) and process.returncode == WENT_WELL, process.returncode)
 
 
-def back_to_older(exe, files):
+def back_to_older(site, exe, files):
     """An older setup program must not pass for an update."""
     setup = WORK / "older-setup.exe"
     setup.write_bytes(package.setup_bytes(exe, {**files, "LICENSE": files["LICENSE"] + b"\nolder"}, "0.10.1"))
@@ -554,8 +555,11 @@ def back_to_older(exe, files):
     check("an older version is installed when it is asked for", run([setup, "--tyst", "--aldre"]) == WENT_WELL and value(UNINSTALL, "DisplayVersion") == full("0.10.1"))
     setup.write_bytes(package.setup_bytes(exe, files, "0.10.2"))
     check("and the newer one again after it", run([setup, "--tyst"]) == WENT_WELL and value(UNINSTALL, "DisplayVersion") == full("0.10.2"))
-    subprocess.Popen([PROGRAM])
-    check("VYRE opens again", window(MAIN))
+    subprocess.Popen([PROGRAM, site.at + "/steered"], env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9479"})
+    check("VYRE opens again", window(MAIN) and site.got("/steered"), site.seen)
+    with socket.socket() as door:
+        door.settimeout(3)
+        check("the environment cannot open a debugging port in the user's own profile", door.connect_ex(("127.0.0.1", 9479)) != 0)
 
 
 def stuck(setup):
@@ -741,7 +745,7 @@ def main():
         check("the shortcuts start VYRE", [s.lower() for s in links()] == [str(PROGRAM).lower()] * 2, links())
         check("a silent installation leaves the question to VYRE", not (HOME / "standardfraga.txt").exists())
     steps = [lambda: refused(setup), lambda: looks(setup), first, lambda: question(opens(site)), lambda: own_profile(site),
-             lambda: update(site, exe, files, folder_file), lambda: update_in_window(exe, files), lambda: back_to_older(exe, files),
+             lambda: update(site, exe, files, folder_file), lambda: update_in_window(exe, files), lambda: back_to_older(site, exe, files),
              lambda: remove(folder_file)]
     for step in steps:
         try:
