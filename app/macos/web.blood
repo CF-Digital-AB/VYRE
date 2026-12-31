@@ -963,14 +963,25 @@ fn web_field(class:str,y:f64,text:str,hint:str) -> u64 needs { Sys } {
     let _=win_call(f,"setPlaceholderString:",win_string(hint))
     f
 }
-// The site is in the title, so that a page cannot speak for VYRE. From its
-// second question on, the user can say no to more of them.
+// The page is on the screen. Nobody can tell which page a box belongs to when
+// it is another one that is shown.
+fn web_seen(page:u64) -> bool needs { Sys } { page!=0 && !win_yes(get64(page+PAGE_FRAME),"isHidden") }
+// The title of a box, so that a page cannot speak for VYRE. A page can be shut
+// off from its own site and then has no name. A part of a page must not borrow
+// the name of the whole.
+fn web_asker(c:u64,view:u64,frame:u64) -> str needs { Sys } {
+    let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
+    if !host.is_empty() { return host }
+    if !win_yes(frame,"isMainFrame") { return web_say(c,["En inbäddad sida","An embedded page","嵌入的页面","Halaman yang disematkan"]) }
+    host=host_of(web_url(c,view))
+    if host.is_empty() {web_say(c,["Sidan","This page","此页面","Halaman ini"])} else {host}
+}
+// From the second question of a page on, the user can say no to more of them.
 struct Said { yes:bool=false, text:str="" }
 fn web_ask(c:u64,view:u64,frame:u64,text:str,choice:bool,line:Option<str>) -> Said needs { Sys } {
     let page=page_with(c,view)
-    if page==0 || get32(c+WEB_TESTS)!=0 || get32(page+PAGE_QUIET)!=0 { return Said {} }
-    let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
-    let box_=web_box(c,if host.is_empty() {"VYRE"} else {host},text,choice)
+    if !web_seen(page) || get32(c+WEB_TESTS)!=0 || get32(page+PAGE_QUIET)!=0 { return Said {} }
+    let box_=web_box(c,web_asker(c,view,frame),text,choice)
     let field:u64=0
     if line is .Some(first) {
         field=web_field("NSTextField",0.0,first,"")
@@ -1006,14 +1017,14 @@ pub fn vyre_page_reads(_o:u64,_s:u64,view:u64,text:u64,first:u64,frame:u64,done:
         web_answer(done,if said.yes {win_string(said.text)} else {0})
     }
 }
-// The page has something that is not saved. Whoever wants no more questions, or
-// is a test, leaves at once.
+// The page has something that is not saved. Whoever wants no more questions, is
+// hidden or is a test leaves at once.
 @c_fn("vyre_page_leaves")
 pub fn vyre_page_leaves(_o:u64,_s:u64,view:u64,_text:u64,frame:u64,done:u64) {
     provide { Sys } {
         let c=root()
         let page=page_with(c,view)
-        let asks=page!=0 && get32(c+WEB_TESTS)==0 && get32(page+PAGE_QUIET)==0
+        let asks=web_seen(page) && get32(c+WEB_TESTS)==0 && get32(page+PAGE_QUIET)==0
         let stays=asks && !web_ask(c,view,frame,web_say(c,["Vill du lämna sidan? Det du har skrivit kan gå förlorat.","Do you want to leave the page? What you have written may be lost.","要离开此页面吗？您输入的内容可能会丢失。","Tinggalkan halaman ini? Yang Anda tulis mungkin hilang."]),true,.None).yes
         web_answer(done,if stays {0} else {1})
         // WebKit does not tell that the next page never began.
@@ -1021,9 +1032,10 @@ pub fn vyre_page_leaves(_o:u64,_s:u64,view:u64,_text:u64,frame:u64,done:u64) {
     }
 }
 @c_fn("vyre_page_files")
-pub fn vyre_page_files(_o:u64,_s:u64,_view:u64,wish:u64,_frame:u64,done:u64) {
+pub fn vyre_page_files(_o:u64,_s:u64,view:u64,wish:u64,_frame:u64,done:u64) {
     provide { Sys } {
-        if get32(root()+WEB_TESTS)!=0 { web_answer(done); return }
+        let c=root()
+        if get32(c+WEB_TESTS)!=0 || !web_seen(page_with(c,view)) { web_answer(done); return }
         let box_=win_call(win_class("NSOpenPanel"),"openPanel")
         let folders=win_yes(wish,"allowsDirectories")
         let _=win_call(box_,"setCanChooseFiles:",1)
@@ -1033,7 +1045,8 @@ pub fn vyre_page_files(_o:u64,_s:u64,_view:u64,wish:u64,_frame:u64,done:u64) {
     }
 }
 // Only a name and a password are asked for. Certificates are left to the
-// system, which stops a page with a bad one.
+// system, which stops a page with a bad one. A hidden page gets the answer of
+// the site to somebody without a name, and asks when it is loaded again.
 @c_fn("vyre_page_login")
 pub fn vyre_page_login(_o:u64,_s:u64,view:u64,challenge:u64,done:u64) {
     provide { Sys } {
@@ -1041,7 +1054,7 @@ pub fn vyre_page_login(_o:u64,_s:u64,view:u64,challenge:u64,done:u64) {
         let place=win_call(challenge,"protectionSpace")
         let how=win_text(win_call(place,"authenticationMethod"))
         let asks=how=="NSURLAuthenticationMethodHTTPBasic" || how=="NSURLAuthenticationMethodHTTPDigest" || how=="NSURLAuthenticationMethodNTLM"
-        if asks && win_call(challenge,"previousFailureCount")<5 && page_with(c,view)!=0 && get32(c+WEB_TESTS)==0 {
+        if asks && win_call(challenge,"previousFailureCount")<5 && web_seen(page_with(c,view)) && get32(c+WEB_TESTS)==0 {
             let who=web_name(c,win_text(win_call(place,"host")),win_text(win_call(place,"realm")))
             if who!=0 { web_answer(done,0,who); return }
         }
