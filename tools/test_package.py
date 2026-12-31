@@ -87,6 +87,11 @@ class Packaging(unittest.TestCase):
         second = package.bundle(self.exe, None, self.root).read_bytes()
         self.assertEqual(first, second)
 
+    def test_the_program_knows_the_reviewed_extension(self):
+        # VYRE adds this build of the extension without a question, and no other.
+        source = (package.ROOT / "app/src/plugin.blood").read_text("utf-8")
+        self.assertIn(f'const BUNDLED: str = "{package.PIN.read_text().strip()}"', source)
+
     def test_only_exact_reviewed_bytes(self):
         pin = self.root / "pin"
         pin.write_text(package.fingerprint(package.extension_files(self.dist)))

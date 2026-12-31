@@ -97,6 +97,8 @@ Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extens
 %1 har redan det namnet eller den nyckeln. Ta bort det först.|%1 already has that name or key. Remove it first.|%1 已使用该名称或密钥。请先将其删除。|%1 sudah memakai nama atau kunci itu. Hapus dulu.
 %1 ligger bredvid VYRE och läggs bara till därifrån|%1 lies next to VYRE and is only added from there|%1 位于 VYRE 旁边，只能从那里添加|%1 ada di samping VYRE dan hanya ditambahkan dari sana
 Det ersätter %1 %2 och får allt som det har sparat.|It replaces %1 %2 and gets everything that it has saved.|它会取代 %1 %2，并获得其保存的所有内容。|Ekstensi ini menggantikan %1 %2 dan mendapat semua yang disimpannya.
+%1 %2 ligger bredvid VYRE. Välj Tillägg i menyn om du vill lägga till det.|%1 %2 lies next to VYRE. Choose Extensions in the menu if you want to add it.|%1 %2 位于 VYRE 旁边。如需添加，请在菜单中选择“扩展”。|%1 %2 ada di samping VYRE. Pilih Ekstensi di menu jika ingin menambahkannya.
+Lägg till %1 %2|Add %1 %2|添加 %1 %2|Tambahkan %1 %2
 Tillägget kunde inte kopieras|The extension could not be copied|无法复制扩展|Ekstensi tidak dapat disalin
 Lägg till %1 igen|Add %1 again|重新添加 %1|Tambahkan %1 lagi
 Öppna %1|Open %1|打开 %1|Buka %1

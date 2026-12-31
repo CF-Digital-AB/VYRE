@@ -57,6 +57,12 @@ test "the user is told what an extension can read" {
     // These two read every page although no site is mentioned.
     for right in ["debugger","proxy"] { assert plugin_reach("{\"permissions\":[\"$right\"]}")==EVERYWHERE && plugin_reach("{\"optional_permissions\":[\"$right\"]}")==EVERYWHERE }
 }
+test "the bundled extension is known by its files" {
+    // Made with fingerprint in tools/package.py.
+    let files=["manifest.json\tf3241d0ef87648c21db902713b86cea53b359bda1ac64ace0fa97188d5f34d83","a.js\t6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b","a-b.js\td4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35","_locales/sv/messages.json\t4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce","assets/B.js\t4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"]
+    assert plugin_print("1.2",files)=="1.2 fd226bc245881dbf3aaaeeabc9e35c454a956b2b14c00be76a56c6f2913188b3"
+    assert plugin_print("1.2",files[1..5])!=plugin_print("1.2",files) && BUNDLED.split(" ").len()==2
+}
 test "the user is told of every power" {
     let all="{\"permissions\":[\"storage\",\"debugger\",\"proxy\",\"nativeMessaging\",\"cookies\",\"history\",\"tabs\",\"webRequest\",\"management\"],\"optional_permissions\":[\"downloads\",\"geolocation\",\"ny\\nsak\"],\"host_permissions\":[\"file:///*\"]}"
     assert plugin_powers(all).len()==9 && plugin_powers(all)[0].contains("läsa allt") && plugin_others(all)=="geolocation, nysak"

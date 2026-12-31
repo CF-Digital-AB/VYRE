@@ -133,6 +133,22 @@ fn with_key(v:std.json.Value,key:str,put:std.json.Value) -> std.json.Value {
     out.finish()
 }
 
+// The build of CF Auth Pass that comes with this VYRE, as in
+// tools/cf-auth-pass.lock. It is the only extension that is added without a
+// question. The sum is made as in tools/package.py, here from lines that hold
+// the name of a file, a tab and the sum of what it holds.
+const BUNDLED: str = "0.1.21 94a6cc34d47689bdfed7c0fa3db0eb74721a20fa1af6941ad526b90eb24672ab"
+fn plugin_print(version:str,files:[str]) -> str {
+    let list:Vec<str> = []
+    for f in files { list.push(f.clone()) }
+    list.sort()
+    let text=""
+    for f in list { let p=f.split("\t"); let name=p[0].clone(); let sum=field(p,1); text.push("$sum  $name\n") }
+    let d=std.crypto.sha256(text)
+    let all=std.enc.hex_str(d)
+    "$version $all"
+}
+
 const WORKER: str = "vyre-worker.js"
 const HELP_FILE: str = "vyre-help.js"
 fn folder_part(path:str) -> str {

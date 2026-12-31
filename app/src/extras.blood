@@ -134,6 +134,27 @@ fn beside_program() -> Vec<Offer> needs { Sys } {
     }
     out
 }
+fn bundled(o:Offer) -> bool needs { Sys } {
+    let version=o.version.clone()
+    if !BUNDLED.starts_with("$version ") { return false }
+    let from=o.from.clone()
+    let list:Vec<str> = []
+    for f in files_in(from,"") {
+        let path=f.replace("/","\\")
+        let sum=digest_of(read_bytes("$from\\$path",64000000))
+        list.push("$f\t$sum")
+    }
+    plugin_print(version,list)==BUNDLED
+}
+// Those next to the program that the user has neither added nor removed.
+fn waiting_extras(b:Browser) -> Vec<Offer> needs { Sys } {
+    let out:Vec<Offer> = []
+    for o in beside_program() {
+        let m=plugin_meets(b.extras,o.slug,o.id)
+        if m.at==b.extras.len() || m.same && !b.extras[m.at].gone && newer(o.version,b.extras[m.at].version) { out.push(o.clone()) }
+    }
+    out
+}
 // Why it can't be added, or "".
 fn refusal(b:Browser,o:Offer) -> str {
     if o.id.is_empty() { return tr(b,"Mappen innehåller inget tillägg som VYRE kan använda") }
@@ -194,10 +215,11 @@ fn load_extras(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     b.extras=extras_read(read_file("$f\\tillagg.txt"))
     for k in 0..b.extras.len() { if !b.extras[k].gone { describe_extra(mut b,k); renew_extra(mut b,k) } }
-    for o in beside_program() {
-        let m=plugin_meets(b.extras,o.slug,o.id)
-        if m.at<b.extras.len() && (!m.same || b.extras[m.at].gone || !newer(o.version,b.extras[m.at].version)) { continue }
-        let _=add_extra(mut b,o)
+    // Other programs can write there too, so anything else waits in the menu.
+    for o in waiting_extras(b) {
+        if bundled(o) { let _=add_extra(mut b,o); continue }
+        b.notice=fill(tr(b,"%1 %2 ligger bredvid VYRE. Välj Tillägg i menyn om du vill lägga till det."),[o.name.clone(),o.version.clone()])
+        b.notice_until=Sys.ticks()+8000
     }
 }
 
@@ -463,6 +485,7 @@ fn on_box_window(mut b:Browser,msg:u64,wp:u64) needs { Sys } {
 
 // ------------------------------------------------------------- Menu
 const DO_EXTRA: u64 = 2000
+const DO_WAITING: u64 = 3000
 fn open_extras_menu(mut b:Browser) needs { Sys } {
     stop_typing(mut b,false)
     let l:Vec<Line> = []
@@ -477,6 +500,8 @@ fn open_extras_menu(mut b:Browser) needs { Sys } {
         l.push(Line { icon:"\u{E74D}", title:fill(tr(b,"Ta bort %1"),[name.clone()]), act:.Command(base+2) })
         l.push(Line { title:"" })
     }
+    let waiting=waiting_extras(b)
+    for i in 0..waiting.len() { l.push(Line { icon:"\u{E710}", title:fill(tr(b,"Lägg till %1 %2"),[waiting[i].name.clone(),waiting[i].version.clone()]), act:.Command(DO_WAITING+i) }) }
     l.push(Line { icon:"\u{E8F4}", title:tr(b,"Lägg till från mapp"), act:.Command(DO_ADD) })
     l.push(Line { icon:"\u{E946}", title:tr(b,"Tillägg syns inte i privata fönster") })
     open_list(mut b,move Panel { kind:.Menu, lines:l })
@@ -491,6 +516,11 @@ fn switch_extra(mut b:Browser,k:u64) needs { Sys } {
     publish(mut b)
 }
 fn extra_command(mut b:Browser,n:u64) needs { Sys } {
+    if n>=DO_WAITING {
+        let waiting=waiting_extras(b)
+        if n-DO_WAITING<waiting.len() { ask_finish(mut b,waiting[n-DO_WAITING]) }
+        return
+    }
     let k=(n-DO_EXTRA)/10
     let what=n%10
     if k>=b.extras.len() { return }
@@ -511,7 +541,7 @@ fn extra_command(mut b:Browser,n:u64) needs { Sys } {
         tell(mut b,fill(tr(b,if b.synced {"%1 är borttaget"} else {"%1 tas bort när nästa sida öppnas"}),[name.clone()]))
     }
     else if what==3 {
-        for o in beside_program() { if o.slug==b.extras[k].slug { finish_add(mut b,o); return } }
+        for o in beside_program() { if o.slug==b.extras[k].slug { if bundled(o) { finish_add(mut b,o) } else { ask_finish(mut b,o) }; return } }
         tell(mut b,tr(b,"Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp."))
     }
 }
@@ -540,8 +570,9 @@ fn ask_add(mut b:Browser) needs { Sys } {
     // talked into a copy that gets the vault of the real one.
     for x in beside_program() { if x.slug==o.slug || x.id==o.id { trouble=fill(tr(b,"%1 ligger bredvid VYRE och läggs bara till därifrån"),[x.name.clone()]) } }
     if !trouble.is_empty() { tell(mut b,trouble); return }
-    if agree(b,question(b,o)) { finish_add(mut b,o) }
+    ask_finish(mut b,o)
 }
+fn ask_finish(mut b:Browser,o:Offer) needs { Sys } { if agree(b,question(b,o)) { finish_add(mut b,o) } }
 fn question(b:Browser,o:Offer) -> str {
     let out=fill(tr(b,"Vill du lägga till %1 %2?"),[o.name.clone(),o.version.clone()])
     let m=plugin_meets(b.extras,o.slug,o.id)
