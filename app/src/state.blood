@@ -50,7 +50,7 @@ enum Do {
 }
 struct Line { icon:str="", title:str, note:str="", act:Do=.Nothing, on:bool=false }
 @derive(Copy, Eq)
-enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name, Past }
+enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name, Past, Seek }
 struct Panel {
     kind:Kind=.Closed
     lines:Vec<Line> =[]

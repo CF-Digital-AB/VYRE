@@ -41,3 +41,16 @@ test "the page script leaves paused sites alone" {
     let s=page_script(true,["svt.se","dn.se"])
     assert s.contains("['svt.se','dn.se']") && s.contains("adPlacements")
 }
+
+test "WebKit gets the same rules" {
+    let s=shield_new("exempel.se/annons?x=1\nspar.exempel.com")
+    let text=shield_json(s,["svt.se"])
+    let n:u64=0
+    for h in s.rules.keys_view() { n=n+(s.rules.lookup(h) ?? []).len() }
+    let v=std.json.Value.parse(text) ?? std.json.Value.Null
+    if v is .List(list) { assert list.len()==n+1 } else { assert false }
+    assert text.contains("exempel\\\\.se/annons\\\\?x=1\"")
+    assert text.contains("spar\\\\.exempel\\\\.com[/:]")
+    assert text.contains("\"if-domain\":[\"*svt.se\"]")
+    assert !shield_json(s,[]).contains("ignore-previous-rules")
+}

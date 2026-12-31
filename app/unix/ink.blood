@@ -1,0 +1,111 @@
+namespace vyre
+
+// Drawing on Linux and macOS. Both systems draw with paths, and pen.blood has
+// the few that are needed, one file for each system.
+@derive(Copy)
+struct Ink { dc:u64, core:u64, dpi:i32, dark:bool }
+
+const PI: f64 = 3.141592653589793
+
+fn outline_path(k:Ink,x:f64,y:f64,w:f64,h:f64,r:f64) needs { Sys } {
+    let c=std.num.min(r,std.num.min(w,h)/2.0)
+    pen_start(k)
+    pen_arc(k,x+c,y+c,c,PI,PI*1.5)
+    pen_arc(k,x+w-c,y+c,c,PI*1.5,PI*2.0)
+    pen_arc(k,x+w-c,y+h-c,c,0.0,PI*0.5)
+    pen_arc(k,x+c,y+h-c,c,PI*0.5,PI)
+    pen_shut(k)
+}
+fn block(k:Ink,x:i32,y:i32,w:i32,h:i32,c:u32) needs { Sys } {
+    if w<1 || h<1 { return }
+    let left=x.to_f64()
+    let top=y.to_f64()
+    pen_start(k)
+    pen_to(k,left,top,true)
+    pen_to(k,left+w.to_f64(),top,false)
+    pen_to(k,left+w.to_f64(),top+h.to_f64(),false)
+    pen_to(k,left,top+h.to_f64(),false)
+    pen_shut(k)
+    pen_fill(k,solid(c))
+}
+fn round(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32) needs { Sys } {
+    if w<1 || h<1 { return }
+    outline_path(k,x.to_f64(),y.to_f64(),w.to_f64(),h.to_f64(),r.to_f64())
+    pen_fill(k,argb)
+}
+fn ring(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32,thick:f32) needs { Sys } {
+    if w<2 || h<2 { return }
+    outline_path(k,x.to_f64()+0.5,y.to_f64()+0.5,(w-1).to_f64(),(h-1).to_f64(),r.to_f64())
+    pen_draw(k,argb,thick.to_f64())
+}
+fn follow(k:Ink,points:[i32]) needs { Sys } {
+    pen_start(k)
+    for i in 0..points.len()/2 { pen_to(k,points[i*2].to_f64(),points[i*2+1].to_f64(),i==0) }
+}
+fn shape(k:Ink,points:[i32],argb:u32) needs { Sys } {
+    follow(k,points)
+    pen_shut(k)
+    pen_fill(k,argb)
+}
+fn stroke(k:Ink,points:[i32],argb:u32,thick:f32) needs { Sys } {
+    follow(k,points)
+    pen_draw(k,argb,thick.to_f64())
+}
+// Part of a circle that fills a square. The angles are in degrees.
+fn arc(k:Ink,x:i32,y:i32,s:i32,start:i32,sweep:i32,argb:u32,thick:f32) needs { Sys } {
+    let r=s.to_f64()/2.0
+    pen_start(k)
+    pen_arc(k,x.to_f64()+r,y.to_f64()+r,r,start.to_f64()*PI/180.0,(start+sweep).to_f64()*PI/180.0)
+    pen_draw(k,argb,thick.to_f64())
+}
+
+// `mode` is LEFT, CENTER or RIGHT, see paint.blood.
+fn label(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32,mode:u32) needs { Sys } {
+    if w<1 || s.is_empty() || font==0 { return }
+    pen_text(k,s,font,solid(c),x,y,w,h,mode)
+}
+// Windows has a font with symbols. Here they are drawn, see signs.blood.
+fn glyph(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32) needs { Sys } {
+    let code=wide(s)[0].to_u32()
+    if code<0xe000 || code>0xf8ff { label(k,s,font,c,x,y,w,h,CENTER); return }
+    let size=font_size(font)
+    draw_sign(k,sign_path(code),x.to_f64()+(w.to_f64()-size)/2.0,y.to_f64()+(h.to_f64()-size)/2.0,size,solid(c))
+}
+fn measure(b:Browser,s:str,font:u64) -> i32 needs { Sys } { width_of(Ink { dc:0, core:b.core, dpi:b.dpi, dark:b.dark },s,font) }
+
+fn make_fonts(mut b:Browser) needs { Sys } {
+    let d=b.dpi
+    b.fonts=Fonts {
+        small:typeface(b.core,scale(d,12),400), strong_small:typeface(b.core,scale(d,12),600), normal:typeface(b.core,scale(d,14),400), strong:typeface(b.core,scale(d,14),600),
+        icon:typeface(b.core,scale(d,16),400), tiny:typeface(b.core,scale(d,12),400), big:typeface(b.core,scale(d,68),300), name:typeface(b.core,scale(d,17),400), title:typeface(b.core,scale(d,28),600)
+    }
+}
+fn ink_start(mut b:Browser) needs { Sys } { b.plus=0 }
+fn ink_stop(_b:Browser) needs { Sys } {}
+
+// Draws the parts of the window that have changed onto its pad. The toolkit
+// copies the pad to the screen.
+fn paint(b:Browser,hwnd:u64,now:u64) needs { Sys } {
+    let panel=hwnd==b.panel_window
+    let pad=pad_of(b.core,hwnd)
+    let w=if panel {get32(pad+32)} else {b.w}
+    let h=if panel {get32(pad+36)} else {b.h}
+    if w<1 || h<1 { return }
+    let k=pad_open(b,hwnd,pad,w,h)
+    if k.dc==0 { return }
+    let x=get32(pad+16)
+    let y=get32(pad+20)
+    let u=get32(pad+24)
+    let v=get32(pad+28)
+    if panel { draw_panel(b,k,w,h) }
+    else if full(b) { block(k,0,0,w,h,0) }
+    else {
+        let top=bar_height(b)
+        let left=side_width(b)
+        if u>left && v>top { draw_page(b,k) }
+        if left>0 && x<left && v>top { draw_tabs(b,k,now) }
+        if y<top { draw_bar(b,k,now) }
+    }
+    pad_close(k)
+    for i in 0..4 { put32(pad+16+i*4,0) }
+}

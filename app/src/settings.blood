@@ -39,7 +39,7 @@ fn press_row(title:str,note:str,key:str,button:str) -> Row {
 }
 fn head_row(title:str,note:str="") -> Row { Row { sort:.Head, title:title.clone(), note:note.clone() } }
 // `w` is the word list of the language that VYRE speaks.
-fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool) -> Vec<Row> {
+fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plugins:bool=true) -> Vec<Row> {
     let out:Vec<Row> = [Row { sort:.Title, title:say(w,"Inställningar") }]
     out.push(head_row(say(w,"Sökmotor"),say(w,"Används i adressfältet och på startsidan")))
     for e in engines() {
@@ -47,14 +47,14 @@ fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool) -> 
         out.push(Row { sort:.Radio, title:engine_name(e), note:if e==engines()[0] {fill(say(w,"%1 · Standard"),[site])} else {site}, key:"sök", value:e.clone(), on:s.engine==e })
     }
     out.push(head_row(say(w,"Utseende")))
-    let themes:Vec<Choice> = [Choice { title:say(w,"Som Windows"), value:"auto" },Choice { title:say(w,"Ljust"), value:"ljust" },Choice { title:say(w,"Mörkt"), value:"mörkt" }]
+    let themes:Vec<Choice> = [Choice { title:say(w,"Som systemet"), value:"auto" },Choice { title:say(w,"Ljust"), value:"ljust" },Choice { title:say(w,"Mörkt"), value:"mörkt" }]
     out.push(Row { sort:.Segments, title:say(w,"Tema"), key:"tema", value:s.theme.clone(), choices:themes })
     let places:Vec<Choice> = [Choice { title:say(w,"En rad"), value:"en" },Choice { title:say(w,"Två rader"), value:"två" },Choice { title:say(w,"Till vänster"), value:"vänster" }]
     out.push(Row { sort:.Segments, title:say(w,"Flikarnas plats"), note:say(w,"Två rader används när en inte räcker"), key:"flikar", value:s.tabs.clone(), choices:places })
     out.push(switch_row(say(w,"Klocka och datum på startsidan"),"","klocka",s.clock))
     out.push(switch_row(say(w,"Favoriter på startsidan"),"","favoriter",s.marks))
     out.push(head_row(say(w,"Språk"),say(w,"Webbsidor byter språk nästa gång VYRE startar")))
-    out.push(Row { sort:.Radio, title:say(w,"Som Windows"), key:"språk", value:"auto", on:s.language=="auto" })
+    out.push(Row { sort:.Radio, title:say(w,"Som systemet"), key:"språk", value:"auto", on:s.language=="auto" })
     for c in language_choices() { out.push(Row { sort:.Radio, title:c.title.clone(), key:"språk", value:c.value.clone(), on:s.language==c.value }) }
     out.push(head_row(say(w,"Flikar och minne")))
     let levels:Vec<Choice> = []
@@ -69,16 +69,18 @@ fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool) -> 
     if !private_mode {
         out.push(head_row(say(w,"Formulär och filer")))
         out.push(switch_row(say(w,"Föreslå namn och adresser i formulär"),say(w,"Det du har skrivit förut sparas bara på den här datorn"),"formulär",s.forms))
-        out.push(press_row(say(w,"Nedladdade filer"),if s.downloads.is_empty() {say(w,"Mappen Hämtade filer i Windows")} else {s.downloads.clone()},"hämtningar",say(w,"Välj mapp")))
-        out.push(head_row(say(w,"Tillägg"),say(w,"Syns inte i privata fönster")))
-        for k in 0..extras.len() {
-            let x=extras[k]
-            if x.gone { continue }
-            let row=switch_row(if x.name.is_empty() {x.slug} else {x.name},x.version,"tillägg",x.on)
-            row.value="$k"
-            out.push(row)
+        out.push(press_row(say(w,"Nedladdade filer"),if s.downloads.is_empty() {say(w,"Mappen Hämtade filer")} else {s.downloads.clone()},"hämtningar",say(w,"Välj mapp")))
+        if plugins {
+            out.push(head_row(say(w,"Tillägg"),say(w,"Syns inte i privata fönster")))
+            for k in 0..extras.len() {
+                let x=extras[k]
+                if x.gone { continue }
+                let row=switch_row(if x.name.is_empty() {x.slug} else {x.name},x.version,"tillägg",x.on)
+                row.value="$k"
+                out.push(row)
+            }
+            out.push(press_row(say(w,"Lägg till från mapp"),say(w,"Ett uppackat Chrome-tillägg"),"mapp",say(w,"Välj mapp")))
         }
-        out.push(press_row(say(w,"Lägg till från mapp"),say(w,"Ett uppackat Chrome-tillägg"),"mapp",say(w,"Välj mapp")))
     }
     out.push(head_row(say(w,"Om")))
     out.push(Row { sort:.Text, title:"VYRE $VERSION", note:"by CF Digital AB · Privacy first" })

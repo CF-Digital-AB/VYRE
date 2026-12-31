@@ -1,6 +1,6 @@
 namespace vyre
 
-// Drawing. GDI writes text, GDI+ draws everything with smooth edges.
+// Colours and pictures. The strokes themselves are drawn by ink.blood.
 @derive(Copy)
 struct Paper { strip:u32, bar:u32, field:u32, hover:u32, text:u32, muted:u32, accent:u32, line:u32, page:u32, panel:u32 }
 fn paper(dark:bool) -> Paper {
@@ -10,105 +10,13 @@ fn paper(dark:bool) -> Paper {
     Paper { strip:0xe3eae7, bar:0xffffff, field:0xeff4f2, hover:0xe3ebe8, text:0x243b39, muted:0x6b807b, accent:0x167965, line:0xdfe7e4, page:0xf6f9f8, panel:0xffffff }
 }
 
-@derive(Copy)
-struct Ink { dc:u64, g:u64, dpi:i32, dark:bool }
-
-fn bgr(c:u32) -> u32 { (c%256)*65536+(c/256%256)*256+c/65536 }
 fn solid(c:u32) -> u32 { 0xff000000|c }
 fn scale(dpi:i32,n:i32) -> i32 { (n*dpi+48)/96 }
 fn px(b:Browser,n:i32) -> i32 { scale(b.dpi,n) }
 
-fn block(k:Ink,x:i32,y:i32,w:i32,h:i32,c:u32) needs { Sys } {
-    if w<1 || h<1 { return }
-    let brush=Sys.brush(bgr(c))
-    let _=Sys.fill(k.dc,[x,y,x+w,y+h],brush)
-    let _=Sys.drop_object(brush)
-}
-fn outline_path(x:i32,y:i32,w:i32,h:i32,r:i32) -> u64 needs { Sys } {
-    let path:u64=0
-    let _=Sys.plus_path(0,mut path)
-    let d=std.num.max(1,std.num.min(r*2,std.num.min(w,h)))
-    let _=Sys.plus_arc(path,x,y,d,d,180.0,90.0)
-    let _=Sys.plus_arc(path,x+w-d,y,d,d,270.0,90.0)
-    let _=Sys.plus_arc(path,x+w-d,y+h-d,d,d,0.0,90.0)
-    let _=Sys.plus_arc(path,x,y+h-d,d,d,90.0,90.0)
-    let _=Sys.plus_shut(path)
-    path
-}
-fn round(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32) needs { Sys } {
-    if w<1 || h<1 { return }
-    let brush:u64=0
-    let _=Sys.plus_brush(argb,mut brush)
-    let path=outline_path(x,y,w,h,r)
-    let _=Sys.plus_fill(k.g,brush,path)
-    let _=Sys.plus_flush(k.g,0)
-    let _=Sys.plus_drop_path(path)
-    let _=Sys.plus_drop_brush(brush)
-}
-fn ring(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32,thick:f32) needs { Sys } {
-    if w<2 || h<2 { return }
-    let pen:u64=0
-    let _=Sys.plus_pen(argb,thick,2,mut pen)
-    let path=outline_path(x,y,w-1,h-1,r)
-    let _=Sys.plus_draw_path(k.g,pen,path)
-    let _=Sys.plus_flush(k.g,0)
-    let _=Sys.plus_drop_path(path)
-    let _=Sys.plus_drop_pen(pen)
-}
-fn shape(k:Ink,points:[i32],argb:u32) needs { Sys } {
-    let brush:u64=0
-    let _=Sys.plus_brush(argb,mut brush)
-    let _=Sys.plus_shape(k.g,brush,points,(points.len()/2).to_i32(),0)
-    let _=Sys.plus_flush(k.g,0)
-    let _=Sys.plus_drop_brush(brush)
-}
-fn stroke(k:Ink,points:[i32],argb:u32,thick:f32) needs { Sys } {
-    let pen:u64=0
-    let _=Sys.plus_pen(argb,thick,2,mut pen)
-    let _=Sys.plus_caps(pen,2,2,2)
-    let _=Sys.plus_lines(k.g,pen,points,(points.len()/2).to_i32())
-    let _=Sys.plus_flush(k.g,0)
-    let _=Sys.plus_drop_pen(pen)
-}
-
 const LEFT: u32 = 0x8824
 const CENTER: u32 = 0x8825
 const RIGHT: u32 = 0x8826
-fn label(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32,mode:u32) needs { Sys } {
-    if w<1 || s.is_empty() { return }
-    let old=Sys.select(k.dc,font)
-    let _=Sys.text_color(k.dc,bgr(c))
-    let r:[i32;4]=[x,y,x+w,y+h]
-    let _=Sys.text(k.dc,wide(s),-1,mut r,mode)
-    let _=Sys.select(k.dc,old)
-}
-fn width_of(dc:u64,s:str,font:u64) -> i32 needs { Sys } {
-    let old=Sys.select(dc,font)
-    let size:[i32;2]=[0;2]
-    let w=wide(s)
-    let _=Sys.text_size(dc,w,w.len().to_i32()-1,mut size)
-    let _=Sys.select(dc,old)
-    size[0]
-}
-fn glyph(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32) needs { Sys } { label(k,s,font,c,x,y,w,h,0x825) }
-
-fn typeface(dpi:i32,size:i32,weight:i32,face:str) -> u64 needs { Sys } {
-    Sys.font(-scale(dpi,size),0,0,0,weight,0,0,0,1,0,0,5,0,wide(face))
-}
-fn make_fonts(mut b:Browser) needs { Sys } {
-    for f in [b.fonts.small,b.fonts.strong_small,b.fonts.normal,b.fonts.strong,b.fonts.icon,b.fonts.tiny,b.fonts.big,b.fonts.name,b.fonts.title] {
-        if f!=0 { let _=Sys.drop_object(f) }
-    }
-    // Windows 11 has the newer set of symbols with the same codes.
-    let probe=Sys.open(wide(r"C:\Windows\Fonts\SegoeIcons.ttf"),0,3,0,3,0x80,0)
-    let symbols="Segoe MDL2 Assets"
-    if probe!=std.u64.MAX { let _=Sys.close(probe); symbols="Segoe Fluent Icons" }
-    let d=b.dpi
-    b.fonts=Fonts {
-        small:typeface(d,12,400,"Segoe UI"), strong_small:typeface(d,12,600,"Segoe UI"), normal:typeface(d,14,400,"Segoe UI"), strong:typeface(d,14,600,"Segoe UI"),
-        icon:typeface(d,14,400,symbols), tiny:typeface(d,10,400,symbols), big:typeface(d,68,300,"Segoe UI"), name:typeface(d,17,400,"Segoe UI"), title:typeface(d,28,600,"Segoe UI")
-    }
-}
 
 fn mark(k:Ink,x:i32,y:i32,s:i32) needs { Sys } {
     shape(k,[x,y,x+s*32/100,y,x+s*59/100,y+s*65/100,x+s/2,y+s*88/100,x+s*38/100,y+s*88/100],0xffb23839)

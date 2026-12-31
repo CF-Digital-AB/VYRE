@@ -1,0 +1,75 @@
+namespace vyre
+
+const HAS_EXTRAS: bool = false
+const CAPTIONS: i32 = 3
+const INSET: i32 = 0
+const CLOCK_STEADY: i32 = 1
+
+extern service Sys {
+    // Memory
+    fn alloc(count:u64,n:u64) -> u64 = "calloc";
+    fn free(p:u64) = "free";
+    fn copy(to:u64,from:u64,n:u64) -> u64 = "memmove";
+    fn load16(@ptr mut to:[u16],from:u64,n:u64) -> u64 = "memmove";
+    fn load8(@ptr mut to:[u8],from:u64,n:u64) -> u64 = "memmove";
+    fn store16(to:u64,@ptr from:[u16],n:u64) -> u64 = "memmove";
+    fn store8(to:u64,@ptr from:[u8],n:u64) -> u64 = "memmove";
+    fn read64(mut to:u64,from:u64,n:u64) -> u64 = "memmove";
+    fn read32(mut to:i32,from:u64,n:u64) -> u64 = "memmove";
+    fn write64(to:u64,from:Cell64,n:u64) -> u64 = "memmove";
+    fn write32(to:u64,from:Cell32,n:u64) -> u64 = "memmove";
+    fn text_length(p:u64) -> u64 = "strlen";
+
+    // Files, clock and the process
+    fn open(path:u64,how:u64) -> u64 = "fopen";
+    fn close(f:u64) -> i32 = "fclose";
+    fn read(@ptr mut data:[u8],size:u64,n:u64,f:u64) -> u64 = "fread";
+    fn write(@ptr data:[u8],size:u64,n:u64,f:u64) -> u64 = "fwrite";
+    fn flush(f:u64) -> i32 = "fflush";
+    fn number_of(f:u64) -> i32 = "fileno";
+    fn to_disk(file:i32) -> i32 = "fsync";
+    fn rename(from:u64,to:u64) -> i32 = "rename";
+    fn unlink(path:u64) -> i32 = "unlink";
+    fn access(path:u64,how:i32) -> i32 = "access";
+    fn make_dir(path:u64,mode:u32) -> i32 = "mkdir";
+    fn setting(name:u64) -> u64 = "getenv";
+    fn alarm(seconds:u32) -> u32 = "alarm";
+    fn clock(which:i32,@ptr mut t:[i64]) -> i32 = "clock_gettime";
+    fn local_parts(mut t:i64,@ptr mut parts:[i32]) -> u64 = "localtime_r";
+
+    // What the shared code asks the window system for. The names and the
+    // arguments are the same as on Windows. They are written in Blood, in
+    // pump.blood and window.blood.
+    fn ticks() -> u64 = "vyre_ticks";
+    fn local_time(@ptr mut t:[u16]) = "vyre_local_time";
+    fn ui_language() -> u32 = "vyre_ui_language";
+    fn locale(@ptr mut name:[u16],n:i32) -> i32 = "vyre_locale";
+    fn to_screen(hwnd:u64,@ptr mut p:[i32]) -> i32 = "vyre_same_point";
+    fn to_client(hwnd:u64,@ptr mut p:[i32]) -> i32 = "vyre_same_point";
+    fn metric(n:i32,dpi:u32) -> i32 = "vyre_metric";
+    fn track(@ptr mut t:[u64]) -> i32 = "vyre_track";
+    fn cursor(inst:u64,id:u64) -> u64 = "vyre_cursor";
+    fn update(hwnd:u64) -> i32 = "vyre_update";
+    fn drop_object(o:u64) -> i32 = "vyre_drop_object";
+    fn capture(hwnd:u64) -> u64 = "vyre_capture";
+    fn uncapture() -> i32 = "vyre_uncapture";
+    fn key(code:i32) -> i32 = "vyre_key";
+    fn key_now(code:i32) -> i32 = "vyre_key_now";
+    fn show(hwnd:u64,how:i32) -> i32 = "vyre_show";
+    fn send(hwnd:u64,m:u32,wp:u64,lp:u64) -> i64 = "vyre_send";
+    fn focus(hwnd:u64) -> u64 = "vyre_focus";
+    fn timer(hwnd:u64,id:u64,ms:u32,f:u64) -> u64 = "vyre_timer";
+    fn untimer(hwnd:u64,id:u64) -> i32 = "vyre_untimer";
+    fn place(hwnd:u64,after:u64,x:i32,y:i32,w:i32,h:i32,flags:u32) -> i32 = "vyre_place";
+    fn message(hwnd:u64,@ptr text:[u16],@ptr title:[u16],kind:u32) -> i32 = "vyre_message";
+    fn invalidate(hwnd:u64,rect:u64,erase:i32) -> i32 = "vyre_invalidate";
+    fn invalidate_part(hwnd:u64,@ptr rect:[i32],erase:i32) -> i32 = "vyre_invalidate_part";
+    fn client(hwnd:u64,@ptr mut r:[i32]) -> i32 = "vyre_client";
+    fn zoomed(hwnd:u64) -> i32 = "vyre_zoomed";
+    fn iconic(hwnd:u64) -> i32 = "vyre_iconic";
+    fn to_front(hwnd:u64) -> i32 = "vyre_to_front";
+    fn set_cursor(c:u64) -> u64 = "vyre_set_cursor";
+    fn set_text(hwnd:u64,@ptr v:[u16]) -> i32 = "vyre_set_text";
+    fn get_text(hwnd:u64,@ptr mut v:[u16],n:i32) -> i32 = "vyre_get_text";
+    fn text_len(hwnd:u64) -> i32 = "vyre_text_len";
+}

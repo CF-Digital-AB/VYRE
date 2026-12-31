@@ -1,0 +1,182 @@
+namespace vyre
+
+// Drawing on Windows. GDI writes text, GDI+ draws everything with smooth edges.
+fn bgr(c:u32) -> u32 { (c%256)*65536+(c/256%256)*256+c/65536 }
+@derive(Copy)
+struct Ink { dc:u64, g:u64, dpi:i32, dark:bool }
+fn block(k:Ink,x:i32,y:i32,w:i32,h:i32,c:u32) needs { Sys } {
+    if w<1 || h<1 { return }
+    let brush=Sys.brush(bgr(c))
+    let _=Sys.fill(k.dc,[x,y,x+w,y+h],brush)
+    let _=Sys.drop_object(brush)
+}
+fn outline_path(x:i32,y:i32,w:i32,h:i32,r:i32) -> u64 needs { Sys } {
+    let path:u64=0
+    let _=Sys.plus_path(0,mut path)
+    let d=std.num.max(1,std.num.min(r*2,std.num.min(w,h)))
+    let _=Sys.plus_arc(path,x,y,d,d,180.0,90.0)
+    let _=Sys.plus_arc(path,x+w-d,y,d,d,270.0,90.0)
+    let _=Sys.plus_arc(path,x+w-d,y+h-d,d,d,0.0,90.0)
+    let _=Sys.plus_arc(path,x,y+h-d,d,d,90.0,90.0)
+    let _=Sys.plus_shut(path)
+    path
+}
+fn round(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32) needs { Sys } {
+    if w<1 || h<1 { return }
+    let brush:u64=0
+    let _=Sys.plus_brush(argb,mut brush)
+    let path=outline_path(x,y,w,h,r)
+    let _=Sys.plus_fill(k.g,brush,path)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_path(path)
+    let _=Sys.plus_drop_brush(brush)
+}
+fn ring(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32,thick:f32) needs { Sys } {
+    if w<2 || h<2 { return }
+    let pen:u64=0
+    let _=Sys.plus_pen(argb,thick,2,mut pen)
+    let path=outline_path(x,y,w-1,h-1,r)
+    let _=Sys.plus_draw_path(k.g,pen,path)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_path(path)
+    let _=Sys.plus_drop_pen(pen)
+}
+fn shape(k:Ink,points:[i32],argb:u32) needs { Sys } {
+    let brush:u64=0
+    let _=Sys.plus_brush(argb,mut brush)
+    let _=Sys.plus_shape(k.g,brush,points,(points.len()/2).to_i32(),0)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_brush(brush)
+}
+fn stroke(k:Ink,points:[i32],argb:u32,thick:f32) needs { Sys } {
+    let pen:u64=0
+    let _=Sys.plus_pen(argb,thick,2,mut pen)
+    let _=Sys.plus_caps(pen,2,2,2)
+    let _=Sys.plus_lines(k.g,pen,points,(points.len()/2).to_i32())
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_pen(pen)
+}
+fn label(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32,mode:u32) needs { Sys } {
+    if w<1 || s.is_empty() { return }
+    let old=Sys.select(k.dc,font)
+    let _=Sys.text_color(k.dc,bgr(c))
+    let r:[i32;4]=[x,y,x+w,y+h]
+    let _=Sys.text(k.dc,wide(s),-1,mut r,mode)
+    let _=Sys.select(k.dc,old)
+}
+fn width_of(k:Ink,s:str,font:u64) -> i32 needs { Sys } {
+    let old=Sys.select(k.dc,font)
+    let size:[i32;2]=[0;2]
+    let w=wide(s)
+    let _=Sys.text_size(k.dc,w,w.len().to_i32()-1,mut size)
+    let _=Sys.select(k.dc,old)
+    size[0]
+}
+fn measure(b:Browser,s:str,font:u64) -> i32 needs { Sys } {
+    let dc=Sys.dc(b.hwnd)
+    let w=width_of(Ink { dc, g:0, dpi:b.dpi, dark:b.dark },s,font)
+    let _=Sys.release(b.hwnd,dc)
+    w
+}
+fn glyph(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32) needs { Sys } { label(k,s,font,c,x,y,w,h,0x825) }
+fn typeface(dpi:i32,size:i32,weight:i32,face:str) -> u64 needs { Sys } {
+    Sys.font(-scale(dpi,size),0,0,0,weight,0,0,0,1,0,0,5,0,wide(face))
+}
+fn make_fonts(mut b:Browser) needs { Sys } {
+    for f in [b.fonts.small,b.fonts.strong_small,b.fonts.normal,b.fonts.strong,b.fonts.icon,b.fonts.tiny,b.fonts.big,b.fonts.name,b.fonts.title] {
+        if f!=0 { let _=Sys.drop_object(f) }
+    }
+    // Windows 11 has the newer set of symbols with the same codes.
+    let probe=Sys.open(wide(r"C:\Windows\Fonts\SegoeIcons.ttf"),0,3,0,3,0x80,0)
+    let symbols="Segoe MDL2 Assets"
+    if probe!=std.u64.MAX { let _=Sys.close(probe); symbols="Segoe Fluent Icons" }
+    let d=b.dpi
+    b.fonts=Fonts {
+        small:typeface(d,12,400,"Segoe UI"), strong_small:typeface(d,12,600,"Segoe UI"), normal:typeface(d,14,400,"Segoe UI"), strong:typeface(d,14,600,"Segoe UI"),
+        icon:typeface(d,14,400,symbols), tiny:typeface(d,10,400,symbols), big:typeface(d,68,300,"Segoe UI"), name:typeface(d,17,400,"Segoe UI"), title:typeface(d,28,600,"Segoe UI")
+    }
+}
+fn arc(k:Ink,x:i32,y:i32,s:i32,start:i32,sweep:i32,argb:u32,thick:f32) needs { Sys } {
+    let path:u64=0
+    let _=Sys.plus_path(0,mut path)
+    let _=Sys.plus_arc(path,x,y,s,s,start.to_f32(),sweep.to_f32())
+    let pen:u64=0
+    let _=Sys.plus_pen(argb,thick,2,mut pen)
+    let _=Sys.plus_draw_path(k.g,pen,path)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_pen(pen)
+    let _=Sys.plus_drop_path(path)
+}
+fn picture(k:Ink,image:u64,x:i32,y:i32,s:i32) needs { Sys } { let _=Sys.plus_image(k.g,image,x,y,s,s); let _=Sys.plus_flush(k.g,0) }
+fn drop_picture(image:u64) needs { Sys } { let _=Sys.plus_drop_image(image) }
+// Moves everything that is drawn after this to the right.
+fn shift(k:Ink,x:i32) needs { Sys } { let _=Sys.plus_shift(k.g,x.to_f32(),0.0,0) }
+
+// Keeps a 32 pixel copy, so a large icon costs no more than a small one.
+fn icon_from(stream:u64) -> u64 needs { Sys } {
+    if stream==0 { return 0 }
+    let whole:u64=0
+    if Sys.plus_decode(stream,mut whole)!=0 { return 0 }
+    let small:u64=0
+    let _=Sys.plus_canvas(32,32,0,0x26200a,0,mut small)
+    let g:u64=0
+    let _=Sys.plus_context(small,mut g)
+    let _=Sys.plus_scaling(g,7)
+    let _=Sys.plus_offset(g,2)
+    let _=Sys.plus_image(g,whole,0,0,32,32)
+    let _=Sys.plus_close(g)
+    let _=Sys.plus_drop_image(whole)
+    small
+}
+
+// Draws into a buffer first, so nothing flickers.
+fn paint(b:Browser,hwnd:u64,now:u64) needs { Sys } {
+    let buf:[u64;16]=[0;16]
+    let dc=Sys.begin(hwnd,mut buf)
+    if dc==0 { return }
+    let panel=hwnd==b.panel_window
+    let size:[i32;4]=[0;4]
+    let _=Sys.client(hwnd,mut size)
+    let w=size[2]
+    let h=size[3]
+    if hwnd==b.pane.window {
+        block(Ink { dc, g:0, dpi:b.dpi, dark:b.dark },0,0,w,h,paper(b.dark).panel)
+        let _=Sys.end(hwnd,buf)
+        return
+    }
+    // Only the parts that Windows asks for are drawn.
+    let top=bar_height(b)
+    let left=side_width(b)
+    let bar=!panel && Sys.sees(dc,[0,0,w,top])!=0
+    let side=!panel && left>0 && Sys.sees(dc,[0,top,left,h])!=0
+    let page=!panel && Sys.sees(dc,[left,top,w,h])!=0
+    let whole=panel || full(b)
+    if !whole && !page { if !bar { w=left }; if !side { h=std.num.min(h,top) } }
+    if w>0 && h>0 {
+        let mem=Sys.buffer(dc)
+        let bits=Sys.bitmap(dc,w,h)
+        let old=Sys.select(mem,bits)
+        let _=Sys.back_mode(mem,1)
+        let g:u64=0
+        let _=Sys.plus_open(mem,mut g)
+        let _=Sys.plus_smooth(g,4)
+        let _=Sys.plus_offset(g,4)
+        let _=Sys.plus_scaling(g,7)
+        let k=Ink { dc:mem, g, dpi:b.dpi, dark:b.dark }
+        if panel { draw_panel(b,k,w,h) }
+        else if full(b) { block(k,0,0,w,h,0) }
+        else {
+            if page { draw_page(b,k) }
+            if side { draw_tabs(b,k,now) }
+            if bar { draw_bar(b,k,now) }
+        }
+        let _=Sys.plus_close(g)
+        let _=Sys.blit(dc,0,0,w,h,mem,0,0,0x00cc0020)
+        let _=Sys.select(mem,old)
+        let _=Sys.drop_object(bits)
+        let _=Sys.drop_buffer(mem)
+    }
+    let _=Sys.end(hwnd,buf)
+}
+fn ink_start(mut b:Browser) needs { Sys } { let _=Sys.plus_start(mut b.plus,[1,0,0],0) }
+fn ink_stop(b:Browser) needs { Sys } { Sys.plus_stop(b.plus) }

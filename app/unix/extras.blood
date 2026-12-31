@@ -1,0 +1,21 @@
+namespace vyre
+
+// Extensions need an engine that runs Chrome's. WebKit does not, so on these
+// systems there are none, and nothing about them is shown.
+const DO_EXTRA: u64 = 2000
+fn load_extras(mut b:Browser) needs { Sys } { b.extras=[] }
+fn sync_extras(mut b:Browser) needs { Sys } { b.synced=true }
+fn extra_buttons(_b:Browser) -> Vec<u64> { [] }
+fn open_box(mut _b:Browser,_k:u64) needs { Sys } {}
+fn close_box(mut b:Browser) needs { Sys } { b.pane.open=false }
+fn on_box(mut _b:Browser,_kind:u64,_e:Event) needs { Sys } {}
+fn on_box_window(mut _b:Browser,_msg:u64,_wp:u64) needs { Sys } {}
+fn on_extras(mut _b:Browser,_list:u64) needs { Sys } {}
+fn on_extra(mut _b:Browser,_k:u64,_hr:i32,_item:u64) needs { Sys } {}
+fn on_extra_gone(mut _b:Browser,_k:u64,_hr:i32) needs { Sys } {}
+fn open_from_extra(mut _b:Browser,_url:str) needs { Sys } {}
+fn open_extras_menu(mut _b:Browser) needs { Sys } {}
+fn extra_command(mut _b:Browser,_n:u64) needs { Sys } {}
+fn switch_extra(mut _b:Browser,_k:u64) needs { Sys } {}
+fn ask_add(mut _b:Browser) needs { Sys } {}
+fn make_box(_b:Browser) needs { Sys } {}

@@ -1,0 +1,6 @@
+Package {
+    name: "vyre",
+    version: "0.10.0",
+    entry: "vyre.main",
+    ffi: Ffi { symbols: ["*"] }
+}

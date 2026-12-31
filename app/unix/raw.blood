@@ -1,0 +1,104 @@
+namespace vyre
+
+// Raw memory and time. Addresses are u64 and are only read or written through
+// these. Texts that cross to C are UTF-8 with a zero at the end.
+@derive(Copy) @repr(C) struct Cell64 { v:u64 }
+@derive(Copy) @repr(C) struct Cell32 { v:i32 }
+
+fn get64(p:u64) -> u64 needs { Sys } {
+    let v:u64=0
+    let _=Sys.read64(mut v,p,8)
+    v
+}
+fn get32(p:u64) -> i32 needs { Sys } {
+    let v:i32=0
+    let _=Sys.read32(mut v,p,4)
+    v
+}
+fn put64(p:u64,v:u64) needs { Sys } { let _=Sys.write64(p,Cell64 { v },8) }
+fn put32(p:u64,v:i32) needs { Sys } { let _=Sys.write32(p,Cell32 { v },4) }
+fn raw_new(n:u64) -> u64 needs { Sys } { Sys.alloc(1,n) }
+fn raw_drop(p:u64) needs { Sys } { if p!=0 { Sys.free(p) } }
+fn raw_text(s:str) -> u64 needs { Sys } {
+    let bytes:[u8]=s
+    let p=raw_new(bytes.len()+1)
+    if !bytes.is_empty() { let _=Sys.store8(p,bytes,bytes.len()) }
+    p
+}
+fn text_at(p:u64) -> str needs { Sys } {
+    if p==0 { return "" }
+    let n=std.num.min(Sys.text_length(p),8000000)
+    if n==0 { return "" }
+    let v:Vec<u8> = Vec.filled(n,0)
+    let _=Sys.load8(mut v,p,n)
+    std.text.from_utf8(v) ?? ""
+}
+// A text that C has made and that has to be given back.
+fn text_taken(p:u64) -> str needs { Sys } {
+    let s=text_at(p)
+    if p!=0 { kit_free(p) }
+    s
+}
+
+// The shared code hands over its texts the way Windows wants them.
+fn wide(s:str) -> Vec<u16> {
+    let v:Vec<u16> = Vec.with_capacity(s.len()+1)
+    for c in s.chars() {
+        if c<=65535 { v.push(c.to_u16()) } else {
+            let n=c-65536
+            v.push((55296+n/1024).to_u16())
+            v.push((56320+n%1024).to_u16())
+        }
+    }
+    v.push(0)
+    v
+}
+fn narrow(v:[u16]) -> str {
+    let s=""
+    let i:u64=0
+    while i<v.len() {
+        let c=v[i].to_u32()
+        if c==0 { break }
+        i=i+1
+        if c<0xd800 || c>0xdfff { s.push(std.text.from_scalar(c)); continue }
+        if c<0xdc00 && i<v.len() {
+            let d=v[i].to_u32()
+            if d>=0xdc00 && d<=0xdfff {
+                s.push(std.text.from_scalar(65536+(c-0xd800)*1024+(d-0xdc00)))
+                i=i+1
+                continue
+            }
+        }
+        s.push(std.text.from_scalar(0xfffd))
+    }
+    s
+}
+fn wide_at(p:u64) -> str needs { Sys } {
+    if p==0 { return "" }
+    let n:u64=0
+    let one:[u16;1]=[0]
+    while n<1000000 {
+        let _=Sys.load16(mut one,p+n*2,2)
+        if one[0]==0 { break }
+        n=n+1
+    }
+    if n==0 { return "" }
+    let v:Vec<u16> = Vec.filled(n,0)
+    let _=Sys.load16(mut v,p,n*2)
+    narrow(v)
+}
+
+// Year, month, weekday, day, hour, minute and second of a moment, in local time.
+fn moment(seconds:u64) -> [u16;8] needs { Sys } {
+    let t=seconds.to_i64()
+    let parts:[i32;16]=[0;16]
+    let _=Sys.local_parts(mut t,mut parts)
+    let out:[u16;8]=[(parts[5]+1900).to_u16(),(parts[4]+1).to_u16(),parts[6].to_u16(),parts[3].to_u16(),parts[2].to_u16(),parts[1].to_u16(),parts[0].to_u16(),0]
+    out
+}
+fn day_of(m:[u16]) -> u64 { m[0].to_u64()*10000+m[1].to_u64()*100+m[3].to_u64() }
+fn now_seconds() -> u64 needs { Sys } {
+    let t:[i64;2]=[0;2]
+    let _=Sys.clock(0,mut t)
+    t[0].to_u64()
+}

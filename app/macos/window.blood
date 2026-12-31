@@ -1,0 +1,25 @@
+namespace vyre
+
+// STUB.
+// The one core block, from anywhere (exports and callbacks have no other way to it).
+fn root() -> u64 needs { Sys } { 0 }
+fn system_start() -> u64 needs { Sys } { 0 }
+fn hand_over(_name:str,_text:str) -> bool needs { Sys } { false }
+fn make_windows(mut _b:Browser,_name:str) needs { Sys } {}
+fn spot_of(_hwnd:u64) -> [u32;11] needs { Sys } { [44,0,1,0,0,0,0,0,0,1000,700] }
+fn place_window(_b:Browser,_text:str) needs { Sys } {}
+fn fill_screen(_b:Browser) needs { Sys } {}
+fn leave_screen(_b:Browser) needs { Sys } {}
+fn system_dark() -> bool needs { Sys } { false }
+fn tint_windows(_b:Browser) needs { Sys } {}
+fn dress_edit(_b:Browser) needs { Sys } {}
+fn open_private(_b:Browser) needs { Sys } {}
+fn key_note(s:str) -> str { s.clone() }
+fn choose_folder(_b:Browser,_title:str) -> str needs { Sys } { "" }
+fn system_language() -> str needs { Sys } { "en" }
+fn system_downloads() -> str needs { Sys } { "" }
+fn show_folder(_path:str) -> bool needs { Sys } { false }
+fn home_folder() -> str needs { Sys } { "" }
+fn kit_run(_c:u64) needs { Sys } {}
+fn kit_stop(_c:u64) needs { Sys } {}
+fn kit_free(_p:u64) needs { Sys } {}

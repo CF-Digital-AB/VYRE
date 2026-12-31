@@ -1,0 +1,319 @@
+namespace vyre
+
+// How events reach the logic on Linux and macOS. The toolkit owns the main loop
+// and calls back when something happens. The whole Browser then lies in a box,
+// and the callback takes it out, lets the logic work and puts it back. What
+// happens while the logic is at work waits in a list.
+const BUSY: u64 = 0
+const RESULT: u64 = 8
+const HANDLED: u64 = 16
+const CELL: u64 = 24          // the Browser, while the main loop runs
+const HWND: u64 = 32
+const EDIT: u64 = 40
+const PANEL: u64 = 48
+const FIRST: u64 = 56         // the list of waiting events
+const LAST: u64 = 64
+const HELD_KEYS: u64 = 72     // 1 shift, 2 the key for shortcuts, 4 alt
+const HELD_BUTTONS: u64 = 76  // 1 left, 2 right
+const TAB_BAR: u64 = 80
+const BUTTON: u64 = 84
+const EDGE: u64 = 88
+const FULL: u64 = 92
+const DRAGS: u64 = 96
+const TIMERS: u64 = 144       // eight of them: source, block, number
+const GRABBED: u64 = 336      // the mouse belongs to the window until it is released
+const LATE_SIZE: u64 = 340
+const ORDERS: u64 = 344       // where a test leaves its orders
+const MAIN_PAD: u64 = 352     // see pads below
+const PANEL_PAD: u64 = 392
+const KIT: u64 = 448          // the rest belongs to the toolkit
+const CORE_SIZE: u64 = 1024
+
+const FROM_WINDOW: u64 = 1
+const FROM_WEB: u64 = 2
+const FROM_KEY: u64 = 3
+const WAKE: u32 = 0x8001
+
+// `held` is a text or a block that is freed when the event has been handled.
+@derive(Copy)
+struct Event { source:u64, a:u64, b:u64, c:u64, d:u64, held:u64=0 }
+
+fn answer(c:u64,v:i64) needs { Sys } {
+    put64(c+RESULT,v.to_u64())
+    put64(c+HANDLED,1)
+}
+fn low_word(n:u64) -> i32 {
+    let v=(n%65536).to_i32()
+    if v>=32768 {v-65536} else {v}
+}
+// Two numbers in one, the way Windows sends the position of the mouse.
+fn pair(x:i32,y:i32) -> u64 { (x.to_i64()&65535).to_u64()+(y.to_i64()&65535).to_u64()*65536 }
+
+fn event_later(c:u64,e:Event) needs { Sys } {
+    let p=raw_new(56)
+    put64(p+8,e.source)
+    put64(p+16,e.a)
+    put64(p+24,e.b)
+    put64(p+32,e.c)
+    put64(p+40,e.d)
+    put64(p+48,e.held)
+    if get64(c+LAST)!=0 { put64(get64(c+LAST),p) } else { put64(c+FIRST,p) }
+    put64(c+LAST,p)
+}
+fn event_next(c:u64) -> Option<Event> needs { Sys } {
+    let p=get64(c+FIRST)
+    if p==0 { return .None }
+    let e=Event { source:get64(p+8), a:get64(p+16), b:get64(p+24), c:get64(p+32), d:get64(p+40), held:get64(p+48) }
+    put64(c+FIRST,get64(p))
+    if get64(p)==0 { put64(c+LAST,0) }
+    raw_drop(p)
+    .Some(e)
+}
+
+fn handle(mut b:Browser,e:Event) needs { Sys } {
+    put64(b.core+RESULT,0)
+    put64(b.core+HANDLED,0)
+    on_event(mut b,e)
+    raw_drop(e.held)
+}
+fn catch_up(mut b:Browser) needs { Sys } {
+    let c=b.core
+    while true {
+        if get32(c+LATE_SIZE)!=0 {
+            put32(c+LATE_SIZE,0)
+            handle(mut b,Event { source:FROM_WINDOW, a:b.hwnd, b:WAKE.to_u64(), c:0, d:0 })
+        }
+        if event_next(c) is .Some(e) { handle(mut b,e) } else { break }
+    }
+}
+
+// Tells the logic what has happened. True when it has taken care of it. The
+// logic causes window events itself, and those are left out. A web event that
+// comes meanwhile has to wait, since the page will not repeat it.
+fn report(c:u64,e:Event) -> bool needs { Sys } {
+    let cell=get64(c+CELL)
+    if cell==0 || get64(c+BUSY)!=0 {
+        if e.source==FROM_WEB { event_later(c,e) }
+        else {
+            if e.b==5 { put32(c+LATE_SIZE,1) }
+            raw_drop(e.held)
+        }
+        return false
+    }
+    put64(c+BUSY,1)
+    let b:Browser=std.hot.box_take(cell)
+    handle(mut b,e)
+    let taken=get64(c+HANDLED)!=0
+    let result=get64(c+RESULT)
+    catch_up(mut b)
+    let done=b.done
+    std.hot.box_put(cell,move b)
+    put64(c+BUSY,0)
+    put64(c+RESULT,result)
+    if done { kit_stop(c) }
+    taken
+}
+fn window_event(c:u64,window:u64,msg:u64,wp:u64,lp:u64) -> bool needs { Sys } { report(c,Event { source:FROM_WINDOW, a:window, b:msg, c:wp, d:lp }) }
+fn web_event(c:u64,kind:u64,tab:u64,what:u64=0,more:u64=0,held:u64=0) -> bool needs { Sys } {
+    report(c,Event { source:FROM_WEB, a:kind+tab*256, b:more, c:what, d:0, held })
+}
+
+fn run(mut b:Browser) needs { Sys } {
+    let c=b.core
+    if b.testing {
+        let f=b.folder.clone()
+        put64(c+ORDERS,raw_text("$f/order.txt"))
+        let _=Sys.timer(b.hwnd,5,100,0)
+    }
+    catch_up(mut b)
+    if b.done { return }
+    let cell=std.hot.box_new(move b)
+    put64(c+CELL,cell)
+    put64(c+BUSY,0)
+    kit_run(c)
+    put64(c+BUSY,1)
+    put64(c+CELL,0)
+    b=std.hot.box_into_inner(cell)
+}
+
+// Only with --profil: a test leaves lines with a command and a number in a
+// file. On Windows the same commands arrive as messages.
+fn take_orders(c:u64) needs { Sys } {
+    let path=text_at(get64(c+ORDERS))
+    let text=read_file(path)
+    if text.is_empty() { return }
+    for line in text.lines() {
+        let p=line.trim().split(" ")
+        if p.len()==2 { let _=window_event(c,get64(c+HWND),0x8004,number(p[0]),number(p[1])) }
+    }
+    drop_file(path)
+}
+// A timer has rung.
+fn on_timer(c:u64,id:u64) needs { Sys } {
+    if id==5 { take_orders(c) } else { let _=window_event(c,get64(c+HWND),0x113,id,0) }
+}
+
+// ------------------------------------------------------------- Drawing surfaces
+// A pad is what a window looked like last: surface, width, height, and the
+// part of it that has to be drawn again.
+fn pad_of(c:u64,window:u64) -> u64 needs { Sys } { c+(if window==get64(c+PANEL) {PANEL_PAD} else {MAIN_PAD}) }
+fn pad_dirty(pad:u64,x:i32,y:i32,u:i32,v:i32) needs { Sys } {
+    if u<=x || v<=y { return }
+    let clean=get32(pad+24)<=get32(pad+16)
+    put32(pad+16,if clean {x} else {std.num.min(x,get32(pad+16))})
+    put32(pad+20,if clean {y} else {std.num.min(y,get32(pad+20))})
+    put32(pad+24,if clean {u} else {std.num.max(u,get32(pad+24))})
+    put32(pad+28,if clean {v} else {std.num.max(v,get32(pad+28))})
+}
+fn pad_is_dirty(pad:u64) -> bool needs { Sys } { get32(pad+24)>get32(pad+16) }
+
+// ------------------------------------------------------------- The same everywhere
+@export("vyre_ticks")
+pub fn vyre_ticks() -> u64 {
+    provide { Sys } {
+        let t:[i64;2]=[0;2]
+        let _=Sys.clock(CLOCK_STEADY,mut t)
+        t[0].to_u64()*1000+t[1].to_u64()/1000000
+    }
+}
+@export("vyre_local_time")
+pub fn vyre_local_time(out:u64) { provide { Sys } { let m=moment(now_seconds()); let _=Sys.store16(out,m,16) } }
+// Positions are counted from the corner of the window on these systems.
+@export("vyre_same_point")
+pub fn vyre_same_point(_window:u64,_p:u64) -> i32 { 1 }
+@export("vyre_metric")
+pub fn vyre_metric(_n:i32,_dpi:u32) -> i32 { 3 }
+@export("vyre_track")
+pub fn vyre_track(_p:u64) -> i32 { 1 }
+@export("vyre_cursor")
+pub fn vyre_cursor(_from:u64,id:u64) -> u64 { id }
+@export("vyre_update")
+pub fn vyre_update(_window:u64) -> i32 { 1 }
+@export("vyre_drop_object")
+pub fn vyre_drop_object(_o:u64) -> i32 { 1 }
+@export("vyre_capture")
+pub fn vyre_capture(_window:u64) -> u64 { provide { Sys } { put32(root()+GRABBED,1); 0 } }
+@export("vyre_uncapture")
+pub fn vyre_uncapture() -> i32 { provide { Sys } { put32(root()+GRABBED,0); 1 } }
+@export("vyre_key")
+pub fn vyre_key(code:i32) -> i32 {
+    provide { Sys } {
+        let bit=if code==0x10 {1} else if code==0x11 {2} else if code==0x12 {4} else {0}
+        if get32(root()+HELD_KEYS)&bit!=0 {-1} else {0}
+    }
+}
+@export("vyre_key_now")
+pub fn vyre_key_now(code:i32) -> i32 { provide { Sys } { if get32(root()+HELD_BUTTONS)&code!=0 {-1} else {0} } }
+// The numbers Windows has for the languages that VYRE speaks.
+@export("vyre_ui_language")
+pub fn vyre_ui_language() -> u32 {
+    provide { Sys } {
+        let s=system_language()
+        if s.starts_with("sv") {0x41d} else if s.starts_with("zh") {0x804} else if s.starts_with("id") {0x421} else if s.starts_with("en") {0x409} else {0}
+    }
+}
+@export("vyre_locale")
+pub fn vyre_locale(out:u64,n:i32) -> i32 {
+    provide { Sys } {
+        let w=wide(system_language())
+        if w.len().to_i32()>n { return 0 }
+        let _=Sys.store16(out,w,w.len()*2)
+        w.len().to_i32()
+    }
+}
+
+// 2 is a place to drag the window by, 8, 9 and 20 are the buttons in the
+// corner, and 1 is everything else.
+fn window_part(c:u64,x:i32,y:i32,w:i32) -> i32 needs { Sys } {
+    if get32(c+FULL)!=0 { return 1 }
+    let button=get32(c+BUTTON)
+    if CAPTIONS>0 && y<get32(c+TAB_BAR) && x>=w-button*3 { return if x>=w-button {20} else if x>=w-button*2 {9} else {8} }
+    for i in 0..3 {
+        let d=c+DRAGS+i*16
+        if x>=get32(d) && y>=get32(d+4) && x<get32(d+8) && y<get32(d+12) { return 2 }
+    }
+    1
+}
+
+// What an own window has handed over, see hand_over.
+fn handed(at:u64) -> Option<str> needs { Sys } { if at==0 {.None} else {.Some(text_at(at))} }
+fn window_name(folder:str,private_mode:bool,own:bool) -> str {
+    let kind=if private_mode {"Private"} else {"Main"}
+    if !own { return kind.clone() }
+    let n:u64=7
+    let bytes:[u8]=folder
+    for x in bytes { n=(n*131+x.to_u64())%4294967291 }
+    "$kind.t$n"
+}
+// The place of the window, in the same eleven numbers as on Windows.
+fn window_place(b:Browser) -> str needs { Sys } {
+    let p=if full(b) {b.placement} else {spot_of(b.hwnd)}
+    let out=""
+    for i in 0..11 { let n=p[i]; out.push("$n ") }
+    out
+}
+fn read_place(text:str) -> Option<[u32;11]> {
+    let parts=text.trim().split(" ")
+    if parts.len()!=11 { return .None }
+    let p:[u32;11]=[0;11]
+    for i in 0..11 { p[i]=(number(parts[i])%4294967296).to_u32() }
+    if p[0]!=44 || p[9].to_i32()-p[7].to_i32()<=300 || p[10].to_i32()-p[8].to_i32()<=200 { return .None }
+    .Some(p)
+}
+// An engine that has hung would keep the program alive without a window. The
+// system ends the program after five seconds. Save everything before this.
+fn end_soon() needs { Sys } { let _=Sys.alarm(5) }
+
+// Shortcuts that the web engine takes care of itself on Windows.
+fn system_key(mut b:Browser,e:Event) -> bool needs { Sys } {
+    let t=b.tabs[b.current]
+    let view=t.view
+    if e.b!=256 || view==0 || own_page(t.url) || e.a==b.edit { return false }
+    let vk=e.c
+    if !held(0x11) || held(0x12) { return false }
+    if vk==0x50 { command(mut b,DO_PRINT,0); return true }
+    if vk==0x46 && !held(0x10) { start_typing(mut b,.Seek); return true }
+    if vk==0xbb || vk==0xbd || vk==0x30 { web_zoom(b.core,view,if vk==0xbb {1} else if vk==0xbd {-1} else {0}); return true }
+    false
+}
+
+// Asks before a page may use the camera and the like.
+fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
+    let what=permission_kind(e.c)
+    let site=site_of(host_of(b.tabs[i].url))
+    let thing=if what==1 {"kameran eller mikrofonen"} else if what==2 {"skärmen"} else if what==3 {"din plats"} else if what==4 {"aviseringar"} else if what==5 {"skyddad uppspelning"} else {""}
+    let yes=!thing.is_empty() && !site.is_empty() && !b.testing && sure(b,fill(tr(b,"Vill du låta %1 använda %2?"),[site.clone(),tr(b,thing)]),"VYRE")
+    permission_answer(e.c,yes)
+    if yes && what<=2 { b.tabs[i].call=true }
+}
+fn note_download(mut b:Browser,e:Event,done:bool) needs { Sys } {
+    let name=text_at(e.held)
+    if !name.is_empty() { tell(mut b,fill(tr(b,if done {"%1 är nedladdad"} else {"Hämtar %1"}),[name.clone()])) }
+}
+fn web_downloads(mut b:Browser,_view:u64) needs { Sys } {
+    let to=downloads_folder(b)
+    if !show_folder(to) { tell(mut b,to) }
+}
+fn downloads_folder(b:Browser) -> str needs { Sys } { if b.settings.downloads.is_empty() {system_downloads()} else {b.settings.downloads.clone()} }
+// A name that is not taken in the folder.
+fn free_name(folder:str,wanted:str) -> str needs { Sys } {
+    let name=clean(wanted,150).replace("/","_").replace("\\","_")
+    while name.starts_with(".") { name=cut(name,1,name.len()) }
+    if name.is_empty() { name="fil" }
+    let path="$folder/$name"
+    if !file_exists(path) { return path }
+    let dot=name.len()
+    let bytes:[u8]=name
+    for i in 1..bytes.len() { if bytes[i]==46 { dot=i } }
+    let front=cut(name,0,dot)
+    let back=cut(name,dot,name.len())
+    for n in 2..1000 { let p="$folder/$front ($n)$back"; if !file_exists(p) { return p } }
+    path
+}
+struct Use { bytes:u64=0, processes:u64=0 }
+
+// Only Windows needs these: keys that a page hands back, requests that VYRE
+// answers itself, and the colours of the address field.
+fn on_page_key(mut _b:Browser,_e:Event) needs { Sys } {}
+fn stop_request(mut _b:Browser,_i:u64,_args:u64) needs { Sys } {}
+fn edit_colors(mut _b:Browser,_dc:u64) -> i64 needs { Sys } { 0 }
