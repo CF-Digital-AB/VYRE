@@ -27,21 +27,84 @@ fn plugin_read(json:str) -> Plugin {
     }
     p
 }
+fn texts_at(root:std.json.Value,path:[str]) -> Vec<str> {
+    let list=json_at(root,path)
+    let out:Vec<str> = []
+    for i in 0..list.len() { let s=(list.at(i) ?? std.json.Value.Null).as_str() ?? ""; if !s.is_empty() { out.push(s) } }
+    out
+}
+// "*://*.com/*" is as good as every address.
+fn everywhere(pattern:str) -> bool {
+    if pattern=="<all_urls>" { return true }
+    let host=lower(host_of(pattern))
+    host=="*" || host.starts_with("*.") && is_ending(cut(host,2,host.len()))
+}
+// What an extension asks for, or may ask for later. An extension with one of
+// the patterns for files gets to read every file of the user.
+fn plugin_rights(root:std.json.Value) -> Vec<str> {
+    let out:Vec<str> = []
+    for place in ["permissions","optional_permissions","host_permissions","optional_host_permissions"] {
+        for s in texts_at(root,[place.clone()]) {
+            let right=if s=="<all_urls>" || s.starts_with("file:") {"file:"} else if s.contains("://") {""} else {clean(s,40)}
+            if !right.is_empty() && !out.contains(right) { out.push(right) }
+        }
+    }
+    out
+}
 // Where an extension can read and change pages, in words for the user.
 fn plugin_reach(json:str) -> str {
     let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    let rights=plugin_rights(root)
+    let all=rights.contains("debugger") || rights.contains("proxy")
     let some=false
-    let lists:Vec<std.json.Value> = [json_at(root,["host_permissions"])]
+    let places:Vec<str> = []
+    for place in ["host_permissions","optional_host_permissions","permissions","optional_permissions"] { for s in texts_at(root,[place.clone()]) { places.push(s.clone()) } }
     let scripts=json_at(root,["content_scripts"])
-    for i in 0..scripts.len() { lists.push(json_at(scripts.at(i) ?? std.json.Value.Null,["matches"])) }
-    for l in lists {
-        for i in 0..l.len() {
-            let place=(l.at(i) ?? std.json.Value.Null).as_str() ?? ""
-            if place=="<all_urls>" || place.starts_with("*://*/") || place.starts_with("https://*/") || place.starts_with("http://*/") { return "alla webbplatser" }
-            some=true
-        }
+    for i in 0..scripts.len() { for s in texts_at(scripts.at(i) ?? std.json.Value.Null,["matches"]) { places.push(s.clone()) } }
+    for s in places {
+        if everywhere(s) { all=true }
+        if s.contains("://") { some=true }
     }
-    if some {"vissa webbplatser"} else {"inga webbplatser"}
+    if all {"Det kan läsa och ändra det du ser på alla webbplatser."} else if some {"Det kan läsa och ändra det du ser på vissa webbplatser."} else {"Det ber inte om att läsa eller ändra webbplatser."}
+}
+// What else the user has to know. The engine grants all of it without asking.
+const POWERS: str = r#"styra webbläsaren och läsa allt på alla sidor|debugger
+läsa alla dina filer på datorn|file:
+prata med andra program på datorn|nativeMessaging
+skicka all din trafik genom en annan dator|proxy vpnProvider
+stänga av och ta bort andra tillägg|management
+läsa kakor och därmed använda dina inloggningar|cookies
+se vilka sidor du besöker|history tabs webNavigation topSites sessions
+se eller ändra det som sidorna skickar och hämtar|webRequest webRequestBlocking declarativeNetRequest declarativeNetRequestWithHostAccess declarativeNetRequestFeedback
+hämta och öppna filer|downloads downloads.open downloads.ui
+spela in det som visas på skärmen|desktopCapture tabCapture pageCapture
+läsa det du har kopierat|clipboardRead
+ändra inställningar och radera webbdata|privacy contentSettings browsingData
+fortsätta köra när VYRE är stängt|background"#
+const HARMLESS: str = "activeTab alarms clipboardWrite contextMenus declarativeContent favicon fontSettings idle notifications offscreen power scripting search sidePanel storage tabGroups tts unlimitedStorage"
+fn plugin_powers(json:str) -> Vec<str> {
+    let rights=plugin_rights(std.json.Value.parse(json) ?? std.json.Value.Null)
+    let out:Vec<str> = []
+    for line in POWERS.lines() {
+        let p=line.split("|")
+        for name in p[1].split(" ") { if rights.contains(name) && !out.contains(p[0]) { out.push(p[0].clone()) } }
+    }
+    out
+}
+// Those that VYRE has no words for are shown by name, so that nothing is hidden.
+fn plugin_others(json:str) -> str {
+    let known=HARMLESS.split(" ")
+    for line in POWERS.lines() { for name in line.split("|")[1].split(" ") { known.push(name.clone()) } }
+    let out=""
+    let n:u64=0
+    for right in plugin_rights(std.json.Value.parse(json) ?? std.json.Value.Null) {
+        if known.contains(right) { continue }
+        n=n+1
+        if n>1 { out.push(", ") }
+        if n>20 { out.push("…"); break }
+        out.push(right)
+    }
+    out
 }
 // A path inside the extension. Anything that could lead out of it is refused.
 fn inner_path(s:str) -> str {

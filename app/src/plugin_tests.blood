@@ -44,10 +44,28 @@ test "web pages can't read the file with the secret" {
     assert m.contains("\"resources\":[\"a.js\",\"b/*****.png\",\"l**s.txt\"],\"matches\":[\"https://a.se/*\"]") && m.contains("\"resources\":[\"b/*\",\"l**s.txt\"]")
     assert plugin_adapted(m,"x",["a.js",KEY_FILE])==m
 }
+const EVERYWHERE: str = "Det kan läsa och ändra det du ser på alla webbplatser."
+const SOMEWHERE: str = "Det kan läsa och ändra det du ser på vissa webbplatser."
 test "the user is told what an extension can read" {
-    assert plugin_reach(SAMPLE)=="inga webbplatser"
-    assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}")=="vissa webbplatser"
-    assert plugin_reach("{\"host_permissions\":[\"https://*/*\"]}")=="alla webbplatser" && plugin_reach("skräp")=="inga webbplatser"
+    assert plugin_reach(SAMPLE).starts_with("Det ber inte") && plugin_reach("skräp").starts_with("Det ber inte") && plugin_powers(SAMPLE).is_empty() && plugin_others(SAMPLE).is_empty()
+    assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}")==SOMEWHERE && plugin_reach("{\"host_permissions\":[\"https://*/*\"]}")==EVERYWHERE
+    for p in ["<all_urls>","*://*/*","https://*:443/*","http://*/a","*://*.com/*","https://*.co.uk/*","*://*.SE/*"] {
+        for place in ["host_permissions","optional_host_permissions","permissions"] { assert plugin_reach("{\"$place\":[\"https://a.se/*\",\"$p\"]}")==EVERYWHERE }
+        assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"$p\"]}]}")==EVERYWHERE
+    }
+    for p in ["*://*.a.com/*","https://com/*","file:///*"] { assert plugin_reach("{\"host_permissions\":[\"$p\"]}")==SOMEWHERE }
+    // These two read every page although no site is mentioned.
+    for right in ["debugger","proxy"] { assert plugin_reach("{\"permissions\":[\"$right\"]}")==EVERYWHERE && plugin_reach("{\"optional_permissions\":[\"$right\"]}")==EVERYWHERE }
+}
+test "the user is told of every power" {
+    let all="{\"permissions\":[\"storage\",\"debugger\",\"proxy\",\"nativeMessaging\",\"cookies\",\"history\",\"tabs\",\"webRequest\",\"management\"],\"optional_permissions\":[\"downloads\",\"geolocation\",\"ny\\nsak\"],\"host_permissions\":[\"file:///*\"]}"
+    assert plugin_powers(all).len()==9 && plugin_powers(all)[0].contains("läsa allt") && plugin_others(all)=="geolocation, nysak"
+    // The engine reads the last of two with the same name, and so does VYRE.
+    assert plugin_powers("{\"permissions\":[\"storage\"],\"permissions\":[\"debugger\"]}").len()==1
+    assert plugin_powers("{\"host_permissions\":[\"<all_urls>\"]}")==["läsa alla dina filer på datorn"] && plugin_powers("{\"host_permissions\":[\"*://*/*\"]}").is_empty()
+    let words=words_for("en")
+    for line in POWERS.lines() { let p=line.split("|"); assert p.len()==2 && say(words,p[0])!=p[0] }
+    for s in [EVERYWHERE,SOMEWHERE,plugin_reach("")] { assert say(words,s)!=s }
 }
 test "the list of extensions survives" {
     let l=extras_read(extras_write([Extra { slug:"cf-auth-pass", version:"0.1.15", id:"abc", on:false, w:380, h:9000 }]))

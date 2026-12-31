@@ -543,9 +543,18 @@ fn ask_add(mut b:Browser) needs { Sys } {
     if agree(b,question(b,o)) { finish_add(mut b,o) }
 }
 fn question(b:Browser,o:Offer) -> str {
-    let out=fill(tr(b,"Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på."),[o.name.clone(),o.version.clone(),tr(b,plugin_reach(o.json))])
+    let out=fill(tr(b,"Vill du lägga till %1 %2?"),[o.name.clone(),o.version.clone()])
     let m=plugin_meets(b.extras,o.slug,o.id)
-    if m.at<b.extras.len() && !id_of(b.extras[m.at]).is_empty() { let x=b.extras[m.at]; out.push("\n\n"); out.push(fill(tr(b,"Det ersätter %1 %2 och får allt som det har sparat."),[x.name.clone(),x.version.clone()])) }
+    if m.at<b.extras.len() && !id_of(b.extras[m.at]).is_empty() { let x=b.extras[m.at]; out.push(" "); out.push(fill(tr(b,"Det ersätter %1 %2 och får allt som det har sparat."),[x.name.clone(),x.version.clone()])) }
+    out.push("\n\n")
+    out.push(tr(b,plugin_reach(o.json)))
+    let powers=plugin_powers(o.json)
+    if !powers.is_empty() { out.push("\n\n"); out.push(tr(b,"Det kan också:")) }
+    for p in powers { out.push("\n• "); out.push(tr(b,p)) }
+    let others=plugin_others(o.json)
+    if !others.is_empty() { out.push("\n\n"); out.push(fill(tr(b,"Andra rättigheter: %1"),[others.clone()])) }
+    out.push("\n\n")
+    out.push(tr(b,"Lägg bara till tillägg som du litar på."))
     out
 }
 // A test reads the question from a file and answers in another.
