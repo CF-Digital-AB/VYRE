@@ -921,6 +921,14 @@ def check_download(t):
         there = until(lambda: path.is_file() and path.stat().st_size == len(FILE), 6)
         t.ok(f"the download {name} is in the folder that was chosen", there and path.read_bytes() == FILE,
              "" if there else str(sorted(p.name for p in t.downloads.iterdir())))
+    # The page may have one left from the way here. Nobody answers questions in a test, so the rest get a no.
+    page.js("for (let n = 0; n < 5; n++) { const f = document.createElement('iframe'); f.hidden = true; f.src = '/fil?' + n; document.body.append(f) }")
+    until(lambda: all(t.site.count(f"/fil?{n}") for n in range(5)), 5)
+    time.sleep(1)
+    saved = sorted(p.name for p in t.downloads.iterdir())
+    t.ok("a page does not save many files by itself", 2 <= len(saved) <= 3, ", ".join(saved))
+    t.hit_in(page, "#fil")
+    t.ok("a click saves a file again", until(lambda: len(list(t.downloads.iterdir())) == len(saved) + 1, 6))
     s = t.when(lambda s: not s.now["downloads"], 3)
     t.ok("the page stays and no download is left open", s and s.now["url"].endswith("/ett"))
 

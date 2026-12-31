@@ -429,6 +429,7 @@ extern service Sys {
     fn web_wish_no(r:u64) = "webkit_permission_request_deny";
     fn web_fetch_view(d:u64) -> u64 = "webkit_download_get_web_view";
     fn web_fetch_to(d:u64,path:u64) = "webkit_download_set_destination";
+    fn web_fetch_stop(d:u64) = "webkit_download_cancel";
 
     // Called by WebKit and GTK
     @c_symbol("vyre_web_load") fn web_load_entry() -> std.ffi.CFn<fn(u64,i32,u64)>;

@@ -1,0 +1,88 @@
+namespace vyre
+
+// A block as every page has one, and a core for the list.
+fn deed_block() -> u64 needs { Sys } {
+    let p=raw_new(DEED_SIZE)
+    deed_go(p)
+    p
+}
+test "a page saves one file, and is asked about the next" {
+    provide { Sys } {
+        let p=deed_block()
+        assert deed_save(p,true)==1
+        assert deed_save(p,true)==2
+        assert deed_save(p,false)==0
+        raw_drop(p)
+    }
+}
+test "every press is good for one file, but they are not saved up" {
+    provide { Sys } {
+        let p=deed_block()
+        assert deed_save(p,true)==1
+        deed_press(p)
+        // It may have been hidden before the file came.
+        assert deed_save(p,false)==1
+        assert deed_save(p,true)==2
+        for _ in 0..9 { deed_press(p) }
+        assert deed_save(p,true)==1
+        assert deed_save(p,true)==1
+        assert deed_save(p,true)==2
+        raw_drop(p)
+    }
+}
+test "a page that loads itself again gets nothing new" {
+    provide { Sys } {
+        let p=deed_block()
+        deed_come(p)
+        assert deed_save(p,true)==1
+        put32(p+DEED_ENOUGH,1)
+        deed_deny(p,3)
+        deed_come(p)
+        assert deed_save(p,true)==0
+        assert deed_denied(p,3)
+        assert !deed_denied(p,1)
+        deed_go(p)
+        deed_come(p)
+        assert !deed_denied(p,3)
+        assert deed_save(p,true)==1
+        assert deed_save(p,true)==2
+        raw_drop(p)
+    }
+}
+test "a yes to many files is for one page" {
+    provide { Sys } {
+        let p=deed_block()
+        assert deed_save(p,true)==1
+        put32(p+DEED_MANY,1)
+        assert deed_save(p,true)==1
+        assert deed_save(p,false)==1
+        deed_come(p)
+        assert deed_save(p,true)==2
+        raw_drop(p)
+    }
+}
+test "a page that came without a click saves nothing by itself" {
+    provide { Sys } {
+        let p=deed_block()
+        deed_none(p)
+        assert deed_save(p,true)==2
+        assert deed_save(p,false)==0
+        raw_drop(p)
+    }
+}
+test "a question has the whole name of the site, and only the page that is shown gets one" {
+    let b=Browser { core:0, shield:Shield { rules:Map.new() }, words:Map.new() }
+    for url in ["https://a.github.io/x","https://example.com/","vyre://start","about:blank"] {
+        let t=new_tab(mut b,url)
+        b.tabs.push(t)
+    }
+    b.current=0
+    assert asking(b,0)=="a.github.io"
+    assert asking(b,1)==""
+    b.current=1
+    assert asking(b,1)=="example.com"
+    b.current=2
+    assert asking(b,2)==""
+    b.current=3
+    assert asking(b,3)==""
+}

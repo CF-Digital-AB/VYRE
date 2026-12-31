@@ -47,7 +47,8 @@ const PAGE_OWN: u64 = 76           // VYRE asked for the page, not a page
 const PAGE_WRONG: u64 = 80         // 1 the text about an error is on its way, 2 it is shown
 const PAGE_BOXES: u64 = 84         // how many questions the page has asked
 const PAGE_QUIET: u64 = 88         // the user wants no more of them
-const PAGE_SIZE: u64 = 96
+const PAGE_DEEDS: u64 = 92         // see deeds.blood
+const PAGE_SIZE: u64 = 120
 
 // ------------------------------------------------------------- Small helpers
 fn web_knows(o:u64,what:str) -> bool needs { Sys } { o!=0 && win_yes(o,"respondsToSelector:",win_sel(what)) }
@@ -381,6 +382,7 @@ fn web_open(c:u64,tab:u64,given:u64) needs { Sys } {
     put64(p+PAGE_FRAME,frame)
     put64(p+PAGE_VIEW,view)
     put64(p+PAGE_TAB,tab)
+    deed_go(p+PAGE_DEEDS)
     list_add(c+WEB_PAGES,p)
     let _=web_event(c,ON_VIEW,tab,frame)
 }
@@ -456,6 +458,7 @@ fn shut_view(c:u64,controller:u64) needs { Sys } {
         let _=win_call(view,"setNavigationDelegate:",0)
         let _=win_call(view,"setUIDelegate:",0)
     }
+    save_told(c,get64(page+PAGE_TAB),false)
     list_drop(c+WEB_PAGES,page)
     raw_drop(get64(page+PAGE_ASKED))
     raw_drop(get64(page+PAGE_TOLD))
@@ -475,6 +478,7 @@ fn web_go(c:u64,view:u64,url:str) needs { Sys } {
     let to=web_address(url)
     put32(page+PAGE_OWN,1)
     put32(page+PAGE_WRONG,0)
+    deed_go(page+PAGE_DEEDS)
     keep_text(page+PAGE_ASKED,url)
     if to==0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,1); return }
     if scheme_of(url)=="file" { let _=win_call(view,"loadFileURL:allowingReadAccessToURL:",to,win_call(to,"URLByDeletingLastPathComponent")); return }
@@ -485,9 +489,13 @@ fn web_go(c:u64,view:u64,url:str) needs { Sys } {
 fn web_url(_c:u64,view:u64) -> str needs { Sys } { web_link(win_call(view,if web_knows(view,"_committedURL") {"_committedURL"} else {"URL"})) }
 fn web_title(_c:u64,view:u64) -> str needs { Sys } { win_text(win_call(view,"title")) }
 fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { win_yes(view,if back {"canGoBack"} else {"canGoForward"}) }
-fn web_step(_c:u64,view:u64,back:bool) needs { Sys } { let _=win_call(view,if back {"goBack"} else {"goForward"}) }
+fn web_step(c:u64,view:u64,back:bool) needs { Sys } {
+    deed_go(deeds_of(c,view))
+    let _=win_call(view,if back {"goBack"} else {"goForward"})
+}
 fn web_reload(c:u64,view:u64) needs { Sys } {
     let page=page_with(c,view)
+    deed_go(deeds_of(c,view))
     if page!=0 && get32(page+PAGE_WRONG)!=0 { web_go(c,view,text_at(get64(page+PAGE_ASKED))) } else { let _=win_call(view,"reload") }
 }
 fn web_stop(_c:u64,view:u64) needs { Sys } { let _=win_call(view,"stopLoading") }
@@ -657,6 +665,7 @@ pub fn vyre_page_may_go(_o:u64,_s:u64,view:u64,action:u64,decide:u64) {
         let scheme=scheme_of(url)
         let file=win_yes(action,"shouldPerformDownload") && (is_web(url) || scheme=="blob" || scheme=="data")
         let yes=file || web_may(c,page,view,url,top,kind)
+        if top && web_clicked(action) { deed_goes(page+PAGE_DEEDS) }
         web_answer(decide,if file {2} else if yes {3} else {0})
         if !yes && top && target!=0 { web_ended(c,view) }
     }
@@ -713,6 +722,7 @@ pub fn vyre_page_arrived(_o:u64,_s:u64,view:u64,_go:u64) {
         let page=page_with(c,view)
         if page==0 { return }
         put32(page+PAGE_OWN,0)
+        if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) }
         web_told(c,view,true)
     }
 }
@@ -895,18 +905,19 @@ fn ask_keep(_c:u64,args:u64) -> u64 needs { Sys } {
 fn ask_answer(c:u64,args:u64,_deferral:u64,view:u64) needs { Sys } {
     put64(args+ASK_VIEW,view)
     if view!=0 && (get64(args+ASK_FORM)==0 || get32(args+ASK_OVER)!=0) { web_go(c,view,ask_url(c,args)) }
+    if !ask_by_hand(c,args) { deed_none(deeds_of(c,view)) }
     ask_let_go(args)
 }
+// A script can click on a link too, so that alone is not enough.
+fn web_clicked(action:u64) -> bool needs { Sys } { if web_knows(action,"_isUserInitiated") {win_yes(action,"_isUserInitiated")} else {win_call(action,"navigationType")==0} }
 @c_fn("vyre_page_opens")
 pub fn vyre_page_opens(_o:u64,_s:u64,view:u64,form:u64,action:u64,_features:u64) -> u64 {
     provide { Sys } {
         let c=root()
         let page=page_with(c,view)
         if page==0 || web_deaf(c) { return 0 }
-        // A script can click on a link too, so that alone is not enough. The
-        // context menu is not counted as a click.
-        let clicked=if web_knows(action,"_isUserInitiated") {win_yes(action,"_isUserInitiated")} else {win_call(action,"navigationType")==0}
-        let ask=ask_new(web_link(win_call(win_call(action,"request"),"URL")),clicked || get64(page+PAGE_MENU)+2000>Sys.ticks(),form)
+        // The context menu is not counted as a click.
+        let ask=ask_new(web_link(win_call(win_call(action,"request"),"URL")),web_clicked(action) || get64(page+PAGE_MENU)+2000>Sys.ticks(),form)
         let _=web_event(c,ON_WINDOW,get64(page+PAGE_TAB),ask)
         let made=get64(ask+ASK_VIEW)
         put32(ask+ASK_OVER,1)
@@ -1077,6 +1088,15 @@ fn web_name(c:u64,host:str,realm:str) -> u64 needs { Sys } {
 }
 
 // ------------------------------------------------------------- Downloads
+fn deeds_of(c:u64,view:u64) -> u64 needs { Sys } {
+    let page=page_with(c,view)
+    if page==0 {0} else {page+PAGE_DEEDS}
+}
+fn deeds_shown(c:u64) -> u64 needs { Sys } {
+    let page=get64(c+WEB_PAGES)
+    while page!=0 && !web_seen(page) { page=get64(page) }
+    if page==0 {0} else {page+PAGE_DEEDS}
+}
 fn web_file(c:u64,view:u64,file:u64) needs { Sys } {
     let _=win_call(file,"setDelegate:",get64(c+WEB_HAND))
     let p=raw_new(32)
@@ -1092,16 +1112,30 @@ pub fn vyre_file_wanted(_o:u64,_s:u64,view:u64,file:u64) { provide { Sys } { web
 pub fn vyre_file_named(_o:u64,_s:u64,file:u64,_answer:u64,wanted:u64,done:u64) {
     provide { Sys } {
         let c=root()
-        let folder=text_at(get64(c+WEB_FOLDER))
-        make_folder(folder)
-        let path=free_name(folder,win_text(wanted))
-        web_answer(done,win_call(win_class("NSURL"),"fileURLWithPath:isDirectory:",win_string(path),0))
         let p=list_find(c+WEB_FILES,8,file)
-        if p==0 { return }
-        let name=cut(path,folder.len()+1,path.len())
-        keep_text(p+24,name)
-        let _=web_event(c,ON_DOWNLOAD,get64(p+16),0,0,raw_text(name))
+        let tab=if p==0 {0} else {get64(p+16)}
+        // The page can be gone already, and then there is nobody to ask about.
+        let page=list_find(c+WEB_PAGES,PAGE_TAB,tab)
+        let may=if page==0 {deed_save(c+DEED_LOST,false)} else {deed_save(page+PAGE_DEEDS,web_seen(page))}
+        if may==2 { save_later(c,tab,win_keep(file),win_keep(wanted),Sys.block_copy(done)) } else { web_name_file(c,file,wanted,done,may==1) }
     }
+}
+fn save_answer(c:u64,file:u64,wanted:u64,done:u64,yes:bool) needs { Sys } {
+    web_name_file(c,file,wanted,done,yes)
+    for o in [file,wanted,done] { win_free(o) }
+}
+// WebKit waits until the file has got a place, and no place is no.
+fn web_name_file(c:u64,file:u64,wanted:u64,done:u64,yes:bool) needs { Sys } {
+    if !yes { web_answer(done,0); web_file_end(file,false); return }
+    let folder=text_at(get64(c+WEB_FOLDER))
+    make_folder(folder)
+    let path=free_name(folder,win_text(wanted))
+    web_answer(done,win_call(win_class("NSURL"),"fileURLWithPath:isDirectory:",win_string(path),0))
+    let p=list_find(c+WEB_FILES,8,file)
+    if p==0 { return }
+    let name=cut(path,folder.len()+1,path.len())
+    keep_text(p+24,name)
+    let _=web_event(c,ON_DOWNLOAD,get64(p+16),0,0,raw_text(name))
 }
 // The button in WebKit's own view of a PDF. The whole file comes at once.
 @c_fn("vyre_file_given")

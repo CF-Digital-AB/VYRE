@@ -736,6 +736,9 @@ fn win_takes(c:u64,event:u64) -> bool needs { Sys } {
     put32(c+HELD_BUTTONS,(now|(if kind==1 {1} else if kind==3 {2} else {0})).to_i32())
     if win_call(event,"window")!=get64(c+WINDOW) { return false }
     if kind==5 { return win_moved(c,event) }
+    // Files that a page saves are counted against these, see deeds.blood. A
+    // question has a window of its own.
+    if kind==1 || kind==3 || kind==10 && win_enters(win_call(event,"keyCode")&65535) { user_pressed(c) }
     // A click on the page closes an open menu and the address field, as if VYRE
     // had lost the keyboard. A fast click is over before the page tells about it.
     if kind==1 || kind==3 {
@@ -756,6 +759,7 @@ fn win_takes(c:u64,event:u64) -> bool needs { Sys } {
     }
     false
 }
+fn win_enters(code:u64) -> bool { code==36 || code==76 || code==49 }
 fn win_held(flags:u64) -> i32 { (if flags&0x20000!=0 {1} else {0})+(if flags&0x100000!=0 {2} else {0})+(if flags&0x80000!=0 {4} else {0}) }
 // The text view that writes in the address field, or 0 if nobody writes there.
 fn win_editor(c:u64) -> u64 needs { Sys } { win_call(get64(c+EDIT),"currentEditor") }
