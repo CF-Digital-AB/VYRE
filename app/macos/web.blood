@@ -619,7 +619,12 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
 
 // ------------------------------------------------------------- What events carry
 fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.b==0 }
-fn web_word(_c:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+// What a page says to VYRE, or what the engine is called when it has started.
+fn web_word(_c:u64,e:Event) -> str needs { Sys } {
+    if e.a!=ON_ENGINE { return text_at(e.held) }
+    let build=web_about(web_kit(),"CFBundleVersion")
+    if build.is_empty() {""} else {"WebKit $build"}
+}
 // Only the process of the page stops. The rest of the engine is VYRE itself.
 fn web_crash(_c:u64,_e:Event) -> i32 needs { Sys } { 1 }
 fn web_place_of(e:Event) -> u64 needs { Sys } { e.c }

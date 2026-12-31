@@ -25,8 +25,8 @@ fn user_pressed(c:u64) needs { Sys } {
     let p=deeds_shown(c)
     if p!=0 { deed_press(p) }
 }
-// The user goes somewhere with VYRE: an address, back or once more. After a
-// click on a link it is only the second half that is new.
+// The user goes somewhere with VYRE: an address, back or once more. A click on
+// a link has been counted as a press already, so it only needs deed_goes.
 fn deed_go(p:u64) needs { Sys } {
     if p==0 { return }
     put32(p+DEED_LEFT,std.num.max(1,get32(p+DEED_LEFT)))

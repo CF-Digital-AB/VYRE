@@ -672,7 +672,12 @@ pub fn vyre_web_word(content:u64,result:u64,id:u64) {
         if !word.is_empty() && word.len()<=16 { let _=web_event(c,ON_WORD,tab,0,0,raw_text(word)) }
     }
 }
-fn web_word(_c:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+// What a page says to VYRE, or what the engine is called when it has started.
+fn web_word(_c:u64,e:Event) -> str needs { Sys } {
+    if e.a!=ON_ENGINE { return text_at(e.held) }
+    let version=web_version()
+    "WebKitGTK $version"
+}
 
 // WebKit makes the window as large as the screen itself, unless it already is.
 // The logic does the same when it hears about it, and that does no harm.
