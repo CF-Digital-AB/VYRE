@@ -443,10 +443,9 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     else if msg==0x16 { if wp!=0 { save_session(mut b) } }
     else if msg==0x1a { if b.settings.theme=="auto" && system_dark()!=b.dark { apply_theme(mut b) } }
     else if msg==0x4a {
-        // Another start of VYRE hands its addresses over. The text is checked
-        // the same way as text in the address field.
+        // Another start of VYRE hands its addresses over.
         if handed(lp) is .Some(text) {
-            open_text(mut b,text)
+            let _=open_text(mut b,text)
             if Sys.iconic(b.hwnd)!=0 { let _=Sys.show(b.hwnd,9) }
             let _=Sys.to_front(b.hwnd)
         }
@@ -575,12 +574,20 @@ fn close_menus(mut b:Browser) needs { Sys } {
     if b.panel.kind==.Menu || b.panel.kind==.TabMenu || b.panel.kind==.Toast { close_panel(mut b) }
     else if b.panel.kind!=.Closed { stop_typing(mut b,false) }
 }
-fn open_text(mut b:Browser,text:str) needs { Sys } {
+// Opens what another program or the command line has asked for. False when
+// nothing came of it.
+fn open_text(mut b:Browser,text:str) -> bool needs { Sys } {
+    let opened=false
+    let refused=false
     for line in text.lines() {
-        let url=resolve(line,b.settings.engine)
-        if url.is_empty() { continue }
+        if line.trim().is_empty() { continue }
+        let url=from_outside(line,b.settings.engine)
+        if url.is_empty() { refused=true; continue }
+        opened=true
         if on_start(b) && b.tabs[b.current].before.is_empty() { go(mut b,b.current,url); after_go(mut b) } else { open_new(mut b,url) }
     }
+    if refused { tell(mut b,tr(b,"VYRE öppnar bara webbsidor och filer på datorn åt andra program")) }
+    opened
 }
 
 // ------------------------------------------------------------- Web pages
@@ -810,13 +817,33 @@ fn read_wish(args:[str]) -> Wish {
     w
 }
 
+// A folder on another computer. Windows sends the user's name and an answer made
+// from the password there as soon as somebody looks at it.
+fn far_away(line:str) -> bool { let s=line.trim(); s.len()>1 && is_slash(s.byte(0)) && is_slash(s.byte(1)) }
+fn is_slash(c:u8) -> bool { c==47 || c==92 }
+// The address for something that another program has asked for: a page on the
+// web or a file on this computer. The address field takes more, because what is
+// written there comes from the user.
+fn from_outside(line:str,engine:str) -> str {
+    let s=line.trim()
+    if far_away(s) || scheme_of(lower(s))=="file" && !is_own_file(s) { return "" }
+    let url=resolve(s,engine)
+    if is_web(url) || is_own_file(url) {url} else {""}
+}
+// A slash or a space after the three slashes could still lead to another computer.
+fn is_own_file(url:str) -> bool {
+    if url.len()<9 || lower(cut(url,0,8))!="file:///" { return false }
+    let c=url.byte(8)
+    c>32 && !is_slash(c) && c!=37 && c!=46
+}
+
 fn main() needs { std.sys.Env } {
     let args=std.os.args()
     provide { Sys } {
         if setup_started(args) { return }
         let wish=read_wish(args)
         let text=""
-        for line in wish.text.lines() { text.push(given(line)); text.push("\n") }
+        for line in wish.text.lines() { text.push(if far_away(line) {line.clone()} else {given(line)}); text.push("\n") }
         wish.text=text
         start(wish)
     }
@@ -851,7 +878,7 @@ fn start(wish:Wish) needs { Sys } {
     place_window(b,read_file("$folder\\fonster.txt"))
     relayout(mut b)
     let _=Sys.update(b.hwnd)
-    if wish.text.is_empty() { show_tab(mut b) } else { open_text(mut b,wish.text) }
+    if wish.text.is_empty() || !open_text(mut b,wish.text) { show_tab(mut b) }
     let _=Sys.timer(b.hwnd,1,2000,0)
     run(mut b)
     close_box(mut b)
