@@ -1,0 +1,102 @@
+"""Build the Windows host, or compile and test VYRE's portable Blood modules."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app"
+BLOOD = "0.0.25"
+TARGETS = {
+    ("Windows", "amd64"): ("windows-x86_64.zip", "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"),
+    ("Linux", "x86_64"): ("linux-x86_64.tar.gz", "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"),
+    ("Linux", "aarch64"): ("linux-arm64.tar.gz", "68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249"),
+    ("Darwin", "arm64"): ("macos-arm64.tar.gz", "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566"),
+}
+SDK = "1.0.4402.50"
+NUGET = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK}/microsoft.web.webview2.{SDK}.nupkg"
+SDK_HASH = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
+CORE = ("address", "folders", "plugin", "policy", "shield", "store")
+
+
+def fetch(url, expected, path):
+    with urllib.request.urlopen(url, timeout=90) as response, path.open("xb") as out:
+        shutil.copyfileobj(response, out)
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise SystemExit(f"SHA-256 mismatch for {url}")
+    return path
+
+
+def toolchain(temp):
+    target, digest = TARGETS[platform.system(), platform.machine().lower()]
+    name = f"blood-{BLOOD}-{target}"
+    url = f"https://github.com/anomalyco/blood/releases/download/v{BLOOD}/{name}"
+    archive = fetch(url, digest, temp / name)
+    dest = temp / "compiler"
+    dest.mkdir()
+    subprocess.run(["tar", "-xf", archive, "-C", dest], check=True)
+    return dest / "bin/blood.exe" if os.name == "nt" else dest / "blood"
+
+
+def stage_core(path):
+    for name in CORE:
+        for suffix in (".blood", "_tests.blood"):
+            shutil.copyfile(APP / "src" / (name + suffix), path / (name + suffix))
+    (path / "package.blood").write_text('Package { name: "vyre", version: "0.9.0" }\n', encoding="utf-8")
+
+
+def stage_windows(path):
+    if platform.system() != "Windows" or platform.machine().lower() != "amd64":
+        raise SystemExit("The Win32 host requires Windows x64. Use the core target here.")
+    for src in (APP / "src").glob("*.blood"):
+        shutil.copyfile(src, path / src.name)
+    vendor = path / "vendor"
+    vendor.mkdir()
+    with zipfile.ZipFile(fetch(NUGET, SDK_HASH, path / "sdk.zip")) as sdk:
+        (vendor / "WebView2LoaderStatic.lib").write_bytes(sdk.read("build/native/x64/WebView2LoaderStatic.lib"))
+    kits = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
+    rc = max(kits.glob("10.*/x64/rc.exe"), key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+    os.environ["PATH"] = str(Path(os.environ["ProgramFiles"]) / "LLVM/bin") + os.pathsep + os.environ["PATH"]
+    subprocess.run([rc, "/nologo", "/fo", vendor / "VyreResources.lib", "vyre.rc"], cwd=APP / "assets", check=True)
+    return rc.with_name("mt.exe")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=("core", "windows"))
+    parser.add_argument("--bootstrap", action="store_true", help="Download and verify a temporary Blood toolchain")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="vyre-") as work:
+        temp = Path(work)
+        compiler = toolchain(temp) if args.bootstrap else "blood"
+        info = subprocess.check_output([compiler, "--version"], text=True).strip()
+        print(info, flush=True)
+        if not info.startswith(f"blood {BLOOD} "):
+            raise SystemExit(f"Expected Blood {BLOOD}")
+        path = temp / "project"
+        path.mkdir()
+        if args.target == "core":
+            stage_core(path)
+        else:
+            mt = stage_windows(path)
+        subprocess.run([compiler, "check", "--all-errors"], cwd=path, check=True)
+        subprocess.run([compiler, "test"], cwd=path, check=True)
+        if args.target == "windows":
+            subprocess.run([compiler, "build", "--release", "--opt", "z", "--lto", "full", "-o", "VYRE.exe"],
+                           cwd=path, check=True)
+            subprocess.run([mt, "-nologo", "-manifest", APP / "assets/vyre.manifest", "-outputresource:VYRE.exe;1"],
+                           cwd=path, check=True)
+            output = ROOT / "build" / "windows-x64"
+            output.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path / "VYRE.exe", output / "VYRE.exe")
+            print(output / "VYRE.exe")
+
+
+if __name__ == "__main__":
+    main()

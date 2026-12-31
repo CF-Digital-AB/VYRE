@@ -1,0 +1,219 @@
+namespace vyre
+
+// A quiet scene must not stop the film or song in another tab.
+const QUIET: u64 = 120000
+
+struct Tab {
+    id:u64
+    url:str
+    title:str=""
+    life:Life=.Away
+    controller:u64=0
+    view:u64=0
+    loading:bool=false
+    started:u64=0
+    failed:bool=false
+    sound:bool=false
+    media:bool=false      // a film or song plays, even if it is silent now
+    heard:u64=0           // when there was last sound
+    muted:bool=false
+    call:bool=false
+    downloads:u64=0
+    unsaved:bool=false
+    game:bool=false
+    keep:bool=false
+    hidden:u64=0          // when it was last left, in milliseconds
+    scroll:u64=0
+    resume:bool=false     // go back to `scroll` when the page has loaded
+    can_back:bool=false
+    can_forward:bool=false
+    seen:Trail=Trail {}   // what the engine knows about the way here
+    before:Vec<str> =[]   // older addresses, from before the page was put away
+    after:Vec<str> =[]
+    icon:u64=0
+    blocked:u64=0
+    opener:u64=0
+    behind:u64=0          // when a link was clicked to open behind this page
+    request:u64=0         // a page is waiting for this tab to become its window
+    deferral:u64=0
+    again:u64=0           // when a page that would not sleep is asked next
+    stamp:u64=0           // changes with every page, so late answers are ignored
+    folder:u64=0          // the folder it is in, or 0
+    ready:bool=false      // the page scripts are in place
+}
+
+enum Do {
+    Nothing
+    Go(str)
+    Switch(u64)
+    Command(u64)
+}
+struct Line { icon:str="", title:str, note:str="", act:Do=.Nothing, on:bool=false }
+@derive(Copy, Eq)
+enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name }
+struct Panel {
+    kind:Kind=.Closed
+    lines:Vec<Line> =[]
+    pick:i64=-1
+    top:u64=0
+    tab:u64=0
+    folder:u64=0          // the folder that the menu or the name is about
+}
+
+struct Fonts { small:u64=0, strong_small:u64=0, normal:u64=0, strong:u64=0, icon:u64=0, tiny:u64=0, big:u64=0, name:u64=0 }
+
+// The small window where an extension shows its page.
+struct Box {
+    window:u64=0
+    open:bool=false
+    extra:u64=0
+    controller:u64=0
+    view:u64=0
+    ready:bool=false
+    closed_at:u64=0
+}
+// The view in the box has a number of its own. Tabs start at 2.
+const BOX_ID: u64 = 1
+
+// A page that was finished after its tab had closed.
+@derive(Copy)
+struct Orphan { controller:u64, at:u64 }
+
+struct Browser {
+    core:u64
+    hwnd:u64=0
+    edit:u64=0
+    panel_window:u64=0
+    dpi:i32=96
+    w:i32=0
+    h:i32=0
+    folder:str=""
+    private_mode:bool=false
+    testing:bool=false
+    environment:u64=0
+    starting:bool=false
+    engine_failed:bool=false
+    patterns:Vec<u64> =[]
+    orphans:Vec<Orphan> =[]
+    script:u64=0
+    tabs:Vec<Tab> =[]
+    current:u64=0
+    first:u64=0           // the first name or tab shown in the tab bar
+    rows:u64=1
+    folders:Vec<Folder> =[]
+    extras:Vec<Extra> =[]
+    synced:bool=false     // the engine has been told about the extensions
+    pane:Box=Box {}
+    serial:u64=1
+    hot:u64=0
+    pressed:u64=0
+    press_x:i32=0
+    press_y:i32=0
+    over:u64=0            // what a dragged tab was last above
+    dragging:bool=false
+    tracking:bool=false
+    editing:bool=false
+    panel:Panel=Panel {}
+    fonts:Fonts=Fonts {}
+    brush:u64=0
+    brush_color:u32=0
+    dark:bool=false
+    settings:Settings=Settings {}
+    shield:Shield
+    marks:Vec<Mark> =[]
+    visits:Vec<Visit> =[]
+    fresh:Vec<Visit> =[]
+    closed:Vec<Kept> =[]
+    notice:str=""
+    notice_until:u64=0
+    page_full:bool=false
+    window_full:bool=false
+    game_mode:bool=false
+    placement:[u32;11]=[0;11]
+    changed:bool=false
+    changed_at:u64=0
+    animating:bool=false
+    leaving:bool=false
+    asleep:bool=false     // the window is minimized
+    minute:u64=60
+    done:bool=false
+    plus:u64=0
+}
+
+fn full(b:Browser) -> bool { b.page_full || b.window_full || b.game_mode }
+
+fn tab_index(b:Browser,id:u64) -> u64 {
+    for i in 0..b.tabs.len() { if b.tabs[i].id==id { return i } }
+    b.tabs.len()
+}
+fn folder_index(b:Browser,id:u64) -> u64 {
+    for i in 0..b.folders.len() { if b.folders[i].id==id { return i } }
+    b.folders.len()
+}
+fn insides(b:Browser) -> Vec<u64> {
+    let v:Vec<u64> = Vec.with_capacity(b.tabs.len())
+    for t in b.tabs { v.push(t.folder) }
+    v
+}
+fn slots(b:Browser) -> Vec<Slot> {
+    let shut:Vec<u64> = []
+    for f in b.folders { if f.shut { shut.push(f.id) } }
+    slots_of(insides(b),shut,b.current)
+}
+fn new_tab(mut b:Browser,url:str) -> Tab {
+    b.serial=b.serial+1
+    Tab { id:b.serial, url:url.clone(), title:short_name(url) }
+}
+fn touch(mut b:Browser) needs { Sys } {
+    if !b.changed { b.changed_at=Sys.ticks() }
+    b.changed=true
+}
+fn look(b:Browser,i:u64,now:u64) -> Look {
+    let t=b.tabs[i]
+    Look {
+        life:t.life, active:i==b.current, loading:t.loading,
+        sound:t.sound || t.media || t.heard+QUIET>now || t.call || t.downloads>0 || t.request!=0,
+        unsaved:t.unsaved || t.game, keep:t.keep,
+        idle:if now>t.hidden {(now-t.hidden)/1000} else {0}
+    }
+}
+fn can_back(t:Tab) -> bool { t.can_back || !t.before.is_empty() }
+fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
+fn site_paused(b:Browser,url:str) -> bool { b.settings.paused.contains(site_of(host_of(url))) }
+fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
+
+// The whole way to a tab as one list, for saving and for putting it away.
+fn full_trail(t:Tab) -> Trail {
+    let r=Trail {}
+    for u in t.before { r.urls.push(u.clone()) }
+    r.at=r.urls.len()
+    if t.seen.urls.is_empty() || t.life==.Away { r.urls.push(t.url.clone()) }
+    else {
+        r.at=r.at+t.seen.at
+        for u in t.seen.urls { r.urls.push(u.clone()) }
+    }
+    for u in t.after { r.urls.push(u.clone()) }
+    while r.urls.len()>TRAIL_CAP && r.at>0 {
+        let _=r.urls.remove(0) ?? ""
+        r.at=r.at-1
+    }
+    r
+}
+fn keep_tab(t:Tab) -> Kept {
+    let trail=full_trail(t)
+    Kept { url:t.url.clone(), title:t.title.clone(), scroll:t.scroll, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
+}
+fn wake_tab(mut b:Browser,k:Kept) -> Tab {
+    let t=new_tab(mut b,k.url)
+    if !k.title.is_empty() { t.title=k.title.clone() }
+    t.scroll=k.scroll
+    t.resume=k.scroll>0
+    t.keep=k.awake
+    if folder_index(b,k.folder)<b.folders.len() { t.folder=k.folder }
+    if k.at<k.trail.len() {
+        for i in 0..k.trail.len() {
+            if i<k.at { t.before.push(k.trail[i].clone()) } else if i>k.at { t.after.push(k.trail[i].clone()) }
+        }
+    }
+    t
+}

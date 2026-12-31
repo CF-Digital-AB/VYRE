@@ -1,0 +1,41 @@
+namespace vyre
+
+test "addresses and searches are told apart" {
+    let g="google"
+    assert resolve("svt.se",g)=="https://svt.se"
+    assert resolve("  www.svt.se/nyheter ",g)=="https://www.svt.se/nyheter"
+    assert resolve("http://example.com/a?b=1",g)=="http://example.com/a?b=1"
+    assert resolve("localhost:3000/x",g)=="http://localhost:3000/x"
+    assert resolve("192.168.1.1",g)=="http://192.168.1.1"
+    assert resolve("räksmörgås.se",g)=="https://räksmörgås.se"
+    assert resolve("",g)==""
+    assert resolve("vyre://start",g)==START
+    assert resolve(r"C:\Mina filer\a#1.html",g)=="file:///C:/Mina%20filer/a%231.html"
+}
+test "words, numbers and scripts become searches" {
+    let g="google"
+    assert resolve("väder stockholm",g)=="https://www.google.com/search?q=v%C3%A4der+stockholm"
+    assert resolve("3.5",g)=="https://www.google.com/search?q=3.5"
+    assert resolve("blood",g)=="https://www.google.com/search?q=blood"
+    assert resolve("node.js guide",g)=="https://www.google.com/search?q=node.js+guide"
+    assert resolve("javascript:alert(1)",g).starts_with("https://www.google.com/search?q=javascript")
+    assert resolve("data:text/html,x",g).starts_with("https://www.google.com/search?q=data")
+    assert resolve("https://",g).starts_with("https://www.google.com/search")
+    assert resolve("a&b","duckduckgo")=="https://duckduckgo.com/?q=a%26b"
+}
+test "the host is found even when the address tries to hide it" {
+    assert host_of("https://bank.se@evil.example/x")=="evil.example"
+    assert host_of("https://EXEMPEL.se:8443/a")=="exempel.se"
+    assert host_of("https://a.se?x=https://b.se/")=="a.se"
+    assert host_of("about:blank")==""
+    assert site_of("ads.news.bbc.co.uk")=="bbc.co.uk"
+    assert site_of("www.svt.se")=="svt.se"
+    assert site_of("127.0.0.1")=="127.0.0.1"
+}
+test "addresses are shown without noise" {
+    assert display("https://www.svt.se/")=="svt.se"
+    assert display("https://www.svt.se/nyheter")=="svt.se/nyheter"
+    assert display("http://example.com/")=="http://example.com"
+    assert display(START)==""
+    assert short_name("https://www.youtube.com/watch?v=1")=="youtube.com"
+}

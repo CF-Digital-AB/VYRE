@@ -1,0 +1,43 @@
+namespace vyre
+
+test "advertising servers are stopped, also on subdomains" {
+    let s=shield_new("")
+    let page="https://www.aftonbladet.se/"
+    assert shield_blocks(s,"https://securepubads.g.doubleclick.net/tag/js/gpt.js",page)
+    assert shield_blocks(s,"https://ib.adnxs.com/ut/v3",page)
+    assert shield_blocks(s,"https://www.google.com/pagead/1p-user-list/1/",page)
+    assert shield_blocks(s,"https://www.youtube.com/pagead/viewthroughconversion/",  "https://www.youtube.com/watch?v=1")
+}
+test "ordinary traffic passes" {
+    let s=shield_new("")
+    let page="https://www.aftonbladet.se/"
+    assert !shield_blocks(s,"https://www.google.com/search?q=doubleclick.net",page)
+    assert !shield_blocks(s,"https://notdoubleclick.net/a.js",page)
+    assert !shield_blocks(s,"https://rr3---sn.googlevideo.com/videoplayback?x=1","https://www.youtube.com/")
+    assert !shield_blocks(s,"https://example.com/?u=https://ad.doubleclick.net/",page)
+    assert !shield_blocks(s,"https://cdn.jsdelivr.net/npm/preact",page)
+    assert !shield_blocks(s,"blob:https://a.se/1",page)
+}
+test "a site may load itself" {
+    let s=shield_new("")
+    assert !shield_blocks(s,"https://www.criteo.com/app.js","https://www.criteo.com/about")
+    assert shield_blocks(s,"https://static.criteo.net/js/ld.js","https://example.com/")
+}
+test "own rules are added and nonsense is ignored" {
+    let s=shield_new("! mina regler\nannons.example\nexempel.se/reklam/\n*\nhej\n  \nhttp://x\n")
+    assert shield_blocks(s,"https://a.annons.example/x","https://b.se/")
+    assert shield_blocks(s,"https://www.exempel.se/reklam/1.png","https://www.exempel.se/")
+    assert !shield_blocks(s,"https://www.exempel.se/nyheter","https://b.se/")
+}
+test "the engine is asked with a pattern that covers the rule" {
+    assert rule_pattern(rule_of("doubleclick.net"))=="*://*doubleclick.net/*"
+    assert rule_pattern(rule_of("google.com/pagead/"))=="*://*google.com/pagead/*"
+    let s=shield_new("")
+    let n=shield_patterns(s).len()
+    assert n>300 && n<600
+}
+test "the page script leaves paused sites alone" {
+    assert !page_script(false,[]).contains("adPlacements")
+    let s=page_script(true,["svt.se","dn.se"])
+    assert s.contains("['svt.se','dn.se']") && s.contains("adPlacements")
+}

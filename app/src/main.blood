@@ -1,0 +1,897 @@
+namespace vyre
+
+// VYRE is one program with one thread of its own. WebView2 shows web pages in
+// processes that Microsoft keeps up to date. Everything else is here.
+
+// ------------------------------------------------------------- Keyboard
+fn held(code:i32) -> bool needs { Sys } { Sys.key(code)<0 }
+
+fn shortcut(mut b:Browser,vk:u64) -> bool needs { Sys } {
+    let ctrl=held(0x11)
+    let shift=held(0x10)
+    let alt=held(0x12)
+    let n:u64=0
+    // Ctrl and Alt together are AltGr, which writes characters such as @ and €.
+    if ctrl && !alt {
+        if vk==0x54 { n=if shift {DO_REOPEN} else {DO_NEW} }
+        else if vk==0x57 || vk==0x73 { n=DO_CLOSE }
+        else if vk==0x09 { n=if shift {DO_BEFORE} else {DO_NEXT} }
+        else if vk==0x21 { n=DO_BEFORE }
+        else if vk==0x22 { n=DO_NEXT }
+        else if vk==0x4c { n=DO_FIELD }
+        else if vk==0x4b { n=DO_FIND }
+        else if vk==0x44 && !shift { n=DO_MARK }
+        else if vk==0x4e { n=if shift {DO_PRIVATE} else {DO_NEW} }
+        else if vk==0x4a && !shift { n=DO_DOWNLOADS }
+        else if vk==0x46 && shift { n=DO_GAME }
+        else if vk==0x52 && !shift || vk==0x74 { n=DO_RELOAD }
+        else if vk>=0x31 && vk<=0x38 && !shift { switch_to(mut b,numbered_tab(b,vk-0x31)); return true }
+        else if vk==0x39 && !shift { switch_to(mut b,numbered_tab(b,8)); return true }
+    } else if alt && !ctrl {
+        if vk==0x25 { n=DO_BACK }
+        else if vk==0x27 { n=DO_FORWARD }
+        else if vk==0x44 { n=DO_FIELD }
+        else if vk==0x46 { n=DO_MENU }
+        else if vk==0x24 { go(mut b,b.current,START); after_go(mut b); return true }
+    } else if !ctrl && !alt {
+        if vk==0x74 { n=DO_RELOAD }
+        else if vk==0x7a { n=DO_FULL }
+        else if vk==0x7b { n=DO_TOOLS }
+        else if vk==0x75 { n=DO_FIELD }
+    }
+    if n==0 { return false }
+    command(mut b,n,0)
+    true
+}
+
+fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
+    let edit=target==b.edit
+    if msg==258 {
+        // Typing anywhere on the start page begins a search.
+        if edit || !on_start(b) || vk<33 || held(0x11) && !held(0x12) { return false }
+        start_typing(mut b,.Suggest)
+        let _=Sys.send(b.edit,258,vk,0)
+        return true
+    }
+    if msg==256 && b.panel.kind!=.Closed && b.panel.kind!=.Toast {
+        if vk==0x28 { move_pick(mut b,1); return true }
+        if vk==0x26 { move_pick(mut b,-1); return true }
+        if vk==0x0d && b.panel.pick>=0 { take_line(mut b,b.panel.pick.to_u64()); return true }
+        if vk==0x1b { if edit && b.panel.kind==.Suggest { close_panel(mut b) } else { stop_typing(mut b,true) }; return true }
+        if vk==0x2e && held(0x10) && b.panel.pick>=0 && b.panel.kind==.Suggest { forget_line(mut b); return true }
+    }
+    if edit && msg==256 {
+        if vk==0x0d && b.panel.kind==.Name { finish_name(mut b); stop_typing(mut b,true); return true }
+        if vk==0x0d {
+            let url=resolve(typed(b),b.settings.engine)
+            if url.is_empty() { return true }
+            stop_typing(mut b,false)
+            // Alt opens the address in a new tab. That arrives as a system key.
+            go(mut b,b.current,url)
+            after_go(mut b)
+            return true
+        }
+        if vk==0x1b || vk==0x09 && !held(0x11) { stop_typing(mut b,true); return true }
+        if vk==0x41 && held(0x11) && !held(0x12) { let _=Sys.send(b.edit,0xb1,0,-1i64.to_u64()); return true }
+        if vk==0x28 && b.panel.kind==.Closed { suggest(mut b); return true }
+    }
+    if edit && msg==260 && vk==0x0d {
+        let url=resolve(typed(b),b.settings.engine)
+        if !url.is_empty() { stop_typing(mut b,false); open_new(mut b,url) }
+        return true
+    }
+    if vk==0x1b && b.game_mode { return false }
+    shortcut(mut b,vk)
+}
+fn forget_line(mut b:Browser) needs { Sys } {
+    let l=b.panel.lines[b.panel.pick.to_u64()].clone()
+    if l.act is .Go(url) {
+        for i in 0..b.visits.len() {
+            if b.visits[i].url==url {
+                let _=b.visits.remove(i) ?? Visit { url:"", title:"" }
+                b.fresh=[]
+                save_visits(b)
+                break
+            }
+        }
+        suggest(mut b)
+    }
+}
+
+// ------------------------------------------------------------- Mouse
+fn point(lp:u64) -> [i32;2] { [low_word(lp),low_word(lp/65536)] }
+
+fn set_hot(mut b:Browser,code:u64) needs { Sys } {
+    if b.hot==code { return }
+    let page=(b.hot>=HOT_CENTER && b.hot<HOT_ROW) || (code>=HOT_CENTER && code<HOT_ROW)
+    b.hot=code
+    if page { redraw(b) } else { redraw_bar(b) }
+}
+fn on_move(mut b:Browser,x:i32,y:i32) needs { Sys } {
+    if !b.tracking {
+        let t:[u64;3]=[0x200000018,b.hwnd,0]
+        b.tracking=Sys.track(mut t)!=0
+    }
+    if b.pressed>=HOT_TAB && b.pressed<HOT_SHUT {
+        let gap=x-b.press_x
+        if !b.dragging && (gap>px(b,9) || gap< -px(b,9)) { b.dragging=true }
+        if beside(b) { let rise=y-b.press_y; if rise>px(b,9) || rise< -px(b,9) { b.dragging=true } }
+        if b.dragging { drag_to(mut b,x,y) }
+        return
+    }
+    if b.pressed==HOT_EDGE {
+        let n=std.num.max(0,x*96/b.dpi).to_u64()
+        b.settings.side=if n<110 {SIDE_LEAST} else {std.num.min(480,n)}
+        relayout(mut b)
+        return
+    }
+    if b.pressed>=HOT_FOLDER && b.pressed<HOT_TAB {
+        let gap=x-b.press_x+y-b.press_y
+        if gap>px(b,9) || gap< -px(b,9) { b.dragging=true }
+        if b.dragging { drag_folder(mut b,x,y) }
+        return
+    }
+    set_hot(mut b,hit(b,x,y))
+    if b.hot==HOT_EDGE { let _=Sys.set_cursor(Sys.cursor(0,32644)) }
+}
+// The slot under the pointer while something is dragged. Outside the tabs it
+// is the nearest one, so that a tab can be pulled past the ends.
+fn slot_at(b:Browser,x:i32,y:i32) -> Option<Cell> {
+    let best:Option<Cell> = .None
+    let near:i32=1000000
+    for c in cells(b) {
+        let a=c.at
+        let dx=if beside(b) {0} else if x<a.x {a.x-x} else if x>=a.x+a.w {x-a.x-a.w+1} else {0}
+        let dy=if y<a.y {a.y-y} else if y>=a.y+a.h {y-a.y-a.h+1} else {0}
+        let far=dx+dy*(if b.rows==2 {20} else {1})
+        if far<near { near=far; best=.Some(c) }
+    }
+    best
+}
+// The beginning of a folder's name is the way out of the folder. The rest of
+// it is the way in.
+fn before_name(b:Browser,c:Cell,x:i32,y:i32) -> bool {
+    c.slot.head && (if beside(b) {y<c.at.y+c.at.h/4} else {x<c.at.x+c.at.w/4})
+}
+fn mark_of(b:Browser,c:Cell,x:i32,y:i32) -> u64 {
+    if !c.slot.head { return b.tabs[c.slot.tab].id }
+    c.slot.folder+(if before_name(b,c,x,y) {2000000} else {1000000})
+}
+fn drag_to(mut b:Browser,x:i32,y:i32) needs { Sys } {
+    if slot_at(b,x,y) is .Some(c) {
+        // Only when the pointer comes to something new, so nothing jumps back
+        // and forth between two places.
+        let mark_=mark_of(b,c,x,y)
+        if mark_==b.over { return }
+        b.over=mark_
+        let s=c.slot
+        let i=b.current
+        if s.head {
+            let own=b.tabs[i].folder==s.folder
+            if before_name(b,c,x,y) { if own { leave_before(mut b,i) } }
+            else if !own { enter_folder(mut b,i,s.folder) }
+        } else if s.tab!=i {
+            let folder=b.tabs[s.tab].folder
+            move_tab(mut b,i,s.tab)
+            b.tabs[b.current].folder=folder
+            settle(mut b)
+        } else { return }
+        if slot_at(b,x,y) is .Some(d) { b.over=mark_of(b,d,x,y) }
+        redraw_bar(b)
+    }
+}
+// Out of the folder on the side where its name is.
+fn leave_before(mut b:Browser,i:u64) needs { Sys } {
+    let folder=b.tabs[i].folder
+    let first=i
+    for k in 0..b.tabs.len() { if b.tabs[k].folder==folder && k<first { first=k } }
+    b.tabs[i].folder=0
+    move_tab(mut b,i,first)
+    settle(mut b)
+}
+fn drag_folder(mut b:Browser,x:i32,y:i32) needs { Sys } {
+    let at=b.pressed-HOT_FOLDER
+    if at>=b.folders.len() { return }
+    let id=b.folders[at].id
+    if slot_at(b,x,y) is .Some(c) {
+        let mark_=if c.slot.folder!=0 {c.slot.folder} else {1000000+b.tabs[c.slot.tab].id}
+        if mark_==b.over { return }
+        b.over=mark_
+        if c.slot.folder==id { return }
+        reorder(mut b,folder_moved(insides(b),id,c.slot.tab))
+        settle(mut b)
+        if slot_at(b,x,y) is .Some(d) { b.over=if d.slot.folder!=0 {d.slot.folder} else {1000000+b.tabs[d.slot.tab].id} }
+    }
+}
+fn on_press(mut b:Browser,x:i32,y:i32) needs { Sys } {
+    let code=hit(b,x,y)
+    let kind=b.panel.kind
+    if kind!=.Closed && code!=HOT_MENU { close_panel(mut b) }
+    b.pressed=code
+    b.press_x=x
+    b.press_y=y
+    b.over=0
+    b.dragging=false
+    if code==HOT_EDGE || code>=HOT_FOLDER && code<HOT_TAB { let _=Sys.capture(b.hwnd) }
+    // The press that closed the box must not open it again.
+    if code>=HOT_EXTRA && code<HOT_FOLDER && b.pane.extra==code-HOT_EXTRA && Sys.ticks()<b.pane.closed_at+400 { b.pressed=0 }
+    if code>=HOT_TAB && code<HOT_SHUT {
+        switch_to(mut b,code-HOT_TAB)
+        b.pressed=HOT_TAB+b.current
+        let _=Sys.capture(b.hwnd)
+        return
+    }
+    if code==HOT_FIELD {
+        b.pressed=0
+        if on_start(b) || !b.editing { start_typing(mut b,.Suggest) }
+        return
+    }
+    if code==HOT_CENTER { b.pressed=0; if !b.editing { start_typing(mut b,.Suggest) }; return }
+    if b.editing { stop_typing(mut b,true) }
+    redraw_bar(b)
+}
+fn on_release(mut b:Browser,x:i32,y:i32) needs { Sys } {
+    let code=b.pressed
+    let same=hit(b,x,y)==code
+    let dragged=b.dragging
+    b.pressed=0
+    b.dragging=false
+    let _=Sys.uncapture()
+    if code==HOT_EDGE { save_settings(b); return }
+    if code>=HOT_FOLDER && code<HOT_TAB {
+        if !dragged && same { folder_command(mut b,DO_FOLD,b.folders[code-HOT_FOLDER].id) }
+        set_hot(mut b,hit(b,x,y))
+        return
+    }
+    if code==0 || !same || code>=HOT_TAB && code<HOT_SHUT { set_hot(mut b,hit(b,x,y)); return }
+    if code>=HOT_SHUT { close_tab(mut b,code-HOT_SHUT) }
+    else if code>=HOT_MARK && code<HOT_ROW {
+        let url=b.marks[code-HOT_MARK].url.clone()
+        if held(0x11) { open_new(mut b,url) } else { go(mut b,b.current,url); after_go(mut b) }
+    }
+    else if code>=HOT_EXTRA { if b.pane.open && b.pane.extra==code-HOT_EXTRA { close_box(mut b); focus_page(b) } else { open_box(mut b,code-HOT_EXTRA) } }
+    else if code==HOT_BACK { command(mut b,DO_BACK,0) }
+    else if code==HOT_FORWARD { command(mut b,DO_FORWARD,0) }
+    else if code==HOT_RELOAD { if !on_start(b) { command(mut b,DO_RELOAD,0) } }
+    else if code==HOT_SHIELD { if b.settings.shield { command(mut b,DO_PAUSE,0) } else { command(mut b,DO_SHIELD,0) } }
+    else if code==HOT_STAR { command(mut b,DO_MARK,0) }
+    else if code==HOT_MENU { command(mut b,DO_MENU,0) }
+    else if code==HOT_NEW { command(mut b,DO_NEW,0) }
+    else if code==HOT_FIND { command(mut b,DO_FIND,0) }
+}
+fn on_caption(mut b:Browser,msg:u64,part:u64) needs { Sys } {
+    let code=if part==8 {HOT_MIN} else if part==9 {HOT_MAX} else {HOT_CLOSE}
+    if msg==0xa1 { b.pressed=code; return }
+    if b.pressed!=code { b.pressed=0; return }
+    b.pressed=0
+    b.hot=0
+    if code==HOT_CLOSE { start_leaving(mut b) }
+    else if code==HOT_MIN { let _=Sys.show(b.hwnd,6) }
+    else { let _=Sys.show(b.hwnd,if Sys.zoomed(b.hwnd)!=0 {9} else {3}) }
+}
+fn on_other_button(mut b:Browser,msg:u64,wp:u64,x:i32,y:i32) -> bool needs { Sys } {
+    let code=hit(b,x,y)
+    if msg==0x208 {
+        if code>=HOT_SHUT { close_tab(mut b,code-HOT_SHUT) }
+        else if code>=HOT_TAB { close_tab(mut b,code-HOT_TAB) }
+        else if code>=HOT_MARK && code<HOT_ROW {
+            let url=b.marks[code-HOT_MARK].url.clone()
+            let t=new_tab(mut b,url)
+            add_tab(mut b,t,false)
+        }
+        return true
+    }
+    if msg==0x205 {
+        if code>=HOT_SHUT { open_tab_menu(mut b,code-HOT_SHUT) }
+        else if code>=HOT_TAB { open_tab_menu(mut b,code-HOT_TAB) }
+        else if code>=HOT_FOLDER { open_folder_menu(mut b,code-HOT_FOLDER) }
+        else if code>=HOT_EXTRA { open_extras_menu(mut b) }
+        else if code>=HOT_MARK && code<HOT_ROW {
+            let i=code-HOT_MARK
+            let name=b.marks[i].title.clone()
+            if Sys.message(b.hwnd,wide("Vill du ta bort favoriten $name?"),wide("Favoriter"),0x124)==6 {
+                let _=b.marks.remove(i) ?? Mark { url:"", title:"" }
+                save_marks(b)
+                redraw(b)
+            }
+        }
+        return true
+    }
+    if msg==0x20c {
+        command(mut b,if wp/65536%65536==1 {DO_BACK} else {DO_FORWARD},0)
+        return true
+    }
+    false
+}
+fn on_wheel(mut b:Browser,wp:u64,lp:u64) needs { Sys } {
+    let up=low_word(wp/65536)>0
+    if b.panel.kind==.Find || b.panel.kind==.Menu {
+        let most=b.panel.lines.len()-std.num.min(b.panel.lines.len(),rows_shown(b))
+        if up { b.panel.top=b.panel.top-std.num.min(3,b.panel.top) } else { b.panel.top=std.num.min(most,b.panel.top+3) }
+        show_panel(b)
+        return
+    }
+    let p=point(lp)
+    let _=Sys.to_client(b.hwnd,mut p)
+    if p[1]<0 || p[1]>=tools_top(b) && p[0]>=side_width(b) { return }
+    let list=slots(b)
+    for _ in 0..3 {
+        if up { if b.first>0 { b.first=b.first-1 } }
+        else if b.first+cells(b).len()<list.len() { b.first=b.first+1 }
+    }
+    animate(mut b)
+    redraw_bar(b)
+}
+fn on_panel(mut b:Browser,msg:u64,lp:u64) needs { Sys } {
+    if msg==0x200 {
+        if !b.tracking {
+            let t:[u64;3]=[0x200000018,b.panel_window,0]
+            b.tracking=Sys.track(mut t)!=0
+        }
+        let i=panel_hit(b,point(lp)[1])
+        if i>=0 && i!=b.panel.pick { b.panel.pick=i; let _=Sys.invalidate(b.panel_window,0,0) }
+    }
+    else if msg==0x2a3 {
+        b.tracking=false
+        if b.panel.kind==.Menu || b.panel.kind==.TabMenu { b.panel.pick=-1; let _=Sys.invalidate(b.panel_window,0,0) }
+    }
+    else if msg==0x202 {
+        let i=panel_hit(b,point(lp)[1])
+        if i>=0 { take_line(mut b,i.to_u64()) }
+    }
+}
+
+// ------------------------------------------------------------- Now and then
+fn tick(mut b:Browser) needs { Sys } {
+    let now=Sys.ticks()
+    if b.notice_until!=0 && now>=b.notice_until { b.notice=""; b.notice_until=0; redraw_bar(b) }
+    if b.changed && now>=b.changed_at+2000 { save_session(mut b) }
+    if !b.orphans.is_empty() { shut_orphans(mut b,1500) }
+    let time:[u16;8]=[0;8]
+    Sys.local_time(mut time)
+    if on_start(b) && !b.asleep && !full(b) {
+        let minute=time[5].to_u64()
+        if minute!=b.minute { redraw(b) }
+        b.minute=minute
+    }
+    let looks:Vec<Look> = []
+    let held_pages:u64=0
+    for i in 0..b.tabs.len() {
+        if b.tabs[i].life!=.Away { held_pages=held_pages+1 }
+        looks.push(look(b,i,now))
+    }
+    if held_pages==0 { return }
+    let limit=if b.game_mode {1} else {pressed_limit(awake_limit(b.settings.memory),memory_load())}
+    for s in plan(looks,limit,stale_after(b.settings.memory)) {
+        if s.act==.PutAway { put_away(mut b,s.tab); touch(mut b); redraw_bar(b) }
+        else if now>=b.tabs[s.tab].again { put_to_sleep(mut b,s.tab) }
+    }
+    // A minimized window does not need its page to run either.
+    if b.asleep {
+        let v=looks[b.current]
+        v.active=false
+        if may_sleep(v) && !v.unsaved && now>=b.tabs[b.current].hidden+20000 && now>=b.tabs[b.current].again { put_to_sleep(mut b,b.current) }
+    }
+}
+
+// ------------------------------------------------------------- Windows
+fn on_window(mut b:Browser,e:Event) needs { Sys } {
+    let c=b.core
+    let msg=e.b
+    let wp=e.c
+    let lp=e.d
+    if msg==0x0f { paint(b,e.a,Sys.ticks()); answer(c,0); return }
+    if e.a==b.pane.window && e.a!=0 { on_box_window(mut b,msg,wp); return }
+    if e.a==b.panel_window { on_panel(mut b,msg,lp); return }
+    if e.a!=b.hwnd { return }
+    let p=point(lp)
+    if msg==5 {
+        let small=wp==1
+        close_box(mut b)
+        if small!=b.asleep {
+            b.asleep=small
+            let i=b.current
+            if small { b.tabs[i].hidden=Sys.ticks() } else { wake(mut b,i) }
+            if b.tabs[i].controller!=0 { let _=com(c,b.tabs[i].controller,4,[if small || !page_shown(b.tabs[i]) {0} else {1}]) }
+        }
+        if !small { relayout(mut b) }
+        close_menus(mut b)
+        answer(c,0)
+    }
+    else if msg==WAKE.to_u64() {
+        let r:[i32;4]=[0;4]
+        let _=Sys.client(b.hwnd,mut r)
+        if wp==1 { redraw(b) } else if r[2]>0 && (r[2]!=b.w || r[3]!=b.h) { relayout(mut b) }
+        answer(c,0)
+    }
+    else if msg==3 {
+        let t=b.tabs[b.current]
+        if t.controller!=0 { let _=com(c,t.controller,23,[]) }
+        if b.panel.kind!=.Closed { show_panel(b) }
+    }
+    else if msg==6 {
+        if wp%65536==0 { close_menus(mut b) } else { close_box(mut b) }
+        answer(c,0)
+        if wp%65536!=0 && wp/65536==0 && !b.editing { focus_page(b) }
+    }
+    else if msg==7 { if b.editing { let _=Sys.focus(b.edit) } else if page_shown(b.tabs[b.current]) { focus_page(b) }; answer(c,0) }
+    else if msg==0x10 { start_leaving(mut b); answer(c,0) }
+    else if msg==0x11 { save_session(mut b); answer(c,1) }
+    else if msg==0x16 { if wp!=0 { save_session(mut b) } }
+    else if msg==0x1a { if b.settings.theme=="auto" && system_dark()!=b.dark { apply_theme(mut b) } }
+    else if msg==0x4a {
+        // Another start of VYRE hands its addresses over. The text is checked
+        // the same way as text in the address field.
+        let n=get32(lp+8)
+        if get64(lp)==0x56595245 && n>1 && n<=32768 {
+            let bytes:Vec<u16> = Vec.filled(n.to_u64()/2,0)
+            let _=Sys.load16(mut bytes,get64(lp+16),n.to_u64()/2*2)
+            open_text(mut b,narrow(bytes))
+            if Sys.iconic(b.hwnd)!=0 { let _=Sys.show(b.hwnd,9) }
+            let _=Sys.to_front(b.hwnd)
+        }
+        answer(c,1)
+    }
+    else if msg==0x111 {
+        if lp==b.edit && b.editing {
+            let what=wp/65536%65536
+            if what==0x300 { suggest(mut b) }
+            else if what==0x200 { if b.panel.kind==.Name { finish_name(mut b) }; stop_typing(mut b,false) }
+        }
+        answer(c,0)
+    }
+    else if msg==0x133 {
+        let k=paper(b.dark)
+        let center=typing_area(b).h>px(b,40)
+        let back=if center && b.dark {k.field} else if center {0xffffff} else {k.bar}
+        if b.brush==0 || b.brush_color!=back {
+            if b.brush!=0 { let _=Sys.drop_object(b.brush) }
+            b.brush=Sys.brush(bgr(back))
+            b.brush_color=back
+        }
+        let _=Sys.text_color(wp,bgr(k.text))
+        let _=Sys.back_color(wp,bgr(back))
+        answer(c,b.brush.to_i64())
+    }
+    else if msg==0x113 {
+        if wp==1 { tick(mut b) }
+        else if wp==2 { if b.animating { animate(mut b); redraw_spinners(b) } }
+        else if wp==3 { let _=Sys.untimer(b.hwnd,3); if b.panel.kind==.Toast { close_panel(mut b) } }
+        else if wp==4 { b.done=true }
+        answer(c,0)
+    }
+    else if msg>=0xa0 && msg<=0xa2 {
+        if msg==0xa0 {
+            set_hot(mut b,if wp==8 {HOT_MIN} else if wp==9 {HOT_MAX} else if wp==20 {HOT_CLOSE} else {0})
+            if !b.tracking {
+                let t:[u64;3]=[0x1200000018,b.hwnd,0]
+                b.tracking=Sys.track(mut t)!=0
+            }
+        }
+        else if wp==8 || wp==9 || wp==20 { on_caption(mut b,msg,wp); answer(c,0) }
+        else if msg==0xa1 { stop_typing(mut b,false) }
+    }
+    else if msg==0x200 { on_move(mut b,p[0],p[1]); answer(c,0) }
+    else if msg==0x201 || msg==0x203 { on_press(mut b,p[0],p[1]); answer(c,0) }
+    else if msg==0x202 { on_release(mut b,p[0],p[1]); answer(c,0) }
+    else if msg==0x205 || msg==0x208 || msg==0x20c { if on_other_button(mut b,msg,wp,p[0],p[1]) { answer(c,0) } }
+    else if msg==0x20a { on_wheel(mut b,wp,lp); answer(c,0) }
+    else if msg==0x2a3 || msg==0x2a2 { b.tracking=false; set_hot(mut b,0) }
+    else if msg==0x215 { b.pressed=0; b.dragging=false }
+    else if msg==0x2e0 {
+        b.dpi=(wp%65536).to_i32()
+        make_fonts(mut b)
+        let _=Sys.place(b.hwnd,0,get32(lp),get32(lp+4),get32(lp+8)-get32(lp),get32(lp+12)-get32(lp+4),0x14)
+        relayout(mut b)
+        answer(c,0)
+    }
+    else if msg==0x8004 && b.testing {
+        // Only with --profil: tests reach the same commands as the menu.
+        if wp==1000 { switch_to(mut b,lp) } else if wp==1001 { write_places(b) } else { command(mut b,wp,lp) }
+        answer(c,1)
+    }
+}
+// Tells a test where things are, so that it can click on them.
+fn write_places(b:Browser) needs { Sys } {
+    let out=""
+    for c in cells(b) {
+        let a=c.at
+        let id=if c.slot.head {c.slot.folder} else {c.slot.tab}
+        out.push(place_line(if c.slot.head {"mapp"} else {"flik"},id,a))
+    }
+    for i in 0..extra_buttons(b).len() { out.push(place_line("tillagg",extra_buttons(b)[i],extra_area(b,i))) }
+    out.push(place_line("ny",0,new_area(b,cells(b))))
+    out.push(place_line("meny",0,menu_area(b)))
+    out.push(place_line("falt",0,field_area(b)))
+    out.push(place_line("sida",b.rows,Area { x:page_left(b), y:bar_height(b), w:page_width(b), h:b.h-bar_height(b) }))
+    out.push(place_line("ruta",if b.pane.open {1} else {0},Area { x:0, y:0, w:0, h:0 }))
+    for i in 0..3 { let d=b.core+DRAGS+i*16; out.push(place_line("dra",i,Area { x:get32(d), y:get32(d+4), w:get32(d+8)-get32(d), h:get32(d+12)-get32(d+4) })) }
+    let f=b.folder.clone()
+    let _=write_file("$f\\lage.txt",out)
+}
+fn place_line(name:str,id:u64,a:Area) -> str {
+    let x=a.x
+    let y=a.y
+    let w=a.w
+    let h=a.h
+    "$name $id $x $y $w $h\n"
+}
+fn close_menus(mut b:Browser) needs { Sys } {
+    if b.panel.kind==.Menu || b.panel.kind==.TabMenu || b.panel.kind==.Toast { close_panel(mut b) }
+    else if b.panel.kind!=.Closed { stop_typing(mut b,false) }
+}
+fn open_text(mut b:Browser,text:str) needs { Sys } {
+    for line in text.lines() {
+        let url=resolve(line,b.settings.engine)
+        if url.is_empty() { continue }
+        if on_start(b) && b.tabs[b.current].before.is_empty() { go(mut b,b.current,url); after_go(mut b) } else { open_new(mut b,url) }
+    }
+}
+
+// ------------------------------------------------------------- Web pages
+fn on_web(mut b:Browser,e:Event) needs { Sys } {
+    let c=b.core
+    let kind=e.a%256
+    let id=e.a/256
+    if kind==ON_ENGINE { engine_ready(mut b,e.b.to_u32().to_i32(),e.c); return }
+    if id==BOX_ID && (kind<ON_EXTRAS || kind==ON_SCRIPT) { on_box(mut b,kind,e); return }
+    if kind==ON_VIEW {
+        view_ready(mut b,id,(e.b%4294967296).to_u32().to_i32(),e.c)
+        animate(mut b)
+        redraw(b)
+        return
+    }
+    if kind==ON_EXTRAS { if e.b%4294967296==0 && e.c!=0 { on_extras(mut b,e.c) }; return }
+    if kind==ON_EXTRA { on_extra(mut b,id,(e.b%4294967296).to_u32().to_i32(),e.c); redraw_bar(b); return }
+    if kind==ON_EXTRA_GONE { on_extra_gone(mut b,id,(e.b%4294967296).to_u32().to_i32()); return }
+    if kind==ON_EXTRA_SET { return }
+    let i=tab_index(b,id)
+    if i==b.tabs.len() || b.tabs[i].view==0 { return }
+    let view=b.tabs[i].view
+    if kind==ON_SCRIPT { first_page(mut b,i) }
+    else if kind==ON_START {
+        b.tabs[i].loading=true
+        b.tabs[i].started=Sys.ticks()
+        b.tabs[i].blocked=0
+        b.tabs[i].unsaved=false
+        b.tabs[i].media=false
+        b.tabs[i].heard=0
+        b.tabs[i].game=false
+        b.tabs[i].call=false
+        b.tabs[i].stamp=b.tabs[i].stamp+1
+        animate(mut b)
+        redraw_bar(b)
+    }
+    else if kind==ON_ADDRESS {
+        let url=com_read(c,view,4)
+        if url=="about:blank" && b.tabs[i].opener==0 { return }
+        if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
+        b.tabs[i].url=url
+        touch(mut b)
+        redraw_bar(b)
+    }
+    else if kind==ON_HISTORY {
+        b.tabs[i].can_back=com_int(c,view,38)!=0
+        b.tabs[i].can_forward=com_int(c,view,39)!=0
+        ask_trail(b,i)
+        redraw_bar(b)
+    }
+    else if kind==ON_LOADED {
+        b.tabs[i].loading=false
+        let ok=e.held==0 && e.c!=0 && com_int(c,e.c,3)!=0
+        if ok { let url=b.tabs[i].url.clone(); let title=b.tabs[i].title.clone(); remember(mut b,url,title) }
+        if b.tabs[i].resume && ok {
+            b.tabs[i].resume=false
+            let y=b.tabs[i].scroll
+            run_script(b,i,"(()=>{let n=0,on=1;addEventListener('wheel',()=>on=0,{once:true,passive:true});addEventListener('keydown',()=>on=0,{once:true});const f=()=>{if(!on)return;scrollTo(0,$y);if(Math.abs(scrollY-$y)>4&&n++<15)setTimeout(f,200)};f()})()")
+        }
+        touch(mut b)
+        animate(mut b)
+        redraw_bar(b)
+    }
+    else if kind==ON_TITLE {
+        let title=clean(com_read(c,view,48),300)
+        b.tabs[i].title=if title.is_empty() {short_name(b.tabs[i].url)} else {title}
+        if !b.fresh.is_empty() && b.fresh[b.fresh.len()-1].url==b.tabs[i].url {
+            b.fresh[b.fresh.len()-1].title=b.tabs[i].title.clone()
+            if !b.visits.is_empty() { b.visits[0].title=b.tabs[i].title.clone() }
+        }
+        if i==b.current { show_title(b) }
+        touch(mut b)
+        redraw_bar(b)
+    }
+    else if kind==ON_WINDOW { if e.c!=0 { new_window(mut b,i,e.c) } }
+    else if kind==ON_CRASH { if e.c!=0 { page_failed(mut b,i,com_int(c,e.c,3)) } }
+    else if kind==ON_FULL {
+        if i!=b.current { return }
+        let on=com_int(c,view,54)!=0
+        set_full(mut b,on,b.window_full,b.game_mode)
+    }
+    else if kind==ON_CLOSE { close_tab(mut b,i) }
+    else if kind==ON_SOUND {
+        b.tabs[i].sound=com_int(c,view,87)!=0
+        if !b.tabs[i].sound { b.tabs[i].heard=Sys.ticks() }
+        redraw_bar(b)
+    }
+    else if kind==ON_KEY {
+        if e.c==0 { return }
+        let what=com_int(c,e.c,3)
+        if what!=0 && what!=2 { return }
+        let vk=com_int(c,e.c,4).to_u32().to_u64()
+        // Holding a key down must not close one tab after the other.
+        let again=com_int(c,e.c,5).to_u32()/1073741824%2==1
+        if vk==0x7b || vk==0x50 { return }
+        if again && (vk==0x57 || vk==0x7a || vk==0x46) { let _=com(c,e.c,8,[1]); return }
+        if shortcut(mut b,vk) { let _=com(c,e.c,8,[1]) }
+    }
+    else if kind==ON_ICON {
+        let handler=handler_new(c,ON_ICON_DATA,id,b.tabs[i].stamp)
+        let _=com(c,view,112,[0,handler])
+        handler_drop(handler)
+    }
+    else if kind==ON_ICON_DATA {
+        if e.c==0 || e.d!=b.tabs[i].stamp { return }
+        let icon=icon_from(e.c)
+        if icon!=0 { drop_icon(mut b,i); b.tabs[i].icon=icon; redraw_bar(b) }
+    }
+    else if kind==ON_WORD {
+        if e.c==0 { return }
+        let word=com_read(c,e.c,5)
+        if word=="form" { b.tabs[i].unsaved=true }
+        else if word=="klar" { b.tabs[i].unsaved=false }
+        else if word=="bakom" { b.tabs[i].behind=Sys.ticks() }
+        else if word=="media" { b.tabs[i].media=true }
+        else if word=="tyst" { b.tabs[i].media=false }
+        else if word=="spel" { b.tabs[i].game=true }
+    }
+    else if kind==ON_SLEEP {
+        if e.d!=b.tabs[i].stamp { return }
+        if (e.b%4294967296!=0 || e.c%4294967296==0) && b.tabs[i].life==.Asleep {
+            b.tabs[i].life=.Awake
+            b.tabs[i].again=Sys.ticks()+30000
+        }
+    }
+    else if kind==ON_PERMISSION { if e.c!=0 { let what=com_int(c,e.c,4); if what==1 || what==2 { b.tabs[i].call=true } } }
+    else if kind==ON_REQUEST { if e.c!=0 { stop_request(mut b,i,e.c); if i==b.current { redraw_bar(b) } } }
+    else if kind==ON_PLACE {
+        if e.d==b.tabs[i].stamp {
+            let n=number(text_at(e.c))
+            b.tabs[i].scroll=n
+            touch(mut b)
+        }
+        if b.leaving && i==b.current { b.done=true }
+    }
+    else if kind==ON_TRAIL {
+        let trail=trail_read(text_at(e.c))
+        if !trail.urls.is_empty() { b.tabs[i].seen=trail }
+    }
+    else if kind==ON_DOWNLOAD {
+        if e.c==0 { return }
+        let file=com_object(c,e.c,3)
+        listen(c,file,7,ON_DOWNLOADED,id)
+        com_drop(c,file)
+        b.tabs[i].downloads=b.tabs[i].downloads+1
+    }
+    else if kind==ON_DOWNLOADED { if e.b!=0 && com_int(c,e.b,16)!=0 && b.tabs[i].downloads>0 { b.tabs[i].downloads=b.tabs[i].downloads-1 } }
+    else if kind==ON_FOCUS { if i==b.current && (b.editing || b.panel.kind!=.Closed) && b.panel.kind!=.Toast { if b.panel.kind==.Name { finish_name(mut b) }; stop_typing(mut b,false) } }
+    else if kind==ON_CLEARED { tell(mut b,"Kakor, inloggningar och cache är raderade") }
+}
+
+fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
+    let c=b.core
+    let url=com_read(c,args,3)
+    let asked=com_int(c,args,8)!=0
+    // Only an extension can ask for its own pages.
+    if is_plugin_page(url) {
+        let _=com(c,args,6,[1])
+        open_from_extra(mut b,url)
+        return
+    }
+    if !asked && shielded(b,b.tabs[i].url) {
+        let _=com(c,args,6,[1])
+        b.tabs[i].blocked=b.tabs[i].blocked+1
+        tell(mut b,"Shield stoppade ett fönster som sidan försökte öppna")
+        return
+    }
+    let t=new_tab(mut b,url)
+    t.opener=b.tabs[i].id
+    let behind=asked && !held(0x10) && (held(0x11) || b.tabs[i].behind+3000>Sys.ticks())
+    b.tabs[i].behind=0
+    if behind && is_web(url) {
+        let _=com(c,args,6,[1])
+        let loaded:u64=0
+        for x in b.tabs { if x.life!=.Away { loaded=loaded+1 } }
+        let id=t.id
+        t.hidden=Sys.ticks()
+        add_tab(mut b,t,false)
+        // Many links at once wait for their turn instead of loading together.
+        if loaded<awake_limit(b.settings.memory) { open_view(mut b,tab_index(b,id)); animate(mut b) }
+        return
+    }
+    // The page keeps its connection to the window it opened. Sign-in windows
+    // depend on that.
+    let deferral=com_object(c,args,9)
+    com_hold(c,args)
+    t.request=args
+    t.deferral=deferral
+    if url.is_empty() || url=="about:blank" { t.title="Ny flik" }
+    add_tab(mut b,t,true)
+}
+
+fn page_failed(mut b:Browser,i:u64,what:i32) needs { Sys } {
+    if what==0 {
+        // The whole engine stopped. It starts again with the visible page.
+        close_box(mut b)
+        b.synced=false
+        shut_orphans(mut b,0)
+        for k in 0..b.tabs.len() { put_away(mut b,k) }
+        com_drop(b.core,b.environment)
+        b.environment=0
+        b.starting=false
+        open_view(mut b,b.current)
+        tell(mut b,"Webbmotorn startades om")
+    } else if what==1 {
+        let quick=Sys.ticks()-b.tabs[i].started<10000
+        put_away(mut b,i)
+        if i==b.current && !quick { open_view(mut b,i) } else { b.tabs[i].failed=true }
+    }
+    animate(mut b)
+    redraw(b)
+}
+
+// ------------------------------------------------------------- Start and end
+struct Wish { folder:str="", private_mode:bool=false, text:str="" }
+fn read_wish(args:[str]) -> Wish {
+    let w=Wish {}
+    let i:u64=0
+    while i<args.len() {
+        let a=args[i].clone()
+        i=i+1
+        if a=="--privat" { w.private_mode=true }
+        else if a=="--profil" && i<args.len() { w.folder=args[i].clone(); i=i+1 }
+        else if !a.starts_with("--") { w.text.push(a); w.text.push("\n") }
+    }
+    w
+}
+
+// Gives the addresses to a window that is already open.
+fn hand_over(name:str,text:str) -> bool needs { Sys } {
+    let other=Sys.find_window(wide(name),0)
+    if other==0 { return false }
+    let _=Sys.allow_front(0xffffffff)
+    let data=raw_text(text)
+    let n=wide(text).len()*2
+    // The other window says no while it is in the middle of something.
+    for _ in 0..60 {
+        let taken:u64=0
+        if Sys.send_words(other,0x4a,0,[0x56595245,n,data],2,3000,mut taken)!=0 && taken==1 { return true }
+        if Sys.find_window(wide(name),0)==0 { return false }
+        Sys.pause(50)
+    }
+    // Two programs must not write to the same profile.
+    let _=Sys.message(0,wide("VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen."),wide("VYRE"),0x30)
+    true
+}
+
+fn window_name(folder:str,private_mode:bool,own:bool) -> str {
+    let kind=if private_mode {"Privat"} else {"Main"}
+    if !own { return "VYRE8.$kind" }
+    let n:u64=7
+    let bytes:[u8]=folder
+    for x in bytes { n=(n*131+x.to_u64())%4294967291 }
+    "VYRE8.$kind.$n"
+}
+
+fn make_windows(mut b:Browser,name:str) needs { Sys } {
+    let c=b.core
+    let inst=Sys.module(0)
+    // The menu has a class of its own, so that hand_over finds the right window.
+    let panel="$name.Panel"
+    let pane="$name.Ruta"
+    for title in [name.clone(),panel.clone(),pane.clone()] {
+        let cls=WindowClass {
+            size:80, style:0, proc:Sys.window_entry().raw(), extra:0, instance:inst, icon:Sys.icon(inst,1),
+            cursor:Sys.cursor(0,32512), background:0, menu:0, name:raw_text(title), small:0
+        }
+        let _=Sys.register(cls)
+    }
+    let w=std.num.min(scale(96,1360),Sys.screen_metric(0)*9/10)
+    let h=std.num.min(880,Sys.screen_metric(1)*85/100)
+    b.hwnd=Sys.window(0,wide(name),wide("VYRE"),0x02cf0000,-2147483648,-2147483648,w,h,0,0,inst,0)
+    put64(c+HWND,b.hwnd)
+    b.dpi=Sys.dpi(b.hwnd).to_i32()
+    let _=Sys.set_long(b.hwnd,-21,c)
+    b.panel_window=Sys.window(0x08000080,wide(panel),wide(""),0x80000000,0,0,10,10,b.hwnd,0,inst,0)
+    let _=Sys.set_long(b.panel_window,-21,c)
+    let _=Sys.dwm(b.panel_window,33,Cell32 { v:2 },4)
+    b.pane.window=Sys.window(0x80,wide(pane),wide(""),0x82000000,0,0,10,10,b.hwnd,0,inst,0)
+    put64(c+BOX,b.pane.window)
+    let _=Sys.set_long(b.pane.window,-21,c)
+    let _=Sys.dwm(b.pane.window,33,Cell32 { v:2 },4)
+    b.edit=Sys.window(0,wide("EDIT"),wide(""),0x40000080,0,0,10,10,b.hwnd,0,inst,0)
+    put64(c+EDIT,b.edit)
+    let _=Sys.send(b.edit,0xc5,8000,0)
+    let _=Sys.tidy_edit(b.edit,0xa0000000)
+    make_fonts(mut b)
+}
+
+fn window_place(b:Browser) -> str needs { Sys } {
+    let p:[u32;11]=[44,0,0,0,0,0,0,0,0,0,0]
+    if full(b) { p=b.placement } else { let _=Sys.get_placement(b.hwnd,mut p) }
+    let out=""
+    for i in 0..11 { let n=p[i]; out.push("$n ") }
+    out
+}
+fn place_window(b:Browser,text:str) needs { Sys } {
+    let parts=text.trim().split(" ")
+    if parts.len()==11 {
+        let p:[u32;11]=[0;11]
+        for i in 0..11 { p[i]=(number(parts[i])%4294967296).to_u32() }
+        // Never start minimized. Windows moves the window if its screen is gone.
+        if p[0]==44 && p[9].to_i32()-p[7].to_i32()>300 && p[10].to_i32()-p[8].to_i32()>200 {
+            p[2]=if p[2]==3 {3} else {1}
+            let _=Sys.set_placement(b.hwnd,p)
+            return
+        }
+    }
+    let _=Sys.show(b.hwnd,1)
+}
+
+fn main() needs { std.sys.Env } {
+    let wish=read_wish(std.os.args())
+    provide { Sys } { start(wish) }
+}
+
+fn start(wish:Wish) needs { Sys } {
+    let own=!wish.folder.is_empty()
+    let folder=if own {wish.folder.clone()} else {home_folder()}
+    let name=window_name(folder,wish.private_mode,own)
+    if !wish.private_mode && hand_over(name,wish.text) { return }
+    let _=Sys.dpi_aware(-4)
+    let _=Sys.com_start(0,2)
+    let c=core_new()
+    if !bridge_start(c) { return }
+    let b=Browser { core:c, shield:Shield { rules:Map.new() } }
+    b.folder=folder.clone()
+    b.testing=own
+    b.private_mode=wish.private_mode
+    let _=Sys.make_dir(wide(folder),0)
+    let _=Sys.plus_start(mut b.plus,[1,0,0],0)
+    load_all(mut b)
+    make_windows(mut b,name)
+    let old=if b.private_mode || !b.settings.restore {Session {}} else {load_session(folder)}
+    b.folders=old.folders.clone()
+    for k in old.tabs { let t=wake_tab(mut b,k); b.tabs.push(t) }
+    b.current=old.active
+    if b.tabs.is_empty() { let t=new_tab(mut b,START); b.tabs.push(t) }
+    reorder(mut b,regroup(insides(b)))
+    drop_empty(mut b)
+    apply_theme(mut b)
+    prepare_shield(mut b)
+    let _=Sys.place(b.hwnd,0,0,0,0,0,0x37)
+    relayout(mut b)
+    place_window(b,read_file("$folder\\fonster.txt"))
+    relayout(mut b)
+    let _=Sys.update(b.hwnd)
+    if wish.text.is_empty() { show_tab(mut b) } else { open_text(mut b,wish.text) }
+    let _=Sys.timer(b.hwnd,1,2000,0)
+    run(mut b)
+    close_box(mut b)
+    let _=write_file("$folder\\fonster.txt",window_place(b))
+    save_session(mut b)
+    for i in 0..b.tabs.len() { put_away(mut b,i); drop_icon(mut b,i) }
+    shut_orphans(mut b,0)
+    if b.environment!=0 { com_drop(c,b.environment) }
+    Sys.plus_stop(b.plus)
+}
+
+fn run(mut b:Browser) needs { Sys } {
+    while !b.done {
+        let e=wait_event(b.core)
+        if e.source==0 { break }
+        if e.source==FROM_WINDOW { on_window(mut b,e) }
+        else if e.source==FROM_KEY { if on_key(mut b,e.a,e.b,e.c) { answer(b.core,1) } }
+        else if e.source==FROM_WEB { on_web(mut b,e) }
+        if e.held!=0 { com_drop(b.core,e.held) }
+    }
+}

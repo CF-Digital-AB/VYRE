@@ -1,0 +1,245 @@
+namespace vyre
+
+// Reads and adapts the manifest of a Chrome extension. No files or windows
+// here, so everything can be tested on its own.
+struct Plugin { name:str="", version:str="", popup:str="", icon:str="", worker:str="", module:bool=false, third:bool=false }
+
+fn json_at(root:std.json.Value,path:[str]) -> std.json.Value {
+    let v=root.clone()
+    for key in path { v=v.get(key) ?? std.json.Value.Null }
+    v
+}
+fn json_text(root:std.json.Value,path:[str]) -> str { json_at(root,path).as_str() ?? "" }
+
+fn plugin_read(json:str) -> Plugin {
+    let p=Plugin {}
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    p.third=(json_at(root,["manifest_version"]).as_u64() ?? 0)==3
+    p.name=clean(json_text(root,["name"]),80)
+    p.version=clean(json_text(root,["version"]),40)
+    p.popup=inner_path(json_text(root,["action","default_popup"]))
+    p.worker=inner_path(json_text(root,["background","service_worker"]))
+    p.module=json_text(root,["background","type"])=="module"
+    p.icon=inner_path(json_text(root,["action","default_icon"]))
+    for size in ["32","48","128","64","24","16"] {
+        if p.icon.is_empty() { p.icon=inner_path(json_text(root,["action","default_icon",size.clone()])) }
+        if p.icon.is_empty() { p.icon=inner_path(json_text(root,["icons",size.clone()])) }
+    }
+    p
+}
+// Where an extension can read and change pages, in words for the user.
+fn plugin_reach(json:str) -> str {
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    let some=false
+    let lists:Vec<std.json.Value> = [json_at(root,["host_permissions"])]
+    let scripts=json_at(root,["content_scripts"])
+    for i in 0..scripts.len() { lists.push(json_at(scripts.at(i) ?? std.json.Value.Null,["matches"])) }
+    for l in lists {
+        for i in 0..l.len() {
+            let place=(l.at(i) ?? std.json.Value.Null).as_str() ?? ""
+            if place=="<all_urls>" || place.starts_with("*://*/") || place.starts_with("https://*/") || place.starts_with("http://*/") { return "alla webbplatser" }
+            some=true
+        }
+    }
+    if some {"vissa webbplatser"} else {"inga webbplatser"}
+}
+// A path inside the extension. Anything that could lead out of it is refused.
+fn inner_path(s:str) -> str {
+    let v=s.clone()
+    while v.starts_with("/") || v.starts_with("./") { v=cut(v,if v.starts_with("/") {1} else {2},v.len()) }
+    if v.contains("..") || v.contains(":") || v.contains("\\") || v.contains("\"") || v.len()>300 { return "" }
+    v
+}
+
+// "__MSG_namn__" stands for a text in the language files.
+fn message_key(s:str) -> str { if s.starts_with("__MSG_") && s.ends_with("__") && s.len()>8 {cut(s,6,s.len()-2)} else {""} }
+fn message_text(json:str,key:str) -> str {
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    clean(json_text(root,[key.clone(),"message"]),80)
+}
+
+fn with_key(v:std.json.Value,key:str,put:std.json.Value) -> std.json.Value {
+    let out=std.json.object()
+    let found=false
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i]==key { found=true; out.push(keys[i],put.clone()) } else { out.push(keys[i],values[i].clone()) }
+        }
+    }
+    if !found { out.push(key,put.clone()) }
+    out.finish()
+}
+
+const WORKER: str = "vyre-worker.js"
+const HELP_FILE: str = "vyre-help.js"
+fn folder_part(path:str) -> str {
+    let b:[u8]=path
+    let at:u64=0
+    for i in 0..b.len() { if b[i]==47 { at=i+1 } }
+    cut(path,0,at)
+}
+fn base64(s:str) -> str {
+    let signs:[u8]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let b:[u8]=s
+    let out:Vec<u8> = []
+    let i:u64=0
+    while i<b.len() {
+        let left=b.len()-i
+        let n=b[i].to_u64()*65536+(if left>1 {b[i+1].to_u64()*256} else {0})+(if left>2 {b[i+2].to_u64()} else {0})
+        out.push(signs[n/262144])
+        out.push(signs[n/4096%64])
+        out.push(if left>1 {signs[n/64%64]} else {61})
+        out.push(if left>2 {signs[n%64]} else {61})
+        i=i+3
+    }
+    std.text.from_utf8(out) ?? ""
+}
+// The manifest with VYRE's helper started before the extension's own worker.
+// The key decides the id. Without one the id would follow the folder, and an
+// update would leave everything the extension has saved behind.
+fn plugin_adapted(json:str,slug:str) -> str {
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    let p=plugin_read(json)
+    if json_text(root,["key"]).is_empty() { root=with_key(root,"key",std.json.Value.Str(base64("VYRE $slug"))) }
+    if p.worker.is_empty() || p.worker.ends_with(WORKER) { return root.encode() }
+    let place=folder_part(p.worker)
+    let back=with_key(json_at(root,["background"]),"service_worker",std.json.Value.Str("$place$WORKER"))
+    with_key(root,"background",back).encode()
+}
+fn worker_text(p:Plugin) -> str {
+    let place=folder_part(p.worker)
+    let own=cut(p.worker,place.len(),p.worker.len())
+    if p.module { "import \"./$HELP_FILE\";\nimport \"./$own\";\n" } else { "importScripts(\"$HELP_FILE\",\"$own\");\n" }
+}
+
+fn newer(a:str,b:str) -> bool {
+    let x=a.split(".")
+    let y=b.split(".")
+    for i in 0..std.num.max(x.len(),y.len()) {
+        let m=number(field(x,i))
+        let n=number(field(y,i))
+        if m!=n { return m>n }
+    }
+    false
+}
+fn safe_version(s:str) -> str {
+    let b:[u8]=s
+    for c in b { if (c<48 || c>57) && c!=46 { return "0" } }
+    if s.is_empty() || s.starts_with(".") || s.ends_with(".") || s.contains("..") { "0" } else { s.clone() }
+}
+// The folder name an extension gets in the profile.
+fn slug_of(name:str) -> str {
+    let out:Vec<u8> = []
+    let b:[u8]=lower(name)
+    for c in b {
+        if std.text.is_ascii_alnum(c) { out.push(c) } else if !out.is_empty() && out[out.len()-1]!=45 { out.push(45) }
+        if out.len()>=40 { break }
+    }
+    while !out.is_empty() && out[out.len()-1]==45 { let _=out.pop() ?? 0 }
+    let s=std.text.from_utf8(out) ?? ""
+    if s.is_empty() { "tillagg" } else { s }
+}
+
+// One line per extension: folder, version, id, on, removed, size of its box.
+// Without an id it still has to be handed to the engine.
+struct Extra {
+    slug:str
+    name:str=""
+    version:str=""
+    id:str=""
+    popup:str=""
+    on:bool=true
+    gone:bool=false
+    icon:u64=0
+    w:i32=400
+    h:i32=600
+}
+fn extras_write(list:[Extra]) -> str {
+    let out="VYRE tillägg 1\n"
+    for x in list {
+        let slug=x.slug.clone()
+        let version=clean(x.version,40)
+        let id=clean(x.id,64)
+        let on=if x.on {1u64} else {0u64}
+        let gone=if x.gone {1u64} else {0u64}
+        let w=x.w
+        let h=x.h
+        out.push("$slug\t$version\t$id\t$on\t$gone\t$w\t$h\n")
+    }
+    out
+}
+fn extras_read(text:str) -> Vec<Extra> {
+    let out:Vec<Extra> = []
+    let lines=text.lines()
+    if lines.len()==0 || lines[0].trim()!="VYRE tillägg 1" { return out }
+    for i in 1..lines.len() {
+        let p=lines[i].split("\t")
+        if p.len()<5 || p[0].is_empty() || slug_of(p[0])!=p[0] || out.len()>=50 { continue }
+        let x=Extra { slug:p[0].clone(), version:safe_version(p[1]), id:p[2].clone(), on:p[3]=="1", gone:p[4]=="1" }
+        x.w=box_size(number(field(p,5)),400,800)
+        x.h=box_size(number(field(p,6)),600,600)
+        out.push(x)
+    }
+    out
+}
+fn box_size(n:u64,usual:i32,most:i32) -> i32 { if n==0 {usual} else {std.num.max(120,std.num.min(n.to_i32(),most))} }
+
+fn is_plugin_page(url:str) -> bool { url.starts_with("chrome-extension://") }
+
+// WebView2 gives every page a window of its own, so "the active tab in this
+// window" is not what an extension expects. The page that was shown last is
+// the one the user sees. VYRE's own box is not counted as a tab. The same
+// text runs in the worker and in the pages of the extension.
+const HELP: str = r#"(()=>{const c=globalThis.chrome;if(!c||!c.runtime||!c.runtime.id||location.protocol!=='chrome-extension:'||!c.tabs||globalThis.__vyreHelp)return;
+Object.defineProperty(globalThis,'__vyreHelp',{value:1});const own=c.runtime.getURL('');const ask=c.tabs.query.bind(c.tabs);
+const box=t=>{const u=t.url||t.pendingUrl||'';return u.startsWith(own)&&/[?&]vyre=/.test(u)};
+const find=async q=>{q=q||{};const all=(await ask({})).filter(t=>!box(t)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
+const front=globalThis.__vyreEmpty?undefined:all[0];let r=all;if(q.active===true)r=front?[front]:[];else if(q.active===false)r=all.filter(t=>t!==front);
+const rest={...q};for(const k of ['active','currentWindow','lastFocusedWindow','windowId','windowType','index','highlighted'])delete rest[k];
+if(Object.keys(rest).length){const hit=new Set((await ask(rest)).map(t=>t.id));r=r.filter(t=>hit.has(t.id))}
+return r.map(t=>({...t,active:t===front,highlighted:t===front}))};
+const set=(o,k,f)=>{try{Object.defineProperty(o,k,{value:f,configurable:true,writable:true,enumerable:true})}catch(e){try{o[k]=f}catch(e){}}};
+set(c.tabs,'query',(q,f)=>{const p=find(q);if(typeof f!=='function')return p;p.then(f,()=>f([]))});
+const make=c.tabs.create.bind(c.tabs);const open=o=>{let p;try{p=Promise.resolve(make(o))}catch(e){p=Promise.resolve()}return p.catch(()=>{}).then(t=>t||{id:-1,index:0,windowId:-1,active:true,url:o&&o.url})};
+set(c.tabs,'create',(o,f)=>{const p=open(o);if(typeof f!=='function')return p;p.then(f)});
+if(c.action)set(c.action,'openPopup',()=>open({url:own+'?vyre=oppna'}).then(()=>{}))})();"#
+
+// Tells VYRE how large the box has to be.
+const BOX_SIZE: str = r#"(()=>{if(window!==window.top||!window.chrome||!chrome.webview)return;const post=chrome.webview.postMessage.bind(chrome.webview);let last='';
+const tell=()=>{const b=document.body;if(!b)return;let w=0,h=0;for(const e of [b,...b.children]){const r=e.getBoundingClientRect(),s=getComputedStyle(e);if(s.position==='fixed'||s.display==='none')continue;
+w=Math.max(w,e===b?0:r.right);h=Math.max(h,e===b?0:r.bottom)}const s=getComputedStyle(b);w=Math.ceil(w+parseFloat(s.marginRight)+parseFloat(s.paddingRight));h=Math.ceil(h+parseFloat(s.marginBottom)+parseFloat(s.paddingBottom));
+const m='ruta '+w+' '+h;if(w>40&&h>40&&m!==last){last=m;post(m)}};
+addEventListener('DOMContentLoaded',()=>{tell();const o=new ResizeObserver(tell);o.observe(document.body);for(const e of document.body.children)o.observe(e);new MutationObserver(()=>{for(const e of document.body.children)o.observe(e);tell()}).observe(document.body,{childList:true})})})();"#
+
+fn box_script(empty:bool) -> str {
+    let out=if empty {"globalThis.__vyreEmpty=1;"} else {""}
+    out.push(HELP)
+    out.push(BOX_SIZE)
+    out
+}
+
+// The engine keeps a list of every site that has stored something. The sites
+// are found as plain text in it, each followed by the name "_default", also
+// when the site was inside another one: "https://a.se/^0https://b.se".
+fn storage_keys(data:[u8]) -> Vec<str> {
+    let out:Vec<str> = []
+    let i:u64=0
+    while i+8<data.len() {
+        let start=data[i]==104 && data[i+1]==116 && data[i+2]==116 && data[i+3]==112 && (data[i+4]==58 || data[i+4]==115 && data[i+5]==58)
+        if !start { i=i+1; continue }
+        let end=i
+        while end<data.len() && data[end]>32 && data[end]<127 && data[end]!=34 && data[end]!=92 { end=end+1 }
+        let text=std.text.from_utf8(data[i..end].to_vec()) ?? ""
+        i=end
+        let stop=text.find("_default") ?? text.len()
+        if stop==text.len() { continue }
+        let key=cut(text,0,stop)
+        let host=(key.find("://") ?? 0)+3
+        let rest=cut(key,host,key.len())
+        let slash=rest.find("/") ?? 0
+        let after=cut(rest,slash+(if slash>0 {1} else {0}),rest.len())
+        if slash==0 || !after.is_empty() && !after.starts_with("^") || out.contains(key) { continue }
+        out.push(key)
+    }
+    out
+}

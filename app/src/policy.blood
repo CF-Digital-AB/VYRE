@@ -1,0 +1,81 @@
+namespace vyre
+
+// Which tabs may use memory? A tab is awake (its page runs), asleep (WebView2
+// has frozen it) or put away (only the address, title and place are kept).
+// This file decides, engine.blood carries it out.
+@derive(Copy, Eq)
+enum Life { Away, Opening, Awake, Asleep }
+
+@derive(Copy)
+struct Look {
+    life:Life=.Away
+    active:bool=false
+    loading:bool=false
+    sound:bool=false      // plays sound, is in a call or downloads a file
+    unsaved:bool=false    // typed text or a game that would be lost
+    keep:bool=false       // the user asked to keep the tab awake
+    idle:u64=0            // seconds since it was last shown
+}
+@derive(Copy, Eq)
+enum Act { Sleep, PutAway }
+@derive(Copy, Eq)
+struct Step { tab:u64, act:Act }
+
+const SLEEP_AFTER: u64 = 10
+const LOAD_LIMIT: u64 = 45
+
+fn memory_levels() -> Vec<str> { ["snål","normal","generös"] }
+fn awake_limit(level:str) -> u64 {
+    if level=="snål" { return 3 }
+    if level=="generös" { return 12 }
+    5
+}
+fn stale_after(level:str) -> u64 {
+    if level=="snål" { return 300 }
+    if level=="generös" { return 7200 }
+    1800
+}
+
+fn may_sleep(t:Look) -> bool {
+    t.life==.Awake && !t.active && !t.sound && !t.keep && (!t.loading || t.idle>=LOAD_LIMIT)
+}
+fn may_leave(t:Look) -> bool {
+    t.life!=.Away && t.life!=.Opening && !t.active && !t.sound && !t.keep && !t.unsaved && (!t.loading || t.idle>=LOAD_LIMIT)
+}
+
+// `limit` counts every tab that holds a page, protected ones included.
+fn plan(tabs:[Look],limit:u64,stale:u64) -> Vec<Step> {
+    let steps:Vec<Step> = []
+    let gone:Vec<bool> = Vec.filled(tabs.len(),false)
+    let held:u64=0
+    for i in 0..tabs.len() {
+        if tabs[i].life!=.Away { held=held+1 }
+        if may_leave(tabs[i]) && tabs[i].idle>=stale {
+            gone[i]=true
+            held=held-1
+            steps.push(Step { tab:i, act:.PutAway })
+        }
+    }
+    while held>std.num.max(1,limit) {
+        let pick=tabs.len()
+        for i in 0..tabs.len() {
+            if gone[i] || !may_leave(tabs[i]) { continue }
+            if pick==tabs.len() || tabs[i].idle>tabs[pick].idle { pick=i }
+        }
+        if pick==tabs.len() { break }
+        gone[pick]=true
+        held=held-1
+        steps.push(Step { tab:pick, act:.PutAway })
+    }
+    for i in 0..tabs.len() {
+        if !gone[i] && may_sleep(tabs[i]) && tabs[i].idle>=SLEEP_AFTER { steps.push(Step { tab:i, act:.Sleep }) }
+    }
+    steps
+}
+
+// Used when the system or other programs need the memory: hold on to less.
+fn pressed_limit(limit:u64,load:u32) -> u64 {
+    if load>=94 { return 1 }
+    if load>=88 { return std.num.min(limit,2) }
+    limit
+}

@@ -1,0 +1,515 @@
+namespace vyre
+
+// Extensions in Chrome's format. VYRE keeps a copy of each in the profile and
+// hands it to WebView2. Those that come with VYRE lie in the folder "tillagg"
+// next to the program and are updated from there.
+struct Entry { name:str, dir:bool }
+fn list_dir(path:str) -> Vec<Entry> needs { Sys } {
+    let out:Vec<Entry> = []
+    let data=raw_new(600)
+    let h=Sys.find_first(wide("$path\\*"),data)
+    if h!=std.u64.MAX {
+        let more=true
+        while more {
+            let flags=get32(data).to_u32()
+            let name=text_at(data+44)
+            // Links are left out, as they could lead anywhere.
+            if name!="." && name!=".." && flags/1024%2==0 { out.push(Entry { name, dir:flags/16%2==1 }) }
+            more=Sys.find_next(h,data)!=0
+        }
+        let _=Sys.find_end(h)
+    }
+    raw_drop(data)
+    out
+}
+fn copy_folder(from:str,to:str,mut left:u64) -> bool needs { Sys } {
+    let _=Sys.make_dir(wide(to),0)
+    for e in list_dir(from) {
+        if left==0 { return false }
+        left=left-1
+        let name=e.name.clone()
+        if e.dir { if !copy_folder("$from\\$name","$to\\$name",mut left) { return false } }
+        else if Sys.copy_file(wide("$from\\$name"),wide("$to\\$name"),0)==0 { return false }
+    }
+    true
+}
+// Only ever used on folders that VYRE made in its own profile.
+fn drop_folder(path:str) needs { Sys } {
+    for e in list_dir(path) {
+        let name=e.name.clone()
+        if e.dir { drop_folder("$path\\$name") } else { let _=Sys.delete(wide("$path\\$name")) }
+    }
+    let _=Sys.drop_dir(wide(path))
+}
+
+fn save_extras(b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    let _=write_file("$f\\tillagg.txt",extras_write(b.extras))
+}
+fn extra_home(b:Browser,k:u64) -> str {
+    let f=b.folder.clone()
+    let slug=b.extras[k].slug.clone()
+    "$f\\tillagg\\$slug"
+}
+fn extra_folder(b:Browser,k:u64) -> str {
+    let home=extra_home(b,k)
+    let version=b.extras[k].version.clone()
+    "$home\\$version"
+}
+fn manifest_of(folder:str) -> str needs { Sys } {
+    let s=read_file("$folder\\manifest.json")
+    if s.starts_with("\u{FEFF}") { cut(s,3,s.len()) } else { s }
+}
+fn plugin_name(folder:str,json:str) -> str needs { Sys } {
+    let name=plugin_read(json).name
+    let key=message_key(name)
+    if key.is_empty() { return name }
+    let own=json_text(std.json.Value.parse(json) ?? std.json.Value.Null,["default_locale"])
+    for place in ["sv",own.clone(),"en"] {
+        let found=message_text(read_file("$folder\\_locales\\$place\\messages.json"),key)
+        if !found.is_empty() { return found }
+    }
+    key
+}
+// What the toolbar and the menu need to know.
+fn describe_extra(mut b:Browser,k:u64) needs { Sys } {
+    let folder=extra_folder(b,k)
+    let json=manifest_of(folder)
+    let p=plugin_read(json)
+    b.extras[k].name=plugin_name(folder,json)
+    if b.extras[k].name.is_empty() { b.extras[k].name=b.extras[k].slug.clone() }
+    b.extras[k].popup=p.popup.clone()
+    if b.extras[k].icon!=0 { let _=Sys.plus_drop_image(b.extras[k].icon); b.extras[k].icon=0 }
+    if p.icon.is_empty() { return }
+    let file=p.icon.replace("/","\\")
+    let stream:u64=0
+    if Sys.file_stream(wide("$folder\\$file"),32,0,0,0,mut stream)!=0 { return }
+    b.extras[k].icon=icon_from(stream)
+    com_drop(b.core,stream)
+}
+
+// Copies an extension into the profile. The answer is empty when it went well.
+fn add_extra(mut b:Browser,from:str,asked:bool) -> str needs { Sys } {
+    let json=manifest_of(from)
+    let p=plugin_read(json)
+    if !p.third || p.name.is_empty() { return "Mappen innehåller inget tillägg som VYRE kan använda" }
+    let slug=slug_of(plugin_name(from,json))
+    let version=safe_version(p.version)
+    let k=b.extras.len()
+    for i in 0..b.extras.len() { if b.extras[i].slug==slug { k=i } }
+    if k<b.extras.len() {
+        if !asked && (b.extras[k].gone || !newer(version,b.extras[k].version)) { return "" }
+    } else { b.extras.push(Extra { slug:slug.clone() }) }
+    b.extras[k].version=version
+    let home=extra_home(b,k)
+    let to=extra_folder(b,k)
+    let f=b.folder.clone()
+    let _=Sys.make_dir(wide("$f\\tillagg"),0)
+    let _=Sys.make_dir(wide(home),0)
+    drop_folder(to)
+    let most:u64=5000
+    let ok=copy_folder(from,to,mut most) && write_file("$to\\manifest.json",plugin_adapted(json,slug))
+    if ok && !p.worker.is_empty() {
+        let place=folder_part(p.worker).replace("/","\\")
+        ok=write_file("$to\\$place$HELP_FILE",HELP) && write_file("$to\\$place$WORKER",worker_text(p))
+    }
+    if !ok { drop_folder(to); b.extras[k].on=false; return "Tillägget kunde inte kopieras" }
+    b.extras[k].id=""
+    b.extras[k].on=true
+    b.extras[k].gone=false
+    describe_extra(mut b,k)
+    save_extras(b)
+    ""
+}
+fn program_folder() -> str needs { Sys } {
+    let path:[u16;1024]=[0;1024]
+    let _=Sys.exe(0,mut path,1024)
+    let s=narrow(path)
+    let bytes:[u8]=s
+    let at:u64=0
+    for i in 0..bytes.len() { if bytes[i]==92 { at=i } }
+    cut(s,0,at)
+}
+fn load_extras(mut b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    b.extras=extras_read(read_file("$f\\tillagg.txt"))
+    for k in 0..b.extras.len() { if !b.extras[k].gone { describe_extra(mut b,k) } }
+    let own=program_folder()
+    for e in list_dir("$own\\tillagg") {
+        let name=e.name.clone()
+        if e.dir { let _=add_extra(mut b,"$own\\tillagg\\$name",false) }
+    }
+}
+
+// ------------------------------------------------- What the engine has loaded
+// The authenticator saves passwords, so the engine does not ask to do it too.
+// Passwords the engine already has are still filled in.
+fn own_vault(b:Browser) -> bool {
+    for x in b.extras { if x.slug=="cf-auth-pass" && x.on && !x.gone { return true } }
+    false
+}
+fn any_view(b:Browser) -> u64 {
+    if b.pane.view!=0 { return b.pane.view }
+    for t in b.tabs { if t.view!=0 { return t.view } }
+    0
+}
+fn profile_seven(b:Browser,view:u64) -> u64 needs { Sys } {
+    let profile=com_object(b.core,view,105)
+    let seven=com_as(b.core,profile,"7b4c7906-a1aa-4cb4-b723-db09f813d541")
+    com_drop(b.core,profile)
+    seven
+}
+// Asks what is installed. on_extras compares the answer with the list.
+fn sync_extras(mut b:Browser) needs { Sys } {
+    b.synced=false
+    let view=any_view(b)
+    if b.private_mode || b.extras.is_empty() || view==0 { return }
+    b.synced=true
+    let seven=profile_seven(b,view)
+    let handler=handler_new(b.core,ON_EXTRAS,0)
+    let _=com(b.core,seven,23,[handler])
+    handler_drop(handler)
+    com_drop(b.core,seven)
+}
+fn on_extras(mut b:Browser,list:u64) needs { Sys } {
+    let c=b.core
+    let n=std.num.max(0,com_int(c,list,3)).to_u64()
+    let seen:Vec<str> = []
+    for i in 0..n {
+        put64(c+OUT,0)
+        let _=com(c,list,4,[i,c+OUT])
+        let item=get64(c+OUT)
+        let id=com_read(c,item,3)
+        for k in 0..b.extras.len() {
+            if b.extras[k].id!=id { continue }
+            if b.extras[k].gone {
+                let handler=handler_new(c,ON_EXTRA_GONE,k)
+                let _=com(c,item,5,[handler])
+                handler_drop(handler)
+            } else { turn_extra(b,k,item) }
+        }
+        com_drop(c,item)
+        seen.push(id)
+    }
+    let view=any_view(b)
+    if view==0 { b.synced=false; return }
+    let seven=profile_seven(b,view)
+    for k in 0..b.extras.len() {
+        let x=b.extras[k]
+        if x.gone || !x.on || !x.id.is_empty() && seen.contains(x.id) { continue }
+        let path=raw_text(extra_folder(b,k))
+        let handler=handler_new(c,ON_EXTRA,k)
+        let _=com(c,seven,22,[path,handler])
+        handler_drop(handler)
+        raw_drop(path)
+    }
+    com_drop(c,seven)
+}
+fn turn_extra(b:Browser,k:u64,item:u64) needs { Sys } {
+    let on=b.extras[k].on
+    if (com_int(b.core,item,6)!=0)==on { return }
+    let handler=handler_new(b.core,ON_EXTRA_SET,k)
+    let _=com(b.core,item,7,[if on {1} else {0},handler])
+    handler_drop(handler)
+}
+fn on_extra(mut b:Browser,k:u64,hr:i32,item:u64) needs { Sys } {
+    if k>=b.extras.len() { return }
+    let name=b.extras[k].name.clone()
+    if hr<0 || item==0 { close_box(mut b); tell(mut b,"$name kunde inte startas"); return }
+    b.extras[k].id=com_read(b.core,item,3)
+    turn_extra(b,k,item)
+    save_extras(b)
+    // The versions before this one are no longer in use.
+    let home=extra_home(b,k)
+    for e in list_dir(home) {
+        let old=e.name.clone()
+        if e.dir && old!=b.extras[k].version { drop_folder("$home\\$old") }
+    }
+    if b.pane.open && b.pane.extra==k { box_go(b) }
+}
+
+// ------------------------------------------------------------- Toolbar and box
+fn extra_buttons(b:Browser) -> Vec<u64> {
+    let v:Vec<u64> = []
+    for k in 0..b.extras.len() { if b.extras[k].on && !b.extras[k].gone && !b.extras[k].popup.is_empty() && v.len()<8 { v.push(k) } }
+    v
+}
+fn place_box(b:Browser) needs { Sys } {
+    let x=b.extras[b.pane.extra]
+    let w=px(b,x.w)
+    let h=px(b,x.h)
+    let a=menu_area(b)
+    let list=extra_buttons(b)
+    for i in 0..list.len() { if list[i]==b.pane.extra { a=extra_area(b,i) } }
+    let p:[i32;2]=[std.num.max(px(b,4),a.x+a.w-w),a.y+a.h+px(b,6)]
+    let _=Sys.to_screen(b.hwnd,mut p)
+    let _=Sys.place(b.pane.window,0,p[0],p[1],w,h,0x14)
+    if b.pane.controller==0 { return }
+    let c=b.core
+    put32(c+AREA,0)
+    put32(c+AREA+4,0)
+    put32(c+AREA+8,w)
+    put32(c+AREA+12,h)
+    let _=com(c,b.pane.controller,6,[c+AREA])
+}
+fn open_box(mut b:Browser,k:u64) needs { Sys } {
+    if k>=b.extras.len() || b.private_mode { return }
+    if full(b) { leave_full(mut b) }
+    stop_typing(mut b,false)
+    close_box(mut b)
+    b.pane.open=true
+    b.pane.extra=k
+    place_box(b)
+    // It takes the keyboard only if VYRE already has it.
+    let _=Sys.show(b.pane.window,if Sys.foreground()==b.hwnd {5} else {8})
+    if b.environment==0 { start_engine(mut b) } else { make_box(b) }
+    redraw_bar(b)
+}
+fn close_box(mut b:Browser) needs { Sys } {
+    if !b.pane.open { return }
+    b.pane.open=false
+    b.pane.closed_at=Sys.ticks()
+    let controller=b.pane.controller
+    let view=b.pane.view
+    b.pane.controller=0
+    b.pane.view=0
+    let _=Sys.show(b.pane.window,0)
+    if controller!=0 {
+        shut_view(b.core,controller)
+        com_drop(b.core,controller)
+        com_drop(b.core,view)
+    }
+    redraw_bar(b)
+}
+fn make_box(b:Browser) needs { Sys } {
+    let handler=handler_new(b.core,ON_VIEW,BOX_ID)
+    let options=com_object(b.core,b.environment,20)
+    let _=com(b.core,b.environment,21,[b.pane.window,options,handler])
+    com_drop(b.core,options)
+    handler_drop(handler)
+}
+fn box_ready(mut b:Browser,hr:i32,controller:u64) needs { Sys } {
+    let c=b.core
+    if hr<0 { close_box(mut b); return }
+    if !b.pane.open || b.pane.view!=0 {
+        let _=com(c,controller,4,[0])
+        com_hold(c,controller)
+        b.orphans.push(Orphan { controller, at:Sys.ticks() })
+        return
+    }
+    let base=com_object(c,controller,25)
+    let view=com_as(c,base,VIEW)
+    com_drop(c,base)
+    if view==0 { close_box(mut b); return }
+    com_hold(c,controller)
+    b.pane.controller=controller
+    b.pane.view=view
+    let two_=com_as(c,controller,"c979903e-d4ca-4228-92eb-47ee3fa96eab")
+    // The colour lies in memory as alpha, red, green, blue.
+    let back=bgr(paper(b.dark).panel)
+    let _=com(c,two_,27,[255+back.to_u64()*256])
+    com_drop(c,two_)
+    listen(c,view,25,ON_CRASH,BOX_ID)
+    listen(c,view,34,ON_WORD,BOX_ID)
+    listen(c,view,44,ON_WINDOW,BOX_ID)
+    listen(c,view,59,ON_CLOSE,BOX_ID)
+    listen(c,controller,19,ON_KEY,BOX_ID)
+    let script=raw_text(box_script(on_start(b)))
+    b.pane.ready=false
+    let handler=handler_new(c,ON_SCRIPT,BOX_ID)
+    let _=com(c,view,27,[script,handler])
+    handler_drop(handler)
+    raw_drop(script)
+    place_box(b)
+    let _=com(c,controller,4,[1])
+    if b.extras[b.pane.extra].id.is_empty() || !b.synced { sync_extras(mut b) }
+}
+fn box_go(b:Browser) needs { Sys } {
+    let x=b.extras[b.pane.extra]
+    if b.pane.view==0 || !b.pane.ready || x.id.is_empty() { return }
+    let id=x.id.clone()
+    let popup=x.popup.clone()
+    let sign=if popup.contains("?") {"&"} else {"?"}
+    let _=com_write(b.core,b.pane.view,5,"chrome-extension://$id/$popup${sign}vyre=ruta")
+    if Sys.foreground()==b.pane.window { let _=com(b.core,b.pane.controller,12,[0]) }
+}
+fn on_box(mut b:Browser,kind:u64,e:Event) needs { Sys } {
+    let c=b.core
+    if kind==ON_VIEW { box_ready(mut b,(e.b%4294967296).to_u32().to_i32(),e.c); return }
+    if !b.pane.open || b.pane.view==0 { return }
+    if kind==ON_SCRIPT { b.pane.ready=true; box_go(b) }
+    else if kind==ON_CLOSE || kind==ON_CRASH { close_box(mut b); focus_page(b) }
+    else if kind==ON_KEY {
+        if e.c!=0 && com_int(c,e.c,3)==0 && com_int(c,e.c,4)==27 {
+            let _=com(c,e.c,8,[1])
+            close_box(mut b)
+            focus_page(b)
+        }
+    }
+    else if kind==ON_WORD {
+        if e.c==0 { return }
+        let part=com_read(c,e.c,5).split(" ")
+        if part.len()!=3 || part[0]!="ruta" { return }
+        let k=b.pane.extra
+        let w=box_size(number(part[1]),400,800)
+        let h=box_size(number(part[2]),600,600)
+        if w==b.extras[k].w && h==b.extras[k].h { return }
+        b.extras[k].w=w
+        b.extras[k].h=h
+        save_extras(b)
+        place_box(b)
+    }
+    else if kind==ON_WINDOW {
+        if e.c==0 { return }
+        let url=com_read(c,e.c,3)
+        let _=com(c,e.c,6,[1])
+        // The box may close now, so the new tab must not depend on it.
+        open_from_extra(mut b,url)
+    }
+}
+// True when the address belongs to an extension and has been taken care of.
+fn open_from_extra(mut b:Browser,url:str) needs { Sys } {
+    if is_plugin_page(url) && url.ends_with("?vyre=oppna") {
+        for k in 0..b.extras.len() { if !b.extras[k].id.is_empty() && host_of(url)==b.extras[k].id { open_box(mut b,k); return } }
+        return
+    }
+    if is_plugin_page(url) || is_web(url) { open_new(mut b,url) }
+}
+fn on_box_window(mut b:Browser,msg:u64,wp:u64) needs { Sys } {
+    if msg==0x10 { close_box(mut b); answer(b.core,0) }
+    else if (msg==6 && wp%65536!=0 || msg==7) && b.pane.controller!=0 { let _=com(b.core,b.pane.controller,12,[0]); answer(b.core,0) }
+}
+
+// ------------------------------------------------------------- Menu
+const DO_EXTRA: u64 = 2000
+fn open_extras_menu(mut b:Browser) needs { Sys } {
+    stop_typing(mut b,false)
+    let l:Vec<Line> = []
+    for k in 0..b.extras.len() {
+        let x=b.extras[k]
+        let name=if x.name.is_empty() {x.slug.clone()} else {x.name.clone()}
+        let version=x.version.clone()
+        let base=DO_EXTRA+k*10
+        if x.gone { l.push(Line { icon:"\u{E710}", title:"Lägg till $name igen", act:.Command(base+3) }); continue }
+        if x.on && !x.popup.is_empty() { l.push(Line { icon:"\u{E8A7}", title:"Öppna $name", act:.Command(base) }) }
+        l.push(Line { icon:"\u{EA86}", title:"$name $version", note:onoff(x.on), act:.Command(base+1), on:x.on })
+        l.push(Line { icon:"\u{E74D}", title:"Ta bort $name", act:.Command(base+2) })
+        l.push(Line { title:"" })
+    }
+    l.push(Line { icon:"\u{E8F4}", title:"Lägg till från mapp", act:.Command(DO_ADD) })
+    l.push(Line { icon:"\u{E946}", title:"Tillägg syns inte i privata fönster" })
+    b.panel=Panel { kind:.Menu, lines:l }
+    show_panel(b)
+    redraw_bar(b)
+}
+fn sure(b:Browser,text:str,title:str) -> bool needs { Sys } { Sys.message(b.hwnd,wide(text),wide(title),0x134)==6 }
+fn extra_command(mut b:Browser,n:u64) needs { Sys } {
+    let k=(n-DO_EXTRA)/10
+    let what=n%10
+    if k>=b.extras.len() { return }
+    let name=b.extras[k].name.clone()
+    if what==0 { open_box(mut b,k); return }
+    if what==1 {
+        b.extras[k].on=!b.extras[k].on
+        close_box(mut b)
+        save_extras(b)
+        sync_extras(mut b)
+        publish(mut b)
+        open_extras_menu(mut b)
+    }
+    else if what==2 {
+        if !b.testing && !sure(b,"Vill du ta bort $name? Allt som tillägget har sparat i VYRE raderas. Det går inte att ångra.","Tillägg") { return }
+        b.extras[k].gone=true
+        close_box(mut b)
+        save_extras(b)
+        sync_extras(mut b)
+        publish(mut b)
+        redraw(b)
+        tell(mut b,if b.synced {"$name är borttaget"} else {"$name tas bort när nästa sida öppnas"})
+    }
+    else if what==3 {
+        let own=program_folder()
+        for e in list_dir("$own\\tillagg") {
+            let place=e.name.clone()
+            let from="$own\\tillagg\\$place"
+            if e.dir && slug_of(plugin_name(from,manifest_of(from)))==b.extras[k].slug { finish_add(mut b,from); return }
+        }
+        tell(mut b,"Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp.")
+    }
+}
+fn finish_add(mut b:Browser,from:str) needs { Sys } {
+    let trouble=add_extra(mut b,from,true)
+    if !trouble.is_empty() { tell(mut b,trouble); return }
+    sync_extras(mut b)
+    publish(mut b)
+    redraw(b)
+    tell(mut b,"Tillägget är tillagt")
+}
+fn on_extra_gone(mut b:Browser,k:u64,hr:i32) needs { Sys } {
+    if k>=b.extras.len() || !b.extras[k].gone { return }
+    if hr<0 { tell(mut b,"Tillägget kunde inte tas bort. Starta om VYRE och försök igen."); return }
+    b.extras[k].id=""
+    save_extras(b)
+    drop_folder(extra_home(b,k))
+}
+fn ask_add(mut b:Browser) needs { Sys } {
+    let from=choose_folder(b,"Välj mappen med tillägget")
+    if from.is_empty() { return }
+    let json=manifest_of(from)
+    let p=plugin_read(json)
+    let name=plugin_name(from,json)
+    let reach=plugin_reach(json)
+    if p.third && !b.testing && !sure(b,"Vill du lägga till $name ${p.version}? Tillägget kan läsa och ändra det du ser på $reach. Lägg bara till tillägg som du litar på.","Tillägg") { return }
+    finish_add(mut b,from)
+}
+// The usual Windows dialog for choosing a folder.
+fn choose_folder(b:Browser,title:str) -> str needs { Sys } {
+    let c=b.core
+    if b.testing { let f=b.folder.clone(); return read_file("$f\\prov-mapp.txt").trim().clone() }
+    let d:u64=0
+    let _=Sys.com_new(guid_words("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"),0,1,guid_words("d57c7288-d4ad-4768-be02-9d969532d960"),mut d)
+    if d==0 { return "" }
+    let _=com(c,d,9,[0x60])
+    let _=com_write(c,d,17,title)
+    let out=""
+    if com(c,d,3,[b.hwnd])==0 {
+        let item=com_object(c,d,20)
+        put64(c+OUT,0)
+        if com(c,item,5,[0x80058000,c+OUT])==0 {
+            let p=get64(c+OUT)
+            out=text_at(p)
+            if p!=0 { Sys.task_free(p) }
+        }
+        com_drop(c,item)
+    }
+    com_drop(c,d)
+    out
+}
+
+// ------------------------------------------------------------- Clearing web data
+// Extensions keep passwords in the same kind of database as web pages do. The
+// engine can only clear that kind for everybody at once, so it is left out
+// here, and the databases are cleared one site at a time instead.
+// Cookies, cache, downloads, forms, passwords, history, settings, local
+// storage, workers, files and WebSQL.
+const WIPE_KINDS: u64 = 0xbf4d
+fn wipe(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let view=b.tabs[i].view
+    let profile=com_object(c,view,105)
+    let two_=com_as(c,profile,"fa740d4b-5eae-4344-a8ad-74be31925397")
+    com_drop(c,profile)
+    let handler=handler_new(c,ON_CLEARED,b.tabs[i].id)
+    if b.private_mode { let _=com(c,two_,12,[handler]) } else { let _=com(c,two_,10,[WIPE_KINDS,handler]) }
+    handler_drop(handler)
+    com_drop(c,two_)
+    if b.private_mode { return }
+    let f=b.folder.clone()
+    let method=raw_text("Storage.clearDataForStorageKey")
+    for key in storage_keys(read_bytes("$f\\WebView2\\EBWebView\\Default\\WebStorage\\QuotaManager",64000000)) {
+        let args=raw_text("{\"storageKey\":\"$key\",\"storageTypes\":\"all\"}")
+        let _=com(c,view,36,[method,args,0])
+        raw_drop(args)
+    }
+    raw_drop(method)
+}

@@ -1,0 +1,227 @@
+namespace vyre
+
+// Text formats for everything VYRE keeps between runs. One record per line,
+// fields separated by tabs. Reading accepts damaged files and skips what it
+// cannot understand.
+struct Kept {
+    url:str
+    title:str=""
+    scroll:u64=0
+    awake:bool=false
+    trail:Vec<str> =[]
+    at:u64=0
+    folder:u64=0
+}
+struct Session { tabs:Vec<Kept> =[], active:u64=0, folders:Vec<Folder> =[] }
+struct Mark { url:str, title:str }
+struct Visit { url:str, title:str, when:u64=0 }
+struct Settings {
+    theme:str="auto"
+    engine:str="google"
+    memory:str="normal"
+    language:str="sv-SE"
+    tabs:str="en"         // one row, two rows or to the left
+    side:u64=240          // width of the tabs to the left
+    shield:bool=true
+    restore:bool=true
+    paused:Vec<str> =[]
+}
+
+const TAB_CAP: u64 = 1000
+const TRAIL_CAP: u64 = 30
+
+fn clean(s:str,cap:u64) -> str {
+    let out=""
+    for c in s.chars() {
+        if out.len()>=cap { break }
+        if c<32 || c==127 || c==0x2028 || c==0x2029 { continue }
+        out.push(std.text.from_scalar(c))
+    }
+    out
+}
+fn field(parts:[str],i:u64) -> str { if i<parts.len() { parts[i].clone() } else { "" } }
+fn number(s:str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+fn session_write(s:Session) -> str {
+    let active=s.active
+    let out="VYRE 2\naktiv\t$active\n"
+    for f in s.folders {
+        let id=f.id
+        let color=f.color
+        let shut=if f.shut {1u64} else {0u64}
+        let name=clean(f.name,60)
+        out.push("mapp\t$id\t$color\t$shut\t$name\n")
+    }
+    for t in s.tabs {
+        let url=clean(t.url,8000)
+        if url.is_empty() { continue }
+        // Older versions skip lines they do not know.
+        let folder=t.folder
+        if folder!=0 { out.push("i\t$folder\n") }
+        let title=clean(t.title,300)
+        let scroll=t.scroll
+        let awake=if t.awake {1u64} else {0u64}
+        let at=t.at
+        out.push("flik\t$url\t$title\t$scroll\t$awake\t$at")
+        for v in t.trail {
+            let u=clean(v,8000)
+            out.push("\t$u")
+        }
+        out.push("\n")
+    }
+    out
+}
+fn session_read(text:str) -> Session {
+    let s=Session {}
+    let lines=text.lines()
+    if lines.len()==0 || lines[0].trim()!="VYRE 2" { return s }
+    let folder:u64=0
+    for i in 1..lines.len() {
+        let p=lines[i].split("\t")
+        if p[0]=="aktiv" { s.active=number(field(p,1)); continue }
+        if p[0]=="mapp" {
+            let id=number(field(p,1))
+            if id!=0 && s.folders.len()<200 { s.folders.push(Folder { id, name:field(p,4), color:number(field(p,2))%8, shut:field(p,3)=="1" }) }
+            continue
+        }
+        if p[0]=="i" { folder=number(field(p,1)); continue }
+        if p[0]!="flik" || p.len()<6 || p[1].is_empty() || s.tabs.len()>=TAB_CAP { continue }
+        let trail:Vec<str> = []
+        for k in 6..p.len() { if trail.len()<TRAIL_CAP { trail.push(p[k].clone()) } }
+        let at=number(p[5])
+        if at>=trail.len() { trail=[]; at=0 }
+        s.tabs.push(Kept { url:p[1].clone(), title:p[2].clone(), scroll:number(p[3]), awake:p[4]=="1", trail, at, folder })
+        folder=0
+    }
+    if s.active>=s.tabs.len() { s.active=0 }
+    s
+}
+
+fn tab_layouts() -> Vec<str> { ["en","två","vänster"] }
+fn settings_write(s:Settings) -> str {
+    let tabs=s.tabs.clone()
+    let side=s.side
+    let theme=s.theme.clone()
+    let engine=s.engine.clone()
+    let memory=s.memory.clone()
+    let language=s.language.clone()
+    let shield=if s.shield {"på"} else {"av"}
+    let restore=if s.restore {"på"} else {"av"}
+    let paused=std.text.join(s.paused," ")
+    "flikar=$tabs\nsidbredd=$side\ntema=$theme\nsök=$engine\nminne=$memory\nspråk=$language\nshield=$shield\nåterställ=$restore\npausade=$paused\n"
+}
+fn is_language(s:str) -> bool {
+    let b:[u8]=s
+    if b.len()<2 || b.len()>12 { return false }
+    for c in b { if !std.text.is_ascii_alnum(c) && c!=45 { return false } }
+    true
+}
+fn settings_read(text:str) -> Settings {
+    let s=Settings {}
+    for line in text.lines() {
+        let at=line.find("=") ?? line.len()
+        if at==line.len() { continue }
+        let key=cut(line,0,at)
+        let v=line[at+1..line.len()].trim().clone()
+        if key=="tema" && (v=="ljust" || v=="mörkt" || v=="auto") { s.theme=v }
+        else if key=="sök" && engines().contains(v) { s.engine=v }
+        else if key=="minne" && memory_levels().contains(v) { s.memory=v }
+        else if key=="flikar" && tab_layouts().contains(v) { s.tabs=v }
+        else if key=="sidbredd" && number(v)!=0 { s.side=std.num.max(52,std.num.min(480,number(v))) }
+        else if key=="språk" && is_language(v) { s.language=v }
+        else if key=="shield" { s.shield=v!="av" }
+        else if key=="återställ" { s.restore=v!="av" }
+        else if key=="pausade" {
+            for site in v.split(" ") {
+                let r=rule_of(site)
+                if !r.host.is_empty() && s.paused.len()<200 { s.paused.push(r.host.clone()) }
+            }
+        }
+    }
+    s
+}
+
+fn marks_write(m:[Mark]) -> str {
+    let out=""
+    for x in m {
+        let u=clean(x.url,8000)
+        let t=clean(x.title,300)
+        out.push("$u\t$t\n")
+    }
+    out
+}
+fn marks_read(text:str) -> Vec<Mark> {
+    let out:Vec<Mark> = []
+    for line in text.lines() {
+        let p=line.split("\t")
+        if p[0].is_empty() || out.len()>=2000 { continue }
+        out.push(Mark { url:p[0].clone(), title:field(p,1) })
+    }
+    out
+}
+
+fn visit_line(v:Visit) -> str {
+    let when=v.when
+    let u=clean(v.url,2000)
+    let t=clean(v.title,200)
+    "$when\t$u\t$t\n"
+}
+// Oldest first in the file, newest first in memory, each address once.
+fn visits_read(text:str,cap:u64) -> Vec<Visit> {
+    let out:Vec<Visit> = []
+    let seen:Set<str> = Set.new()
+    let lines=text.lines()
+    let i=lines.len()
+    while i>0 && out.len()<cap {
+        i=i-1
+        let p=lines[i].split("\t")
+        if p.len()<2 || p[1].is_empty() || number(p[0])==0 { continue }
+        if !seen.insert(p[1].clone()) { continue }
+        out.push(Visit { url:p[1].clone(), title:field(p,2), when:number(p[0]) })
+    }
+    out
+}
+
+// ---------------------------------------------------- Suggestions while typing
+// Every word has to occur. The beginning of a host or title counts most, and
+// a recent visit counts more than an old one.
+fn score(words:[str],url:str,title:str) -> u64 {
+    if words.is_empty() { return 1 }
+    let place=lower(display(url))
+    let name=lower(title)
+    let sum:u64=0
+    for w in words {
+        if place.starts_with(w) { sum=sum+60 }
+        else if name.starts_with(w) { sum=sum+40 }
+        else if name.contains(" $w") || place.contains(".$w") || place.contains("/$w") { sum=sum+20 }
+        else if place.contains(w) || name.contains(w) { sum=sum+8 }
+        else { return 0 }
+    }
+    sum
+}
+fn words_of(q:str) -> Vec<str> {
+    let out:Vec<str> = []
+    for w in lower(q).split(" ") { if !w.is_empty() { out.push(w.clone()) } }
+    out
+}
+
+// The addresses before and after the current one, from the answer of
+// Page.getNavigationHistory.
+struct Trail { urls:Vec<str> =[], at:u64=0 }
+fn trail_read(json:str) -> Trail {
+    let t=Trail {}
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    let .Some(list)=root.get_view("entries") else { return t }
+    let current:u64=0
+    if root.get_view("currentIndex") is .Some(v) { current=v.as_u64() ?? 0 }
+    let from=if current>=TRAIL_CAP-1 { current+2-TRAIL_CAP } else { 0 }
+    for i in from..std.num.min(list.len(),from+TRAIL_CAP) {
+        let .Some(entry)=list.at_view(i) else { return Trail {} }
+        let url=""
+        if entry.get_view("url") is .Some(u) { url=u.as_str() ?? "" }
+        if i==current { t.at=t.urls.len() }
+        t.urls.push(url)
+    }
+    if t.at>=t.urls.len() { return Trail {} }
+    t
+}

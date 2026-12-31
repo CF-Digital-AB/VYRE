@@ -1,0 +1,65 @@
+namespace vyre
+
+priv fn awake(idle:u64) -> Look { Look { life:.Awake, idle } }
+
+test "a hundred tabs end up with five that hold a page" {
+    let tabs:Vec<Look> = []
+    for i in 0..100 { tabs.push(Look { life:.Awake, idle:i+1 }) }
+    tabs[0].active=true
+    let steps=plan(tabs,5,100000)
+    let away:u64=0
+    for s in steps {
+        if s.act==.PutAway { away=away+1; assert s.tab>=5 }
+    }
+    assert away==95
+}
+test "sound, calls, typed text and pinned tabs stay" {
+    let tabs=[
+        Look { life:.Awake, active:true },
+        Look { life:.Awake, idle:900, sound:true },
+        Look { life:.Awake, idle:900, unsaved:true },
+        Look { life:.Awake, idle:900, keep:true },
+        Look { life:.Asleep, idle:5 },
+    ]
+    let steps=plan(tabs,1,100000)
+    assert steps.len()==2
+    assert steps[0]==Step { tab:4, act:.PutAway }
+    assert steps[1]==Step { tab:2, act:.Sleep }
+}
+test "the tab shown longest ago leaves first" {
+    let tabs=[awake(30),awake(200),awake(100),Look { life:.Awake, active:true }]
+    let steps=plan(tabs,3,100000)
+    assert steps[0]==Step { tab:1, act:.PutAway }
+}
+test "a page that is still loading is left alone for a while" {
+    let t=Look { life:.Awake, idle:20, loading:true }
+    assert !may_sleep(t) && !may_leave(t)
+    assert may_leave(Look { idle:60, ..t })
+}
+test "nothing happens to a tab without a page" {
+    let tabs=[Look {},Look { idle:99999 },Look { life:.Awake, active:true }]
+    assert plan(tabs,1,10).is_empty()
+}
+test "a full computer lowers the limit" {
+    assert pressed_limit(12,50)==12
+    assert pressed_limit(12,90)==2
+    assert pressed_limit(1,90)==1
+    assert pressed_limit(5,96)==1
+}
+test "no plan ever touches a protected tab" (seed:u64,mut random:std.Tape) {
+    let tabs:Vec<Look> = []
+    let n=random.pick(40)+1
+    for i in 0..n {
+        let k=random.pick(4)
+        tabs.push(Look {
+            life:if k==0 {.Away} else if k==1 {.Opening} else if k==2 {.Awake} else {.Asleep},
+            active:i==0, loading:random.pick(5)==0, sound:random.pick(5)==0,
+            unsaved:random.pick(5)==0, keep:random.pick(8)==0, idle:random.pick(4000)
+        })
+    }
+    for s in plan(tabs,random.pick(6),random.pick(3000)+60) {
+        let t=tabs[s.tab]
+        assert !t.active && !t.sound && !t.keep
+        assert s.act==.Sleep || !t.unsaved
+    }
+}

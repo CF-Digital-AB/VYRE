@@ -1,0 +1,62 @@
+namespace vyre
+
+test "a session comes back as it was saved" {
+    let s=Session { active:1 }
+    s.tabs.push(Kept { url:"https://svt.se/", title:"SVT\tNyheter\n", scroll:1200, trail:["https://a.se/","https://svt.se/"], at:1 })
+    s.tabs.push(Kept { url:"https://youtube.com/watch?v=1", title:"Räksmörgås 🎬", awake:true })
+    let r=session_read(session_write(s))
+    assert r.tabs.len()==2 && r.active==1
+    assert r.tabs[0].title=="SVTNyheter" && r.tabs[0].scroll==1200 && r.tabs[0].at==1
+    assert r.tabs[0].trail==["https://a.se/","https://svt.se/"]
+    assert r.tabs[1].awake && r.tabs[1].title=="Räksmörgås 🎬" && r.tabs[1].trail.is_empty()
+}
+test "a damaged session gives what can be read" {
+    assert session_read("").tabs.is_empty()
+    assert session_read("annat\nflik\thttps://a.se\t\t0\t0\t0").tabs.is_empty()
+    let r=session_read("VYRE 2\naktiv\t99\nflik\nflik\thttps://a.se\tA\tx\t0\t7\thttps://b.se\n\u{0}\u{1}\nflik\t\t\t\t\t\n")
+    assert r.tabs.len()==1 && r.active==0 && r.tabs[0].at==0 && r.tabs[0].trail.is_empty()
+}
+test "settings survive and unknown values fall back" {
+    let s=Settings { theme:"mörkt", engine:"duckduckgo", memory:"snål", shield:false, paused:["svt.se"] }
+    let r=settings_read(settings_write(s))
+    assert r.theme=="mörkt" && r.engine=="duckduckgo" && r.memory=="snål" && !r.shield && r.restore
+    assert r.paused==["svt.se"]
+    let d=settings_read("tema=rosa\nminne=allt\nspråk=../x\nsök=x\nskräp\npausade='];alert(1)//\n")
+    assert d.theme=="auto" && d.memory=="normal" && d.language=="sv-SE" && d.engine=="google" && d.shield && d.paused.is_empty()
+}
+test "history is read newest first without repeats" {
+    let text=visit_line(Visit { url:"https://a.se", title:"A", when:1 })
+    text.push(visit_line(Visit { url:"https://b.se", title:"B", when:2 }))
+    text.push(visit_line(Visit { url:"https://a.se", title:"A igen", when:3 }))
+    let v=visits_read(text,10)
+    assert v.len()==2 && v[0].title=="A igen" && v[1].url=="https://b.se"
+    assert visits_read(text,1).len()==1
+}
+test "suggestions need every word and prefer the beginning" {
+    let host=score(words_of("svt"),"https://www.svt.se/","Nyheter")
+    let title=score(words_of("svt"),"https://example.com/","Se på SVT")
+    assert host>title && title>0
+    assert score(words_of("svt väder"),"https://www.svt.se/","Nyheter")==0
+    assert score(words_of("svt väder"),"https://www.svt.se/vader","Väder")>0
+}
+test "the back list is taken from the engine" {
+    let t=trail_read("{\"currentIndex\":1,\"entries\":[{\"id\":1,\"url\":\"https://a.se/\"},{\"id\":2,\"url\":\"https://b.se/\"},{\"id\":3,\"url\":\"https://c.se/\"}]}")
+    assert t.urls==["https://a.se/","https://b.se/","https://c.se/"] && t.at==1
+    assert trail_read("inte json").urls.is_empty()
+    assert trail_read("{\"currentIndex\":9,\"entries\":[]}").urls.is_empty()
+}
+test "bookmarks keep their order" {
+    let m=marks_read(marks_write([Mark { url:"https://b.se", title:"B" },Mark { url:"https://a.se", title:"A" }]))
+    assert m.len()==2 && m[0].title=="B" && m[1].url=="https://a.se"
+}
+test "folders come back with their tabs" {
+    let s=Session { folders:[Folder { id:3, name:"Jobb", color:4, shut:true }] }
+    s.tabs.push(Kept { url:"https://a.se/" })
+    s.tabs.push(Kept { url:"https://b.se/", folder:3 })
+    s.tabs.push(Kept { url:"https://c.se/" })
+    let r=session_read(session_write(s))
+    assert r.folders.len()==1 && r.folders[0].name=="Jobb" && r.folders[0].color==4 && r.folders[0].shut
+    assert r.tabs.len()==3 && r.tabs[0].folder==0 && r.tabs[1].folder==3 && r.tabs[2].folder==0
+    let v=settings_read(settings_write(Settings { tabs:"vänster", side:300 }))
+    assert v.tabs=="vänster" && v.side==300 && settings_read("flikar=x\nsidbredd=9999").side==480
+}

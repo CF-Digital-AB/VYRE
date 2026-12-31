@@ -1,0 +1,178 @@
+namespace vyre
+
+// Shield stops requests to advertising and tracking servers. The web engine
+// only asks us about addresses that match one of these rules, so ordinary
+// traffic never waits for the browser window.
+//
+// A rule is a host, which covers its subdomains, or a host and the beginning
+// of a path. A host never blocks its own site.
+fn shield_rules() -> Vec<str> {
+    [
+        // Advertising exchanges and servers
+        "doubleclick.net","googlesyndication.com","googleadservices.com","googletagservices.com","adservice.google.com",
+        "google.com/pagead/","google.se/pagead/","google.com/ads/","youtube.com/pagead/","youtube.com/api/stats/ads","youtube.com/get_midroll_info",
+        "imasdk.googleapis.com/js/sdkloader/ima3_dai","fundingchoicesmessages.google.com","2mdn.net","admob.com","app-measurement.com",
+        "adnxs.com","adnxs-simple.com","adsafeprotected.com","adsrvr.org","adform.net","adformdsp.net","adition.com","adtech.de","adtechus.com",
+        "advertising.com","adcolony.com","addthis.com","addthisedge.com","adroll.com","adsymptotic.com","adtelligent.com","adkernel.com","admixer.net",
+        "adgrx.com","adhigh.net","adition.net","adman.gr","admanmedia.com","admedo.com","admeld.com","adotmob.com","adscale.de","adspirit.de","adswizz.com",
+        "adsninja.ca","adthrive.com","adtng.com","advangelists.com","adventori.com","adyoulike.com","adzerk.net","aniview.com","amazon-adsystem.com",
+        "aaxads.com","aaxdetect.com","ad-delivery.net","ad-score.com","ad.gt","ad4m.at","adapex.io","adentifi.com","adblade.com","adbutler.com",
+        "applovin.com","applvn.com","appnexus.com","atdmt.com","bidswitch.net","bidr.io","betweendigital.com","bluekai.com","bttrack.com","buysellads.com",
+        "buysellads.net","carbonads.com","carbonads.net","casalemedia.com","clickadu.com","clickaine.com","connatix.com","connectad.io","contextweb.com",
+        "criteo.com","criteo.net","crwdcntrl.net","deployads.com","districtm.io","dotomi.com","doubleverify.com","dtscout.com","e-planning.net","emxdgt.com",
+        "eskimi.com","everesttech.net","exelator.com","exoclick.com","exosrv.com","exponential.com","eyeota.net","flashtalking.com","freewheel.tv","fwmrm.net",
+        "gammaplatform.com","genieesspv.jp","gumgum.com","hilltopads.net","id5-sync.com","improvedigital.com","indexww.com","innovid.com","inmobi.com",
+        "insightexpressai.com","intentmedia.net","ipredictive.com","juicyads.com","kargo.com","kueezrtb.com","lijit.com","liadm.com","liftoff.io","livejasmin.com",
+        "lkqd.net","loopme.me","mads.amazon-adsystem.com","magsrv.com","media.net","media6degrees.com","mediavine.com","mgid.com","mfadsrvr.com","moatads.com",
+        "mopub.com","mookie1.com","nativo.com","ntv.io","nexac.com","onetag-sys.com","onclickads.net","onclickalgo.com","openx.net","outbrain.com","outbrainimg.com",
+        "owneriq.net","pangle.io","permutive.com","permutive.app","playwire.com","popads.net","popcash.net","popmyads.com","postrelease.com","primis.tech",
+        "programmaticx.ai","propellerads.com","propeller-tracking.com","pub.network","pubmatic.com","pubmine.com","pulsepoint.com","quantcast.com","quantserve.com",
+        "revcontent.com","rfihub.com","richaudience.com","rlcdn.com","rtbhouse.com","rtmark.net","rubiconproject.com","scorecardresearch.com","seedtag.com",
+        "serving-sys.com","sharethis.com","sharethrough.com","simpli.fi","sitescout.com","smaato.net","smadex.com","smartadserver.com","smartclip.net","sonobi.com",
+        "spotx.tv","spotxchange.com","springserve.com","stackadapt.com","steelhousemedia.com","stickyadstv.com","supersonicads.com","synacor.com","taboola.com",
+        "taboolasyndication.com","tapad.com","tappx.com","teads.tv","telaria.com","themoneytizer.com","tpmn.co.kr","trafficjunky.net","trafficstars.com","tremorhub.com",
+        "triplelift.com","3lift.com","tribalfusion.com","tsyndicate.com","turn.com","undertone.com","unityads.unity3d.com","unrulymedia.com","vdopia.com","vidazoo.com",
+        "videohub.tv","viralize.tv","vungle.com","w55c.net","yieldlab.net","yieldlove.com","yieldmo.com","yieldoptimizer.com","zedo.com","zemanta.com","zeotap.com",
+        // Nordic networks
+        "adnami.io","adtoma.com","cxense.com","emediate.eu","emediate.dk","emediate.se","tradedoubler.com","widespace.com","strossle.it","strossle.com","bannerflow.com",
+        "bannerflow.net","schibsted-cdn.com/ads/","holid.io","relevant-digital.com","concept.dk","lwadm.com","lwadm.net","kameleoon.eu","brandmetrics.com","leeads.se",
+        // Measurement and tracking
+        "google-analytics.com","ssl.google-analytics.com","analytics.google.com","stats.g.doubleclick.net","hotjar.com","hotjar.io","fullstory.com","mouseflow.com",
+        "crazyegg.com","clicktale.net","contentsquare.net","luckyorange.com","luckyorange.net","inspectlet.com","smartlook.com","logrocket.io","lr-ingest.io",
+        "mixpanel.com","amplitude.com","segment.io","segment.com","heap.io","heapanalytics.com","kissmetrics.com","chartbeat.com","chartbeat.net","parsely.com",
+        "parse.ly","newrelic.com/nr-","nr-data.net","demdex.net","omtrdc.net","2o7.net","branch.io","adjust.com","appsflyer.com","kochava.com","singular.net",
+        "bat.bing.com","clarity.ms","ads.linkedin.com","px.ads.linkedin.com","snap.licdn.com","analytics.tiktok.com","ads-api.tiktok.com","ads.tiktok.com",
+        "connect.facebook.net/signals/","facebook.com/tr","facebook.com/tr/","an.facebook.com","pixel.facebook.com","ads-twitter.com","analytics.twitter.com",
+        "ads-api.twitter.com","static.ads-twitter.com","ads.pinterest.com","ct.pinterest.com","tr.snapchat.com","sc-static.net/scevent","events.reddit.com",
+        "alb.reddit.com","redditstatic.com/ads/","ads.yahoo.com","analytics.yahoo.com","gemini.yahoo.com","mc.yandex.ru","an.yandex.ru","top-fwz1.mail.ru",
+        "statcounter.com","histats.com","clicky.com","getclicky.com","woopra.com","matomo.cloud","piwik.pro","trackjs.com","bounceexchange.com","bouncex.net",
+        "krxd.net","agkn.com","adsco.re","tynt.com","33across.com","acuityplatform.com","adentifi.net","audrte.com","bkrtx.com","truoptik.com","tvsquared.com",
+        "intentiq.com","pippio.com","lotame.com","ml314.com","narrativ.com","nrich.ai","onaudience.com","semasio.net","sift.com","skimresources.com","viglink.com",
+        "zqtk.net","coinhive.com","coin-hive.com","crypto-loot.com","webminepool.com"
+    ]
+}
+
+struct Rule { host:str, path:str="" }
+fn rule_of(line:str) -> Rule {
+    let v=line.trim().clone()
+    let at=v.find("/") ?? v.len()
+    let host=lower(cut(v,0,at))
+    if !host.contains(".") || host.contains("*") || host.contains(" ") || host.starts_with(".") { return Rule { host:"" } }
+    for c in host.chars() { if c>=128 || (!std.text.is_ascii_alnum(c.to_u8()) && c!=45 && c!=46 && c!=95) { return Rule { host:"" } } }
+    Rule { host, path:if at+1>=v.len() {""} else {cut(v,at,v.len())} }
+}
+// What the web engine is asked to look for. It is wider than the rule on
+// purpose. shield_blocks decides.
+fn rule_pattern(r:Rule) -> str {
+    let h=r.host.clone()
+    let p=r.path.clone()
+    if p.is_empty() { "*://*$h/*" } else { "*://*$h$p*" }
+}
+
+struct Shield { rules:Map<str,Vec<str>> }
+fn shield_new(extra:str) -> Shield {
+    let s=Shield { rules:Map.new() }
+    for line in shield_rules() { shield_add(mut s,rule_of(line)) }
+    let n:u64=0
+    for line in extra.lines() {
+        if line.starts_with("!") || line.starts_with("#") || n>=2000 { continue }
+        let r=rule_of(line)
+        if !r.host.is_empty() { n=n+1; shield_add(mut s,r) }
+    }
+    s
+}
+fn shield_add(mut s:Shield,r:Rule) {
+    if r.host.is_empty() { return }
+    let paths=s.rules.lookup(r.host) ?? []
+    if !paths.contains(r.path) { paths.push(r.path.clone()) }
+    s.rules.insert(r.host.clone(),move paths)
+}
+fn shield_patterns(s:Shield) -> Vec<str> {
+    let out:Vec<str> = []
+    for h in s.rules.keys_view() {
+        let paths=s.rules.lookup(h) ?? []
+        for p in paths { out.push(rule_pattern(Rule { host:h.clone(), path:p.clone() })) }
+    }
+    out
+}
+
+fn path_of(url:str) -> str {
+    let at=url.find("://") ?? url.len()
+    if at+3>=url.len() { return "/" }
+    let b:[u8]=url
+    for i in at+3..b.len() {
+        if b[i]==47 { return cut(url,i,url.len()) }
+        if b[i]==63 || b[i]==35 { return "/" }
+    }
+    "/"
+}
+
+fn shield_blocks(s:Shield,url:str,page:str) -> bool {
+    let host=host_of(url)
+    if host.is_empty() { return false }
+    let own=site_of(host_of(page))
+    let path=path_of(url)
+    let name=host.clone()
+    while name.contains(".") {
+        let paths=s.rules.lookup(name) ?? []
+        for p in paths {
+            if p.is_empty() { if site_of(name)!=own { return true } }
+            else if path.starts_with(p) { return true }
+        }
+        let dot=name.find(".") ?? 0
+        name=cut(name,dot+1,name.len())
+    }
+    false
+}
+
+// ------------------------------------------------------------- Page scripts
+// Runs before the scripts of the page. It tells the browser when closing the
+// page would lose something. A page can send the same words itself, which at
+// most lets it stay in memory.
+const WATCH: str = r#"(()=>{if(window!==window.top||window.__vyre)return;Object.defineProperty(window,'__vyre',{value:1});
+const post=window.chrome&&chrome.webview?chrome.webview.postMessage.bind(chrome.webview):null;if(!post)return;let form=0,game=0;
+addEventListener('input',e=>{const t=e.target;if(form||!e.isTrusted||!t)return;const k=(t.type||'').toLowerCase();
+if(k==='search'||k==='password'||k==='checkbox'||k==='radio'||k==='range'||t.getAttribute&&/search|combobox/.test((t.getAttribute('role')||'')+(t.name||'')+(t.getAttribute('aria-label')||'').toLowerCase()))return;
+const v=t.isContentEditable?t.textContent:t.value;if(v&&v.length>3&&(t.isContentEditable||t.tagName==='TEXTAREA'||t.form&&t.form.elements.length>2)){form=1;post('form')}},true);
+addEventListener('mousedown',e=>{if(e.isTrusted&&(e.button===1||e.button===0&&e.ctrlKey&&!e.shiftKey))post('bakom')},true);addEventListener('submit',()=>{form=0;post('klar')},true);
+const play=()=>{if(!game){game=1;post('spel')}};const media=new Set();let loud=false;const hear=e=>{const m=e.target;if(m instanceof HTMLMediaElement){media.add(m);let on=false;for(const x of media)if(!x.paused&&!x.ended&&!x.muted&&x.volume>0)on=true;else media.delete(x);if(on!==loud){loud=on;post(on?'media':'tyst')}}};
+for(const k of ['play','playing','pause','ended','emptied','volumechange'])document.addEventListener(k,hear,true);document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement)play()});addEventListener('gamepadconnected',play)})();"#
+
+// Leaves room for the page where Shield stopped an advertisement.
+const TIDY: str = r#"(()=>{const css='ins.adsbygoogle,[id^="google_ads_iframe"],[id^="div-gpt-ad"],[id^="taboola-"],.OUTBRAIN,.trc_related_container,[data-ad-slot]:empty,amp-ad{display:none!important}';
+const put=()=>{const s=document.createElement('style');s.textContent=css;(document.head||document.documentElement).appendChild(s)};
+if(document.documentElement)put();else new MutationObserver((m,o)=>{if(document.documentElement){o.disconnect();put()}}).observe(document,{childList:true})})();"#
+
+// YouTube sends its advertisements in the same answers as the video. The
+// answers are cleaned before the player reads them. If one still starts, it
+// is muted and skipped.
+const TUBE: str = r#"(()=>{if(!/(^|\.)(youtube|youtube-nocookie)\.com$/.test(location.hostname))return;
+const keys=['adPlacements','adSlots','playerAds','adBreakHeartbeatParams'];
+const cut=o=>{if(o&&typeof o==='object'){for(const k of keys)if(k in o)delete o[k];if(o.playerResponse&&typeof o.playerResponse==='object')cut(o.playerResponse);if(Array.isArray(o))for(const x of o)if(x&&x.playerResponse)cut(x.playerResponse)}return o};
+const parse=JSON.parse;JSON.parse=function(){return cut(parse.apply(this,arguments))};
+const json=Response.prototype.json;Response.prototype.json=function(){return json.apply(this,arguments).then(cut)};
+let first;try{Object.defineProperty(window,'ytInitialPlayerResponse',{configurable:true,get(){return first},set(v){first=cut(v)}})}catch(e){}
+const css='ytd-ad-slot-renderer,ytd-rich-item-renderer:has(ytd-ad-slot-renderer),ytd-in-feed-ad-layout-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,#masthead-ad,#player-ads,ytd-player-legacy-desktop-watch-ads-renderer,.ytp-ad-overlay-container,.ytp-ad-image-overlay{display:none!important}';
+const start=()=>{const s=document.createElement('style');s.textContent=css;document.documentElement.appendChild(s);let quiet=false;
+setInterval(()=>{const p=document.querySelector('.html5-video-player.ad-showing');const v=p&&p.querySelector('video');if(v){if(!v.muted){v.muted=true;quiet=true}
+if(isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-.2)v.currentTime=v.duration-.1;const b=p.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');if(b)b.click()}
+else if(quiet){const m=document.querySelector('.html5-video-player video');if(m)m.muted=false;quiet=false}},400)};
+if(document.documentElement)start();else addEventListener('DOMContentLoaded',start,{once:true})})();"#
+
+fn page_script(shield:bool,paused:[str]) -> str {
+    let out=WATCH.clone()
+    out.push(HELP)
+    if !shield { return out }
+    // A paused site gets the page exactly as it was sent.
+    let list=""
+    for i in 0..paused.len() {
+        if i>0 { list.push(",") }
+        let p=paused[i].clone()
+        list.push("'$p'")
+    }
+    out.push("(()=>{const h=location.hostname;if([$list].some(s=>h===s||h.endsWith('.'+s)))return;")
+    out.push(TIDY)
+    out.push(TUBE)
+    out.push("})();")
+    out
+}

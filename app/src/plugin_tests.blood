@@ -1,0 +1,39 @@
+namespace vyre
+
+const SAMPLE: str = r#"{"manifest_version":3,"name":"__MSG_n__","version":"0.1.15","icons":{"16":"icons/16.png","48":"/icons/48.png"},
+"action":{"default_popup":"popup.html"},"background":{"service_worker":"js/background.js","type":"module"},"permissions":["storage"]}"#
+
+test "the manifest gives what VYRE shows" {
+    let p=plugin_read(SAMPLE)
+    assert p.third && p.version=="0.1.15" && p.popup=="popup.html" && p.icon=="icons/48.png" && p.worker=="js/background.js" && p.module
+    assert message_key(p.name)=="n" && message_text("{\"n\":{\"message\":\"Mitt tillägg\"}}","n")=="Mitt tillägg"
+    assert !plugin_read("skräp").third && plugin_read("{\"action\":{\"default_popup\":\"../../x.html\"}}").popup.is_empty()
+}
+test "the helper starts before the extension's own worker" {
+    let m=plugin_adapted(SAMPLE,"prov")
+    let p=plugin_read(m)
+    assert p.worker=="js/vyre-worker.js" && p.module && p.version=="0.1.15" && m.contains("\"permissions\":[\"storage\"]")
+    assert plugin_adapted(m,"annat")==m && m.contains("\"key\":\"VllSRSBwcm92\"") && base64("ab")=="YWI=" && base64("a")=="YQ=="
+    assert worker_text(plugin_read(SAMPLE))=="import \"./vyre-help.js\";\nimport \"./background.js\";\n"
+    assert worker_text(Plugin { worker:"b.js" })=="importScripts(\"vyre-help.js\",\"b.js\");\n"
+    assert plugin_adapted("{\"key\":\"k\"}","x")=="{\"key\":\"k\"}"
+}
+test "the user is told what an extension can read" {
+    assert plugin_reach(SAMPLE)=="inga webbplatser"
+    assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}")=="vissa webbplatser"
+    assert plugin_reach("{\"host_permissions\":[\"https://*/*\"]}")=="alla webbplatser" && plugin_reach("skräp")=="inga webbplatser"
+}
+test "the list of extensions survives" {
+    let l=extras_read(extras_write([Extra { slug:"cf-auth-pass", version:"0.1.15", id:"abc", on:false, w:380, h:9000 }]))
+    assert l.len()==1 && l[0].slug=="cf-auth-pass" && l[0].id=="abc" && !l[0].on && !l[0].gone && l[0].w==380 && l[0].h==600
+    assert extras_read("VYRE tillägg 1\n..\\x\t1\t\t1\t0\n\n").is_empty()
+}
+test "versions are compared as numbers" {
+    assert newer("0.1.16","0.1.15") && newer("0.10","0.9") && newer("1","0.9.9") && !newer("0.1.15","0.1.15") && !newer("0.1","0.1.1")
+    assert slug_of("CF-AUTH-PASS")=="cf-auth-pass" && slug_of("  Åäö!  ")=="tillagg" && slug_of("Min  sak 2")=="min-sak-2"
+}
+test "clearing web data never points at an extension" {
+    let list="skräp\u{1}https://www.youtube.com/_default\u{2}http://127.0.0.1:8080/127.0.0.1_default\u{0}chrome-extension://abc/_default http://127.0.0.1:8080/_default\u{3}https://a.se/^0https://b.se_default\u{0}https://www.youtube.com/_default https://utan.se/"
+    assert storage_keys(list)==["https://www.youtube.com/","http://127.0.0.1:8080/","https://a.se/^0https://b.se"]
+    assert storage_keys("").is_empty()
+}

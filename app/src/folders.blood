@@ -1,0 +1,102 @@
+namespace vyre
+
+// A folder keeps tabs together. The tabs of a folder always lie next to each
+// other in the list, and a folder without tabs disappears.
+struct Folder { id:u64, name:str, color:u64=0, shut:bool=false }
+
+// What the tab bar shows from left to right, or from top to bottom: the name
+// of a folder, or a tab. `tab` is the first tab when it is a name.
+@derive(Copy, Eq)
+struct Slot { folder:u64=0, tab:u64=0, head:bool=false }
+
+fn folder_colors() -> Vec<str> { ["Blå","Turkos","Grön","Gul","Röd","Rosa","Lila","Grå"] }
+fn folder_color(n:u64) -> u32 {
+    let c:[u32;8]=[0x2f6fb5,0x167965,0x4d7c2c,0xa86d12,0xb23839,0xb34779,0x7a52a5,0x65706d]
+    c[n%8]
+}
+
+fn holds(list:[u64],n:u64) -> bool { for x in list { if x==n { return true } }; false }
+
+// `inside` holds the folder of every tab, 0 for none. The current tab is
+// shown even when its folder is folded, so it never gets lost.
+fn slots_of(inside:[u64],shut:[u64],current:u64) -> Vec<Slot> {
+    let out:Vec<Slot> = []
+    let last:u64=0
+    for i in 0..inside.len() {
+        let f=inside[i]
+        if f!=0 && f!=last { out.push(Slot { folder:f, tab:i, head:true }) }
+        last=f
+        if f==0 || i==current || !holds(shut,f) { out.push(Slot { folder:f, tab:i }) }
+    }
+    out
+}
+
+// Where a slot is drawn: which row, how far in and how wide.
+@derive(Copy, Eq)
+struct Spot { slot:u64, row:u64, x:i32, w:i32 }
+
+// Lays the slots out from `first`. `more` is the width of a second row, or 0.
+fn pack(heads:[bool],first:u64,tab:i32,head:i32,room:i32,more:i32) -> Vec<Spot> {
+    let out:Vec<Spot> = []
+    let row:u64=0
+    let x:i32=0
+    let limit=room
+    for i in first..heads.len() {
+        let w=if heads[i] {head} else {tab}
+        if x+w>limit && x>0 {
+            if row==1 || more==0 { break }
+            row=1
+            x=0
+            limit=more
+        }
+        out.push(Spot { slot:i, row, x, w })
+        x=x+w
+    }
+    out
+}
+// The widest tabs that all fit, but never narrower than `least`.
+fn tab_width(heads:[bool],head:i32,room:i32,more:i32,least:i32,most:i32) -> i32 {
+    let names:i32=0
+    for h in heads { if h { names=names+1 } }
+    let n=heads.len().to_i32()-names
+    if n==0 { return most }
+    if more==0 { return std.num.max(least,std.num.min(most,(room-names*head)/n)) }
+    let w=most
+    while w>least && pack(heads,0,w,head,room,more).len()<heads.len() { w=w-2 }
+    std.num.max(w,least)
+}
+
+// The order that puts the tabs of each folder together where its first tab is.
+fn regroup(inside:[u64]) -> Vec<u64> {
+    let out:Vec<u64> = []
+    let done:Vec<bool> = Vec.filled(inside.len(),false)
+    for i in 0..inside.len() {
+        if done[i] { continue }
+        out.push(i)
+        if inside[i]==0 { continue }
+        for k in i+1..inside.len() {
+            if !done[k] && inside[k]==inside[i] { out.push(k); done[k]=true }
+        }
+    }
+    out
+}
+
+// Moves a whole folder past the tab `target`, or past the folder it is in.
+fn folder_moved(inside:[u64],folder:u64,target:u64) -> Vec<u64> {
+    let own:Vec<u64> = []
+    let rest:Vec<u64> = []
+    for i in 0..inside.len() { if inside[i]==folder { own.push(i) } else { rest.push(i) } }
+    if own.is_empty() || target>=inside.len() || inside[target]==folder { own=[]; for i in 0..inside.len() { own.push(i) }; return own }
+    let after=target>own[0]
+    let at:u64=rest.len()
+    for k in 0..rest.len() {
+        let same=rest[k]==target || inside[target]!=0 && inside[rest[k]]==inside[target]
+        if !same { continue }
+        if after { at=k+1 } else { at=k; break }
+    }
+    let out:Vec<u64> = []
+    for k in 0..at { out.push(rest[k]) }
+    for i in own { out.push(i) }
+    for k in at..rest.len() { out.push(rest[k]) }
+    out
+}

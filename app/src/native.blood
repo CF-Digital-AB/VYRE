@@ -1,0 +1,275 @@
+namespace vyre
+
+// Everything that crosses into Windows is declared here. Structures match the
+// 64-bit Windows ABI. Raw addresses are u64 and are only read or written
+// through the get/put helpers further down.
+@repr(C)
+struct WindowClass {
+    size:u32, style:u32, proc:u64, extra:u64, instance:u64, icon:u64,
+    cursor:u64, background:u64, menu:u64, name:u64, small:u64
+}
+
+extern service Sys {
+    // Memory
+    fn heap() -> u64 = "GetProcessHeap";
+    fn alloc(heap:u64,flags:u32,n:u64) -> u64 = "HeapAlloc";
+    fn free(heap:u64,flags:u32,p:u64) -> i32 = "HeapFree";
+    fn task_alloc(n:u64) -> u64 = "CoTaskMemAlloc";
+    fn task_free(p:u64) = "CoTaskMemFree";
+    fn copy(to:u64,from:u64,n:u64) -> u64 = "memmove";
+    fn load16(@ptr mut to:[u16],from:u64,n:u64) -> u64 = "memmove";
+    fn load8(@ptr mut to:[u8],from:u64,n:u64) -> u64 = "memmove";
+    fn store16(to:u64,@ptr from:[u16],n:u64) -> u64 = "memmove";
+    fn read64(mut to:u64,from:u64,n:u64) -> u64 = "memmove";
+    fn read32(mut to:i32,from:u64,n:u64) -> u64 = "memmove";
+    fn write64(to:u64,from:Cell64,n:u64) -> u64 = "memmove";
+    fn write32(to:u64,from:Cell32,n:u64) -> u64 = "memmove";
+    fn wide_len(p:u64) -> u64 = "wcslen";
+
+    // Fibers. The browser logic and the message pump take turns on one thread.
+    fn to_fiber(param:u64) -> u64 = "ConvertThreadToFiber";
+    fn new_fiber(commit:u64,reserve:u64,flags:u32,start:std.ffi.CFn<fn(u64) -> ()>,param:u64) -> u64 = "CreateFiberEx";
+    fn switch_to(fiber:u64) = "SwitchToFiber";
+    @c_symbol("vyre_pump") fn pump_entry() -> std.ffi.CFn<fn(u64) -> ()>;
+
+    // Windows and messages
+    fn module(name:u64) -> u64 = "GetModuleHandleW";
+    @c_symbol("vyre_window") fn window_entry() -> std.ffi.CFn<fn(u64,u32,u64,u64) -> i64>;
+    fn register(cls:WindowClass) -> u16 = "RegisterClassExW";
+    fn window(ex:u32,@ptr cls:[u16],@ptr title:[u16],style:u32,x:i32,y:i32,w:i32,h:i32,parent:u64,menu:u64,inst:u64,param:u64) -> u64 = "CreateWindowExW";
+    fn destroy(hwnd:u64) -> i32 = "DestroyWindow";
+    fn default_proc(hwnd:u64,msg:u32,wp:u64,lp:u64) -> i64 = "DefWindowProcW";
+    fn get_message(m:u64,hwnd:u64,lo:u32,hi:u32) -> i32 = "GetMessageW";
+    fn translate(m:u64) -> i32 = "TranslateMessage";
+    fn dispatch(m:u64) -> i64 = "DispatchMessageW";
+    fn quit(code:i32) = "PostQuitMessage";
+    fn post(hwnd:u64,m:u32,wp:u64,lp:u64) -> i32 = "PostMessageW";
+    fn send(hwnd:u64,m:u32,wp:u64,lp:u64) -> i64 = "SendMessageW";
+    fn send_text(hwnd:u64,m:u32,wp:u64,@ptr s:[u16]) -> i64 = "SendMessageW";
+    fn send_words(hwnd:u64,m:u32,wp:u64,@ptr s:[u64],flags:u32,ms:u32,mut result:u64) -> i64 = "SendMessageTimeoutW";
+    fn pause(ms:u32) = "Sleep";
+    fn show(hwnd:u64,how:i32) -> i32 = "ShowWindow";
+    fn update(hwnd:u64) -> i32 = "UpdateWindow";
+    fn invalidate(hwnd:u64,rect:u64,erase:i32) -> i32 = "InvalidateRect";
+    fn invalidate_part(hwnd:u64,@ptr rect:[i32],erase:i32) -> i32 = "InvalidateRect";
+    fn begin(hwnd:u64,@ptr mut buf:[u64]) -> u64 = "BeginPaint";
+    fn end(hwnd:u64,@ptr buf:[u64]) -> i32 = "EndPaint";
+    fn client(hwnd:u64,@ptr mut r:[i32]) -> i32 = "GetClientRect";
+    fn bounds(hwnd:u64,@ptr mut r:[i32]) -> i32 = "GetWindowRect";
+    fn place(hwnd:u64,after:u64,x:i32,y:i32,w:i32,h:i32,flags:u32) -> i32 = "SetWindowPos";
+    fn to_screen(hwnd:u64,@ptr mut p:[i32]) -> i32 = "ClientToScreen";
+    fn to_client(hwnd:u64,@ptr mut p:[i32]) -> i32 = "ScreenToClient";
+    fn zoomed(hwnd:u64) -> i32 = "IsZoomed";
+    fn iconic(hwnd:u64) -> i32 = "IsIconic";
+    fn visible(hwnd:u64) -> i32 = "IsWindowVisible";
+    fn set_long(hwnd:u64,i:i32,v:u64) -> u64 = "SetWindowLongPtrW";
+    fn get_long(hwnd:u64,i:i32) -> u64 = "GetWindowLongPtrW";
+    fn get_placement(hwnd:u64,@ptr mut p:[u32]) -> i32 = "GetWindowPlacement";
+    fn set_placement(hwnd:u64,@ptr p:[u32]) -> i32 = "SetWindowPlacement";
+    fn monitor(hwnd:u64,flags:u32) -> u64 = "MonitorFromWindow";
+    fn monitor_info(m:u64,@ptr mut info:[i32]) -> i32 = "GetMonitorInfoW";
+    fn dpi(hwnd:u64) -> u32 = "GetDpiForWindow";
+    fn dpi_aware(ctx:i64) -> i32 = "SetProcessDpiAwarenessContext";
+    fn metric(n:i32,dpi:u32) -> i32 = "GetSystemMetricsForDpi";
+    fn screen_metric(n:i32) -> i32 = "GetSystemMetrics";
+    fn timer(hwnd:u64,id:u64,ms:u32,f:u64) -> u64 = "SetTimer";
+    fn untimer(hwnd:u64,id:u64) -> i32 = "KillTimer";
+    fn key(code:i32) -> i16 = "GetKeyState";
+    fn key_now(code:i32) -> i16 = "GetAsyncKeyState";
+    fn focus(hwnd:u64) -> u64 = "SetFocus";
+    fn focused() -> u64 = "GetFocus";
+    fn foreground() -> u64 = "GetForegroundWindow";
+    fn to_front(hwnd:u64) -> i32 = "SetForegroundWindow";
+    fn capture(hwnd:u64) -> u64 = "SetCapture";
+    fn uncapture() -> i32 = "ReleaseCapture";
+    fn track(@ptr mut t:[u64]) -> i32 = "TrackMouseEvent";
+    fn cursor(inst:u64,id:u64) -> u64 = "LoadCursorW";
+    fn set_cursor(c:u64) -> u64 = "SetCursor";
+    fn icon(inst:u64,id:u64) -> u64 = "LoadIconW";
+    fn set_text(hwnd:u64,@ptr v:[u16]) -> i32 = "SetWindowTextW";
+    fn get_text(hwnd:u64,@ptr mut v:[u16],n:i32) -> i32 = "GetWindowTextW";
+    fn text_len(hwnd:u64) -> i32 = "GetWindowTextLengthW";
+    fn find_window(@ptr cls:[u16],title:u64) -> u64 = "FindWindowW";
+    fn allow_front(pid:u32) -> i32 = "AllowSetForegroundWindow";
+    fn message(hwnd:u64,@ptr text:[u16],@ptr title:[u16],kind:u32) -> i32 = "MessageBoxW";
+    fn dwm(hwnd:u64,key:u32,value:Cell32,n:u32) -> i32 = "DwmSetWindowAttribute";
+    fn dwm_frame(hwnd:u64,@ptr margins:[i32]) -> i32 = "DwmExtendFrameIntoClientArea";
+    fn app_id(@ptr id:[u16]) -> i32 = "SetCurrentProcessExplicitAppUserModelID";
+    fn tidy_edit(hwnd:u64,flags:u32) -> i32 = "SHAutoComplete";
+
+    // GDI
+    fn dc(hwnd:u64) -> u64 = "GetDC";
+    fn release(hwnd:u64,dc:u64) -> i32 = "ReleaseDC";
+    fn buffer(dc:u64) -> u64 = "CreateCompatibleDC";
+    fn drop_buffer(dc:u64) -> i32 = "DeleteDC";
+    fn bitmap(dc:u64,w:i32,h:i32) -> u64 = "CreateCompatibleBitmap";
+    fn blit(dc:u64,x:i32,y:i32,w:i32,h:i32,from:u64,sx:i32,sy:i32,rop:u32) -> i32 = "BitBlt";
+    fn select(dc:u64,o:u64) -> u64 = "SelectObject";
+    fn drop_object(o:u64) -> i32 = "DeleteObject";
+    fn fill(dc:u64,@ptr r:[i32],brush:u64) -> i32 = "FillRect";
+    fn brush(color:u32) -> u64 = "CreateSolidBrush";
+    fn font(height:i32,w:i32,esc:i32,angle:i32,weight:i32,italic:u32,underline:u32,strike:u32,charset:u32,out_type:u32,clip:u32,quality:u32,pitch:u32,@ptr face:[u16]) -> u64 = "CreateFontW";
+    fn text_color(dc:u64,rgb:u32) -> u32 = "SetTextColor";
+    fn back_color(dc:u64,rgb:u32) -> u32 = "SetBkColor";
+    fn back_mode(dc:u64,mode:i32) -> i32 = "SetBkMode";
+    fn text(dc:u64,@ptr s:[u16],n:i32,@ptr mut r:[i32],mode:u32) -> i32 = "DrawTextW";
+    fn text_size(dc:u64,@ptr s:[u16],n:i32,@ptr mut size:[i32]) -> i32 = "GetTextExtentPoint32W";
+    fn sees(dc:u64,@ptr r:[i32]) -> i32 = "RectVisible";
+    fn clip(dc:u64,x:i32,y:i32,u:i32,v:i32) -> i32 = "IntersectClipRect";
+    fn save_dc(dc:u64) -> i32 = "SaveDC";
+    fn restore_dc(dc:u64,n:i32) -> i32 = "RestoreDC";
+
+    // GDI+, for smooth corners and favicons
+    fn plus_start(mut token:u64,@ptr input:[u64],out:u64) -> i32 = "GdiplusStartup";
+    fn plus_stop(token:u64) = "GdiplusShutdown";
+    fn plus_open(dc:u64,mut g:u64) -> i32 = "GdipCreateFromHDC";
+    fn plus_close(g:u64) -> i32 = "GdipDeleteGraphics";
+    fn plus_smooth(g:u64,mode:i32) -> i32 = "GdipSetSmoothingMode";
+    fn plus_offset(g:u64,mode:i32) -> i32 = "GdipSetPixelOffsetMode";
+    fn plus_scaling(g:u64,mode:i32) -> i32 = "GdipSetInterpolationMode";
+    fn plus_shift(g:u64,x:f32,y:f32,order:i32) -> i32 = "GdipTranslateWorldTransform";
+    fn plus_flush(g:u64,how:i32) -> i32 = "GdipFlush";
+    fn plus_brush(argb:u32,mut brush:u64) -> i32 = "GdipCreateSolidFill";
+    fn plus_drop_brush(brush:u64) -> i32 = "GdipDeleteBrush";
+    fn plus_pen(argb:u32,w:f32,unit:i32,mut pen:u64) -> i32 = "GdipCreatePen1";
+    fn plus_drop_pen(pen:u64) -> i32 = "GdipDeletePen";
+    fn plus_caps(pen:u64,start:i32,end:i32,dash:i32) -> i32 = "GdipSetPenLineCap197819";
+    fn plus_path(mode:i32,mut path:u64) -> i32 = "GdipCreatePath";
+    fn plus_drop_path(path:u64) -> i32 = "GdipDeletePath";
+    fn plus_arc(path:u64,x:i32,y:i32,w:i32,h:i32,start:f32,sweep:f32) -> i32 = "GdipAddPathArcI";
+    fn plus_shut(path:u64) -> i32 = "GdipClosePathFigure";
+    fn plus_fill(g:u64,brush:u64,path:u64) -> i32 = "GdipFillPath";
+    fn plus_shape(g:u64,brush:u64,@ptr points:[i32],n:i32,mode:i32) -> i32 = "GdipFillPolygonI";
+    fn plus_lines(g:u64,pen:u64,@ptr points:[i32],n:i32) -> i32 = "GdipDrawLinesI";
+    fn plus_draw_path(g:u64,pen:u64,path:u64) -> i32 = "GdipDrawPath";
+    fn plus_decode(stream:u64,mut image:u64) -> i32 = "GdipCreateBitmapFromStream";
+    fn plus_canvas(w:i32,h:i32,stride:i32,format:i32,bits:u64,mut image:u64) -> i32 = "GdipCreateBitmapFromScan0";
+    fn plus_context(image:u64,mut g:u64) -> i32 = "GdipGetImageGraphicsContext";
+    fn plus_image(g:u64,image:u64,x:i32,y:i32,w:i32,h:i32) -> i32 = "GdipDrawImageRectI";
+    fn plus_drop_image(image:u64) -> i32 = "GdipDisposeImage";
+
+    // COM and WebView2
+    fn com_start(reserved:u64,mode:u32) -> i32 = "CoInitializeEx";
+    fn com_stop() = "CoUninitialize";
+    fn com_new(@ptr class:[u64],outer:u64,place:u32,@ptr id:[u64],mut object:u64) -> i32 = "CoCreateInstance";
+    fn invoke(object:u64,offset:u64,convention:u32,result:u16,n:u32,types:u64,args:u64,out:u64) -> i32 = "DispCallFunc";
+    fn web_version(folder:u64,mut out:u64) -> i32 = "GetAvailableCoreWebView2BrowserVersionString";
+    fn web_start(folder:u64,data:u64,options:u64,handler:u64) -> i32 = "CreateCoreWebView2EnvironmentWithOptions";
+    @c_symbol("vyre_query") fn query_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
+    @c_symbol("vyre_hold") fn hold_entry() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("vyre_drop") fn drop_entry() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("vyre_event") fn event_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
+    @c_symbol("vyre_option_query") fn option_query_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
+    @c_symbol("vyre_option_count") fn option_count_entry() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("vyre_option_args") fn option_args_entry() -> std.ffi.CFn<fn(u64,u64) -> i32>;
+    @c_symbol("vyre_option_language") fn option_language_entry() -> std.ffi.CFn<fn(u64,u64) -> i32>;
+    @c_symbol("vyre_option_version") fn option_version_entry() -> std.ffi.CFn<fn(u64,u64) -> i32>;
+    @c_symbol("vyre_option_no") fn option_no_entry() -> std.ffi.CFn<fn(u64,u64) -> i32>;
+    @c_symbol("vyre_option_yes") fn option_yes_entry() -> std.ffi.CFn<fn(u64,u64) -> i32>;
+    @c_symbol("vyre_option_set") fn option_set_entry() -> std.ffi.CFn<fn(u64,u64) -> i32>;
+
+    // Files, clock and process information
+    fn folder(hwnd:u64,id:i32,token:u64,flags:u32,@ptr mut path:[u16]) -> i32 = "SHGetFolderPathW";
+    fn make_dir(@ptr path:[u16],security:u64) -> i32 = "CreateDirectoryW";
+    fn open(@ptr path:[u16],access:u32,share:u32,security:u64,mode:u32,flags:u32,template:u64) -> u64 = "CreateFileW";
+    fn close(h:u64) -> i32 = "CloseHandle";
+    fn file_size(file:u64,mut bytes:u64) -> i32 = "GetFileSizeEx";
+    fn seek(file:u64,to:i64,at:u64,how:u32) -> i32 = "SetFilePointerEx";
+    fn read(file:u64,@ptr mut data:[u8],n:u32,mut done:u32,overlap:u64) -> i32 = "ReadFile";
+    fn write(file:u64,@ptr data:[u8],n:u32,mut done:u32,overlap:u64) -> i32 = "WriteFile";
+    fn flush(file:u64) -> i32 = "FlushFileBuffers";
+    fn replace(@ptr from_path:[u16],@ptr to_path:[u16],flags:u32) -> i32 = "MoveFileExW";
+    fn delete(@ptr path:[u16]) -> i32 = "DeleteFileW";
+    fn ticks() -> u64 = "GetTickCount64";
+    fn file_time(mut t:u64) = "GetSystemTimeAsFileTime";
+    fn local_time(@ptr mut t:[u16]) = "GetLocalTime";
+    fn pid() -> u32 = "GetCurrentProcessId";
+    fn open_process(rights:u32,inherit:i32,pid:u32) -> u64 = "OpenProcess";
+    fn process_memory(h:u64,@ptr mut counters:[u64],n:u32) -> i32 = "K32GetProcessMemoryInfo";
+    fn memory(@ptr mut status:[u64]) -> i32 = "GlobalMemoryStatusEx";
+    fn locale(@ptr mut name:[u16],n:i32) -> i32 = "GetUserDefaultLocaleName";
+    fn registry(root:u64,@ptr key:[u16],@ptr name:[u16],flags:u32,kind:u64,mut value:i32,mut n:u32) -> i32 = "RegGetValueW";
+    fn exe(module:u64,@ptr mut path:[u16],n:u32) -> u32 = "GetModuleFileNameW";
+    fn find_first(@ptr path:[u16],data:u64) -> u64 = "FindFirstFileW";
+    fn find_next(h:u64,data:u64) -> i32 = "FindNextFileW";
+    fn find_end(h:u64) -> i32 = "FindClose";
+    fn copy_file(@ptr from_path:[u16],@ptr to_path:[u16],keep:i32) -> i32 = "CopyFileW";
+    fn drop_dir(@ptr path:[u16]) -> i32 = "RemoveDirectoryW";
+    fn file_stream(@ptr path:[u16],mode:u32,flags:u32,make:i32,like:u64,mut stream:u64) -> i32 = "SHCreateStreamOnFileEx";
+    fn launch(hwnd:u64,verb:u64,@ptr file:[u16],@ptr args:[u16],dir:u64,show:i32) -> i64 = "ShellExecuteW";
+    fn idn(flags:u32,@ptr name:[u16],n:i32,@ptr mut out:[u16],max:i32) -> i32 = "IdnToAscii";
+}
+
+@derive(Copy) @repr(C) struct Cell64 { v:u64 }
+@derive(Copy) @repr(C) struct Cell32 { v:i32 }
+
+fn get64(p:u64) -> u64 needs { Sys } {
+    let v:u64=0
+    let _=Sys.read64(mut v,p,8)
+    v
+}
+fn get32(p:u64) -> i32 needs { Sys } {
+    let v:i32=0
+    let _=Sys.read32(mut v,p,4)
+    v
+}
+fn put64(p:u64,v:u64) needs { Sys } { let _=Sys.write64(p,Cell64 { v },8) }
+fn put32(p:u64,v:i32) needs { Sys } { let _=Sys.write32(p,Cell32 { v },4) }
+
+fn wide(s:str) -> Vec<u16> {
+    let v:Vec<u16> = Vec.with_capacity(s.len()+1)
+    for c in s.chars() {
+        if c<=65535 { v.push(c.to_u16()) } else {
+            let n=c-65536
+            v.push((55296+n/1024).to_u16())
+            v.push((56320+n%1024).to_u16())
+        }
+    }
+    v.push(0)
+    v
+}
+
+// Unpaired surrogates become U+FFFD, so the result is always valid text.
+fn narrow(v:[u16]) -> str {
+    let s=""
+    let i:u64=0
+    while i<v.len() {
+        let c=v[i].to_u32()
+        if c==0 { break }
+        i=i+1
+        if c<0xd800 || c>0xdfff { s.push(std.text.from_scalar(c)); continue }
+        if c<0xdc00 && i<v.len() {
+            let d=v[i].to_u32()
+            if d>=0xdc00 && d<=0xdfff {
+                s.push(std.text.from_scalar(65536+(c-0xd800)*1024+(d-0xdc00)))
+                i=i+1
+                continue
+            }
+        }
+        s.push(std.text.from_scalar(0xfffd))
+    }
+    s
+}
+
+fn raw_new(n:u64) -> u64 needs { Sys } { Sys.alloc(Sys.heap(),8,n) }
+fn raw_drop(p:u64) needs { Sys } { if p!=0 { let _=Sys.free(Sys.heap(),0,p) } }
+fn raw_text(s:str) -> u64 needs { Sys } {
+    let w=wide(s)
+    let p=raw_new(w.len()*2)
+    let _=Sys.store16(p,w,w.len()*2)
+    p
+}
+fn text_at(p:u64) -> str needs { Sys } {
+    if p==0 { return "" }
+    let n=std.num.min(Sys.wide_len(p),2000000)
+    if n==0 { return "" }
+    let v:Vec<u16> = Vec.filled(n,0)
+    let _=Sys.load16(mut v,p,n*2)
+    narrow(v)
+}
+
+fn now_seconds() -> u64 needs { Sys } {
+    let t:u64=0
+    Sys.file_time(mut t)
+    t/10000000-11644473600
+}

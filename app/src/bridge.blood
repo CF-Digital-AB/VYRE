@@ -1,0 +1,437 @@
+namespace vyre
+
+// One thread, two fibers. The main fiber owns all browser state and runs the
+// logic in main.blood. The pump fiber waits for Windows and lets WebView2 call
+// us back. When something happens the pump stores the event in the core block
+// and switches to the logic, which answers and switches back. Callbacks can
+// therefore use ordinary Blood values, and nothing is shared between threads.
+//
+// The core block is plain memory because a Windows callback only carries an
+// address. It lives as long as the process.
+const HWND: u64 = 0
+const LOGIC: u64 = 8
+const PUMP: u64 = 16
+const BUSY: u64 = 24
+const SOURCE: u64 = 32
+const EV_A: u64 = 40
+const EV_B: u64 = 48
+const EV_C: u64 = 56
+const EV_D: u64 = 64
+const RESULT: u64 = 72
+const HANDLED: u64 = 80
+const HANDLERS: u64 = 88
+const ENDED: u64 = 96
+// Geometry for hit tests that arrive while the logic is busy.
+const TAB_BAR: u64 = 104
+const BUTTON: u64 = 116
+const EDGE: u64 = 120
+const FULL: u64 = 124
+const EDIT: u64 = 128
+const BOX: u64 = 136
+// Three areas that move the window, each as left, top, right and bottom.
+const DRAGS: u64 = 144
+// Scratch space for one COM call at a time.
+const TYPES: u64 = 256
+const POINTERS: u64 = 288
+const VALUES: u64 = 384
+const ANSWER: u64 = 608
+const OUT: u64 = 640
+const AREA: u64 = 672
+const GUID: u64 = 704
+const MESSAGE: u64 = 768
+const CORE_SIZE: u64 = 1024
+
+const FROM_WINDOW: u64 = 1
+const FROM_WEB: u64 = 2
+const FROM_KEY: u64 = 3
+const WAKE: u32 = 0x8001
+const LATE: u32 = 0x8002
+const LATE_WEB: u32 = 0x8003
+
+@derive(Copy)
+struct Event { source:u64, a:u64, b:u64, c:u64, d:u64, held:u64=0 }
+
+fn core_new() -> u64 needs { Sys } {
+    let c=raw_new(CORE_SIZE)
+    for i in 0..8 {
+        // VT_UI8 fits every integer and pointer argument on x64.
+        let _=Sys.store16(c+TYPES+i*2,[21],2)
+        put64(c+POINTERS+i*8,c+VALUES+i*24)
+        put64(c+VALUES+i*24,21)
+    }
+    let table=raw_new(32)
+    put64(table,Sys.query_entry().raw())
+    put64(table+8,Sys.hold_entry().raw())
+    put64(table+16,Sys.drop_entry().raw())
+    put64(table+24,Sys.event_entry().raw())
+    put64(c+HANDLERS,table)
+    c
+}
+
+fn bridge_start(c:u64) -> bool needs { Sys } {
+    put64(c+BUSY,1)
+    let logic=Sys.to_fiber(0)
+    let pump=Sys.new_fiber(65536,4194304,0,Sys.pump_entry(),c)
+    put64(c+LOGIC,logic)
+    put64(c+PUMP,pump)
+    logic!=0 && pump!=0
+}
+
+// Hands the thread to Windows until the next event.
+fn wait_event(c:u64) -> Event needs { Sys } {
+    put64(c+BUSY,0)
+    Sys.switch_to(get64(c+PUMP))
+    put64(c+BUSY,1)
+    put64(c+RESULT,0)
+    put64(c+HANDLED,0)
+    let e=Event { source:get64(c+SOURCE), a:get64(c+EV_A), b:get64(c+EV_B), c:get64(c+EV_C), d:get64(c+EV_D) }
+    if e.source==FROM_WINDOW && e.b==LATE_WEB.to_u64() {
+        // A web event that came while the logic was working. `held` has to be
+        // released by the one who asked for the event.
+        let failed:u64=if e.d==0 {0x80004005} else {0}
+        return Event { source:FROM_WEB, a:e.c, b:failed, c:e.d, d:0, held:e.d }
+    }
+    e
+}
+fn answer(c:u64,v:i64) needs { Sys } {
+    put64(c+RESULT,v.to_u64())
+    put64(c+HANDLED,1)
+}
+
+// Called on the pump fiber only.
+fn ask_logic(c:u64,source:u64,a:u64,b:u64,d:u64,e:u64) -> bool needs { Sys } {
+    put64(c+SOURCE,source)
+    put64(c+EV_A,a)
+    put64(c+EV_B,b)
+    put64(c+EV_C,d)
+    put64(c+EV_D,e)
+    Sys.switch_to(get64(c+LOGIC))
+    get64(c+HANDLED)!=0
+}
+
+@c_fn("vyre_pump")
+pub fn vyre_pump(c:u64) {
+    provide { Sys } {
+        let m=c+MESSAGE
+        while true {
+            if Sys.get_message(m,0,0,0)<=0 {
+                put64(c+ENDED,1)
+                let _=ask_logic(c,0,0,0,0,0)
+                continue
+            }
+            let kind=get32(m+8)
+            if kind==256 || kind==260 || kind==258 {
+                let target=get64(m)
+                if target==get64(c+HWND) || target==get64(c+EDIT) {
+                    if ask_logic(c,FROM_KEY,target,kind.to_u64(),get64(m+16),get64(m+24)) { continue }
+                }
+            }
+            let _=Sys.translate(m)
+            let _=Sys.dispatch(m)
+        }
+    }
+}
+
+fn wanted(msg:u32) -> bool {
+    msg==0x0f || msg==5 || msg==3 || msg==6 || msg==7 || msg==0x10 || msg==0x11 || msg==0x16 || msg==0x1a || msg==0x4a ||
+        msg==0x111 || msg==0x113 || msg==0x133 || (msg>=0xa0 && msg<=0xa2) || (msg>=0x200 && msg<=0x20e) ||
+        msg==0x215 || msg==0x216 || msg==0x232 || msg==0x2a2 || msg==0x2a3 || msg==0x2e0 || msg==0x31a || msg==0x218 ||
+        (msg>=0x8001 && msg<0x8010)
+}
+
+// 1 means client area. The caption buttons use the system codes so that
+// Windows 11 can show its snap layouts.
+fn window_part(c:u64,hwnd:u64,lp:u64,basic:i64) -> i64 needs { Sys } {
+    if basic!=1 || get32(c+FULL)!=0 { return basic }
+    let p:[i32;2]=[low_word(lp),low_word(lp/65536)]
+    let _=Sys.to_client(hwnd,mut p)
+    let r:[i32;4]=[0;4]
+    let _=Sys.client(hwnd,mut r)
+    if p[1]<0 { return 1 }
+    let edge=get32(c+EDGE)
+    let button=get32(c+BUTTON)
+    if p[1]<get32(c+TAB_BAR) && p[0]>=r[2]-button*3 {
+        if p[1]<edge/2 && Sys.zoomed(hwnd)==0 { return 12 }
+        if p[0]>=r[2]-button { return 20 }
+        if p[0]>=r[2]-button*2 { return 9 }
+        return 8
+    }
+    if p[1]<edge && Sys.zoomed(hwnd)==0 {
+        if p[0]<edge*2 { return 13 }
+        return 12
+    }
+    for i in 0..3 {
+        let d=c+DRAGS+i*16
+        if p[0]>=get32(d) && p[1]>=get32(d+4) && p[0]<get32(d+8) && p[1]<get32(d+12) { return 2 }
+    }
+    1
+}
+
+fn low_word(n:u64) -> i32 {
+    let v=(n%65536).to_i32()
+    if v>=32768 {v-65536} else {v}
+}
+
+@c_fn("vyre_window")
+pub fn vyre_window(hwnd:u64,msg:u32,wp:u64,lp:u64) -> i64 {
+    provide { Sys } {
+        let c=Sys.get_long(hwnd,-21)
+        if c==0 { return Sys.default_proc(hwnd,msg,wp,lp) }
+        let main=hwnd==get64(c+HWND)
+        if msg==0x14 { return 1 }
+        // The menus never take the keyboard. The box of an extension does.
+        if msg==0x21 && !main && hwnd!=get64(c+BOX) { return 3 }
+        if msg==2 && main { Sys.quit(0); return 0 }
+        if main && msg==0x83 && wp!=0 {
+            // The tab bar takes the place of the title bar.
+            if get32(c+FULL)!=0 { return 0 }
+            let top=get32(lp+4)
+            let result=Sys.default_proc(hwnd,msg,wp,lp)
+            if result!=0 { return result }
+            let inset=if Sys.zoomed(hwnd)!=0 { get32(c+EDGE) } else { 0 }
+            put32(lp+4,top+inset)
+            return 0
+        }
+        if main && msg==0x84 { return window_part(c,hwnd,lp,Sys.default_proc(hwnd,msg,wp,lp)) }
+        if main && (msg==0xa1 || msg==0xa3) && (wp==8 || wp==9 || wp==20) {
+            if get64(c+BUSY)==0 { let _=ask_logic(c,FROM_WINDOW,hwnd,msg.to_u64(),wp,lp) }
+            return 0
+        }
+        if !wanted(msg) { return Sys.default_proc(hwnd,msg,wp,lp) }
+        if get64(c+BUSY)!=0 {
+            // The logic caused this message itself. It looks at the window
+            // again when it is done instead of being entered twice.
+            if msg==5 || msg==0x2e0 { let _=Sys.post(hwnd,WAKE,0,0) }
+            if msg==0x0f {
+                let buf:[u64;16]=[0;16]
+                let _=Sys.begin(hwnd,mut buf)
+                let _=Sys.end(hwnd,buf)
+                let _=Sys.post(hwnd,WAKE,1,0)
+                return 0
+            }
+            return Sys.default_proc(hwnd,msg,wp,lp)
+        }
+        if ask_logic(c,FROM_WINDOW,hwnd,msg.to_u64(),wp,lp) { return get64(c+RESULT).to_i64() }
+        Sys.default_proc(hwnd,msg,wp,lp)
+    }
+}
+
+// ---------------------------------------------------------------- COM calls
+
+fn com(c:u64,object:u64,slot:u64,args:[u64]) -> i32 needs { Sys } {
+    if object==0 { return -1 }
+    for i in 0..args.len() { put64(c+VALUES+i*24+8,args[i]) }
+    let hr=Sys.invoke(object,slot*8,4,3,args.len().to_u32(),c+TYPES,c+POINTERS,c+ANSWER)
+    if hr<0 { return hr }
+    get32(c+ANSWER+8)
+}
+fn com_int(c:u64,object:u64,slot:u64) -> i32 needs { Sys } {
+    put64(c+OUT,0)
+    if com(c,object,slot,[c+OUT])<0 { return 0 }
+    get32(c+OUT)
+}
+fn com_object(c:u64,object:u64,slot:u64) -> u64 needs { Sys } {
+    put64(c+OUT,0)
+    if com(c,object,slot,[c+OUT])<0 { return 0 }
+    get64(c+OUT)
+}
+fn com_read(c:u64,object:u64,slot:u64) -> str needs { Sys } {
+    let p=com_object(c,object,slot)
+    let s=text_at(p)
+    if p!=0 { Sys.task_free(p) }
+    s
+}
+fn com_write(c:u64,object:u64,slot:u64,s:str) -> i32 needs { Sys } {
+    let p=raw_text(s)
+    let hr=com(c,object,slot,[p])
+    raw_drop(p)
+    hr
+}
+fn com_hold(c:u64,object:u64) needs { Sys } { let _=com(c,object,1,[]) }
+fn com_drop(c:u64,object:u64) needs { Sys } { let _=com(c,object,2,[]) }
+
+fn hex_value(c:u8) -> u64 {
+    if c>=48 && c<=57 { return (c-48).to_u64() }
+    let low=c|32
+    if low>=97 && low<=102 { return (low-87).to_u64() }
+    0
+}
+
+// The two halves of a GUID as they lie in memory.
+fn guid_words(s:str) -> [u64;2] {
+    let b:[u8]=s
+    let digits:Vec<u64> = []
+    for i in 0..b.len() { if b[i]!=45 { digits.push(hex_value(b[i])) } }
+    let order:[u64;16]=[3,2,1,0,5,4,7,6,8,9,10,11,12,13,14,15]
+    let out:[u64;2]=[0;2]
+    if digits.len()!=32 { return out }
+    for i in 0..16 {
+        let k=order[i]
+        let byte=digits[k*2]*16+digits[k*2+1]
+        out[i/8]=out[i/8]|(byte<<((i%8)*8))
+    }
+    out
+}
+
+fn com_as(c:u64,object:u64,id:str) -> u64 needs { Sys } {
+    let g=guid_words(id)
+    put64(c+GUID,g[0])
+    put64(c+GUID+8,g[1])
+    put64(c+OUT,0)
+    if com(c,object,0,[c+GUID,c+OUT])<0 { return 0 }
+    get64(c+OUT)
+}
+
+// ------------------------------------------------------- Handlers for events
+// table, core, kind, tab, references, interface id (two words), extra
+fn handler_new(c:u64,kind:u64,tab:u64,extra:u64=0) -> u64 needs { Sys } {
+    let p=raw_new(64)
+    let g=guid_words(handler_id(kind))
+    put64(p,get64(c+HANDLERS))
+    put64(p+8,c)
+    put64(p+16,kind)
+    put64(p+24,tab)
+    put64(p+32,1)
+    put64(p+40,g[0])
+    put64(p+48,g[1])
+    put64(p+56,extra)
+    p
+}
+fn handler_drop(p:u64) needs { Sys } {
+    let n=get64(p+32)
+    if n<=1 { raw_drop(p) } else { put64(p+32,n-1) }
+}
+
+@c_fn("vyre_query")
+pub fn vyre_query(this:u64,id:u64,out:u64) -> i32 {
+    provide { Sys } {
+        let a=get64(id)
+        let b=get64(id+8)
+        if (a==0 && b==0x46000000000000c0) || (a==get64(this+40) && b==get64(this+48)) {
+            put64(this+32,get64(this+32)+1)
+            put64(out,this)
+            return 0
+        }
+        put64(out,0)
+        -2147467262
+    }
+}
+@c_fn("vyre_hold")
+pub fn vyre_hold(this:u64) -> u32 {
+    provide { Sys } {
+        let n=get64(this+32)+1
+        put64(this+32,n)
+        n.to_u32()
+    }
+}
+@c_fn("vyre_drop")
+pub fn vyre_drop(this:u64) -> u32 {
+    provide { Sys } {
+        let n=get64(this+32)
+        handler_drop(this)
+        if n==0 {0} else {(n-1).to_u32()}
+    }
+}
+@c_fn("vyre_event")
+pub fn vyre_event(this:u64,a:u64,b:u64) -> i32 {
+    provide { Sys } {
+        let c=get64(this+8)
+        let kind=get64(this+16)
+        let tab=get64(this+24)
+        if get64(c+BUSY)!=0 {
+            // A call from the logic was answered at once. Only the object
+            // that comes with a finished creation has to survive the wait.
+            let keep=if kind==ON_ENGINE || kind==ON_VIEW { b } else { 0 }
+            if keep!=0 { com_hold(c,keep) }
+            let _=Sys.post(get64(c+HWND),LATE_WEB,kind+tab*256,keep)
+            return 0
+        }
+        let _=ask_logic(c,FROM_WEB,kind+tab*256,a,b,get64(this+56))
+        0
+    }
+}
+
+// -------------------------------------------------- Options for the web engine
+// Six interfaces in one block, each a pair of table and base address, then
+// the addresses of the texts the engine asks for.
+const OPTION_BASE: str = "2fde08a8-1e9a-4766-8c05-95a9ceb9d1c5"
+const OPTION_TRACKING: str = "0ae35d64-c47f-4464-814e-259c345d1501"
+const OPTION_SCROLL: str = "7c7ecf51-e918-5caf-853c-e9a2bcc27775"
+// Crash reports stay on this computer instead of being sent to Microsoft.
+const OPTION_CRASHES: str = "4a5c436e-a9e3-4a2e-89c3-910d3513f5cc"
+const OPTION_EXTRAS: str = "57d29cc3-c84f-42a0-b0e2-effbd5e179de"
+const OPTION_COUNT: u64 = 5
+const OPTION_IDS: u64 = 96
+
+fn options_new(args:str,language:str,version:str) -> u64 needs { Sys } {
+    let p=raw_new(256)
+    let base=raw_new(88)
+    let flag=raw_new(40)
+    let query=Sys.option_query_entry().raw()
+    let count=Sys.option_count_entry().raw()
+    let set=Sys.option_set_entry().raw()
+    for i in 0..11 { put64(base+i*8,set) }
+    for t in [base,flag] {
+        put64(t,query)
+        put64(t+8,count)
+        put64(t+16,count)
+    }
+    put64(base+24,Sys.option_args_entry().raw())
+    put64(base+40,Sys.option_language_entry().raw())
+    put64(base+56,Sys.option_version_entry().raw())
+    put64(base+72,Sys.option_no_entry().raw())
+    put64(flag+24,Sys.option_yes_entry().raw())
+    put64(flag+32,set)
+    let ids=[OPTION_BASE,OPTION_TRACKING,OPTION_SCROLL,OPTION_CRASHES,OPTION_EXTRAS]
+    for i in 0..OPTION_COUNT {
+        put64(p+i*16,if i==0 { base } else { flag })
+        put64(p+i*16+8,p)
+        let g=guid_words(ids[i])
+        put64(p+OPTION_IDS+i*16,g[0])
+        put64(p+OPTION_IDS+8+i*16,g[1])
+    }
+    put64(p+192,raw_text(args))
+    put64(p+200,raw_text(language))
+    put64(p+208,raw_text(version))
+    p
+}
+
+@c_fn("vyre_option_query")
+pub fn vyre_option_query(this:u64,id:u64,out:u64) -> i32 {
+    provide { Sys } {
+        let p=get64(this+8)
+        let a=get64(id)
+        let b=get64(id+8)
+        if a==0 && b==0x46000000000000c0 { put64(out,p); return 0 }
+        for i in 0..OPTION_COUNT {
+            if a==get64(p+OPTION_IDS+i*16) && b==get64(p+OPTION_IDS+8+i*16) { put64(out,p+i*16); return 0 }
+        }
+        put64(out,0)
+        -2147467262
+    }
+}
+// The block lives as long as the process, so nothing is counted.
+@c_fn("vyre_option_count")
+pub fn vyre_option_count(this:u64) -> u32 { if this==0 {0} else {2} }
+
+fn option_text(this:u64,at:u64,out:u64) -> i32 needs { Sys } {
+    let from=get64(get64(this+8)+at)
+    let n=(Sys.wide_len(from)+1)*2
+    let p=Sys.task_alloc(n)
+    if p==0 { return -2147024882 }
+    let _=Sys.copy(p,from,n)
+    put64(out,p)
+    0
+}
+@c_fn("vyre_option_args")
+pub fn vyre_option_args(this:u64,out:u64) -> i32 { provide { Sys } { option_text(this,192,out) } }
+@c_fn("vyre_option_language")
+pub fn vyre_option_language(this:u64,out:u64) -> i32 { provide { Sys } { option_text(this,200,out) } }
+@c_fn("vyre_option_version")
+pub fn vyre_option_version(this:u64,out:u64) -> i32 { provide { Sys } { option_text(this,208,out) } }
+@c_fn("vyre_option_no")
+pub fn vyre_option_no(this:u64,out:u64) -> i32 { provide { Sys } { put32(out,0) }; if this==0 {-1} else {0} }
+@c_fn("vyre_option_yes")
+pub fn vyre_option_yes(this:u64,out:u64) -> i32 { provide { Sys } { put32(out,1) }; if this==0 {-1} else {0} }
+@c_fn("vyre_option_set")
+pub fn vyre_option_set(this:u64,value:u64) -> i32 { if this==0 && value==0 {-1} else {0} }

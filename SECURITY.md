@@ -1,0 +1,15 @@
+# Security
+
+VYRE 0.9.0 is a development preview. It has no production signing or automatic update channel. Use the current WebView2 Runtime and disposable accounts. The bundled extension has only been checked with synthetic vaults in this project.
+
+Please do not publish exploits, passwords, browsing profiles or vault exports in issues. If GitHub shows **Report a vulnerability** under this repository's Security tab, use that private channel. Otherwise, ask a maintainer for a private channel without disclosing sensitive details.
+
+Include the version, operating system, runtime, affected component and the smallest reproduction using invented data. Report CF Auth Pass issues to the extension maintainer separately. Never upload an extension distribution or vault to this repository.
+
+## Local data
+
+Bookmarks, tab records and history may be readable in the user profile. Clearing site data is designed to preserve extension storage. Removing an extension deletes that extension's local data. Disable it if you want to retain the vault. Private windows skip extensions.
+
+## Releases
+
+A developer artifact from Actions excludes CF Auth Pass. Official packages include only a reviewed extension distribution. Compare the ZIP with its published SHA-256 checksum before extraction. A checksum detects accidental changes and does not establish publisher identity.

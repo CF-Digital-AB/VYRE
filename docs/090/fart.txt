@@ -1,0 +1,26 @@
+== med varv 1
+start till färdig sida: 548 ms
+laddtid på Wikipedia, median av 20: 163 ms (första varvet 202, andra 120)
+Speedometer 3.1: 38.3 ± 10
+== utan varv 1
+start till färdig sida: 550 ms
+laddtid på Wikipedia, median av 20: 140 ms (första varvet 158, andra 121)
+Speedometer 3.1: 39.6 ± 11
+== v080 varv 1
+start till färdig sida: 541 ms
+laddtid på Wikipedia, median av 20: 145 ms (första varvet 151, andra 117)
+Speedometer 3.1: 39.9 ± 12
+== med varv 2
+start till färdig sida: 549 ms
+laddtid på Wikipedia, median av 20: 161 ms (första varvet 216, andra 127)
+Speedometer 3.1: 40.1 ± 12
+== utan varv 2
+start till färdig sida: 541 ms
+laddtid på Wikipedia, median av 20: 125 ms (första varvet 154, andra 115)
+Speedometer 3.1: 40.4 ± 12
+== v080 varv 2
+start till färdig sida: 5955 ms
+laddtid på Wikipedia, median av 20: 133 ms (första varvet 162, andra 122)
+Speedometer 3.1: 40.4 ± 13
+
+[exited with code 0]

@@ -1,0 +1,146 @@
+namespace vyre
+
+fn read_file(path:str,cap:u64=8000000) -> str needs { Sys } { std.text.from_utf8(read_bytes(path,cap)) ?? "" }
+fn read_bytes(path:str,cap:u64) -> Vec<u8> needs { Sys } {
+    let none:Vec<u8> = []
+    // The engine may be writing to the file, so everything is shared.
+    let h=Sys.open(wide(path),0x80000000,7,0,3,0x80,0)
+    if h==std.u64.MAX { return none }
+    let n:u64=0
+    let _=Sys.file_size(h,mut n)
+    n=std.num.min(n,cap)
+    let data:Vec<u8> = Vec.filled(n,0)
+    let done:u32=0
+    let ok=n>0 && Sys.read(h,mut data,n.to_u32(),mut done,0)!=0
+    let _=Sys.close(h)
+    if !ok { return none }
+    data.truncate(done.to_u64())
+    data
+}
+// The new contents reach the disk before they take the place of the old, so
+// a power cut leaves one of the two and never half a file.
+// Another program, such as the virus scanner, may be holding the file for a
+// moment, so a failed swap is tried again.
+fn swap_in(fresh:str,path:str,how:u32) -> bool needs { Sys } {
+    for i in 0..10 {
+        if Sys.replace(wide(fresh),wide(path),how)!=0 { return true }
+        Sys.pause(5)
+    }
+    false
+}
+fn write_file(path:str,text:str) -> bool needs { Sys } {
+    let fresh="$path.ny"
+    let h=Sys.open(wide(fresh),0x40000000,0,0,2,0x80,0)
+    if h==std.u64.MAX { return false }
+    let data:[u8]=text
+    let done:u32=0
+    let ok=data.len()==0 || Sys.write(h,data,data.len().to_u32(),mut done,0)!=0 && done.to_u64()==data.len()
+    let flushed=Sys.flush(h)!=0
+    let _=Sys.close(h)
+    if !ok || !flushed { let _=Sys.delete(wide(fresh)); return false }
+    swap_in(fresh,path,9)
+}
+// For the tabs, which are saved often. Waiting for the disk would make the
+// window stutter, so the last version is kept as well and used if the new
+// one turns out to be damaged.
+fn write_quickly(path:str,text:str) -> bool needs { Sys } {
+    let fresh="$path.ny"
+    let h=Sys.open(wide(fresh),0x40000000,0,0,2,0x80,0)
+    if h==std.u64.MAX { return false }
+    let data:[u8]=text
+    let done:u32=0
+    let ok=Sys.write(h,data,data.len().to_u32(),mut done,0)!=0 && done.to_u64()==data.len()
+    let _=Sys.close(h)
+    if !ok { return false }
+    let _=Sys.replace(wide(path),wide("$path.gammal"),1)
+    swap_in(fresh,path,1)
+}
+fn load_session(folder:str) -> Session needs { Sys } {
+    // Without the first file, the second is the newest one: it was complete but
+    // never got its name.
+    for name in ["flikar.txt","flikar.txt.ny","flikar.txt.gammal"] {
+        let s=session_read(read_file("$folder\\$name"))
+        if !s.tabs.is_empty() { return s }
+    }
+    Session {}
+}
+fn append_file(path:str,text:str) needs { Sys } {
+    let h=Sys.open(wide(path),4,3,0,4,0x80,0)
+    if h==std.u64.MAX { return }
+    let data:[u8]=text
+    let done:u32=0
+    let _=Sys.write(h,data,data.len().to_u32(),mut done,0)
+    let _=Sys.close(h)
+}
+
+fn home_folder() -> str needs { Sys } {
+    let v:[u16;260]=[0;260]
+    let _=Sys.folder(0,28,0,0,mut v)
+    let base=narrow(v)
+    "$base\\VYRE"
+}
+
+fn first_marks() -> Vec<Mark> {
+    [
+        Mark { url:"https://www.youtube.com/", title:"YouTube" },
+        Mark { url:"https://www.svtplay.se/", title:"SVT Play" },
+        Mark { url:"https://www.netflix.com/", title:"Netflix" },
+        Mark { url:"https://www.twitch.tv/", title:"Twitch" },
+        Mark { url:"https://sv.wikipedia.org/", title:"Wikipedia" },
+        Mark { url:"https://www.reddit.com/", title:"Reddit" },
+    ]
+}
+
+const VISIT_CAP: u64 = 4000
+fn load_all(mut b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    b.settings=settings_read(read_file("$f\\installningar.txt"))
+    b.shield=shield_new(read_file("$f\\shield-egna.txt"))
+    let marks=read_file("$f\\favoriter.txt")
+    b.marks=if marks.is_empty() {first_marks()} else {marks_read(marks)}
+    if b.private_mode { return }
+    load_extras(mut b)
+    let text=read_file("$f\\historik.txt",16000000)
+    b.visits=visits_read(text,VISIT_CAP)
+    if text.len()>2000000 { save_visits(b) }
+}
+fn save_visits(b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    let all=""
+    let i=b.visits.len()
+    while i>0 { i=i-1; all.push(visit_line(b.visits[i])) }
+    let _=write_file("$f\\historik.txt",all)
+}
+fn save_settings(b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    let _=write_file("$f\\installningar.txt",settings_write(b.settings))
+}
+fn save_marks(b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    let text=marks_write(b.marks)
+    let _=write_file("$f\\favoriter.txt",if text.is_empty() {"\n"} else {text})
+}
+fn save_session(mut b:Browser) needs { Sys } {
+    b.changed=false
+    if b.private_mode { return }
+    let f=b.folder.clone()
+    let s=Session { active:b.current }
+    for t in b.tabs { s.tabs.push(keep_tab(t)) }
+    s.folders=b.folders.clone()
+    if !write_quickly("$f\\flikar.txt",session_write(s)) { touch(mut b) }
+    if b.fresh.is_empty() { return }
+    let lines=""
+    for v in b.fresh { lines.push(visit_line(v)) }
+    b.fresh=[]
+    append_file("$f\\historik.txt",lines)
+}
+fn remember(mut b:Browser,url:str,title:str) needs { Sys } {
+    if b.private_mode || !is_web(url) { return }
+    let when=now_seconds()
+    for i in 0..std.num.min(b.visits.len(),500) {
+        if b.visits[i].url==url { let _=b.visits.remove(i) ?? Visit { url:"", title:"" }; break }
+    }
+    let _=b.visits.insert(0,Visit { url:url.clone(), title:title.clone(), when }) ?? ()
+    if b.visits.len()>VISIT_CAP { b.visits.truncate(VISIT_CAP) }
+    b.fresh.push(Visit { url:url.clone(), title:title.clone(), when })
+}

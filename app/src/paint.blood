@@ -1,0 +1,166 @@
+namespace vyre
+
+// Drawing. GDI writes text, GDI+ draws everything with smooth edges.
+@derive(Copy)
+struct Paper { strip:u32, bar:u32, field:u32, hover:u32, text:u32, muted:u32, accent:u32, line:u32, page:u32, panel:u32 }
+fn paper(dark:bool) -> Paper {
+    if dark {
+        return Paper { strip:0x151b1a, bar:0x232b29, field:0x303a37, hover:0x37423f, text:0xe4ece9, muted:0x96a8a3, accent:0x6fc7b0, line:0x323c39, page:0x191e1c, panel:0x262f2c }
+    }
+    Paper { strip:0xe3eae7, bar:0xffffff, field:0xeff4f2, hover:0xe3ebe8, text:0x243b39, muted:0x6b807b, accent:0x167965, line:0xdfe7e4, page:0xf6f9f8, panel:0xffffff }
+}
+
+@derive(Copy)
+struct Ink { dc:u64, g:u64, dpi:i32, dark:bool }
+
+fn bgr(c:u32) -> u32 { (c%256)*65536+(c/256%256)*256+c/65536 }
+fn solid(c:u32) -> u32 { 0xff000000|c }
+fn scale(dpi:i32,n:i32) -> i32 { (n*dpi+48)/96 }
+fn px(b:Browser,n:i32) -> i32 { scale(b.dpi,n) }
+
+fn block(k:Ink,x:i32,y:i32,w:i32,h:i32,c:u32) needs { Sys } {
+    if w<1 || h<1 { return }
+    let brush=Sys.brush(bgr(c))
+    let _=Sys.fill(k.dc,[x,y,x+w,y+h],brush)
+    let _=Sys.drop_object(brush)
+}
+fn outline_path(x:i32,y:i32,w:i32,h:i32,r:i32) -> u64 needs { Sys } {
+    let path:u64=0
+    let _=Sys.plus_path(0,mut path)
+    let d=std.num.max(1,std.num.min(r*2,std.num.min(w,h)))
+    let _=Sys.plus_arc(path,x,y,d,d,180.0,90.0)
+    let _=Sys.plus_arc(path,x+w-d,y,d,d,270.0,90.0)
+    let _=Sys.plus_arc(path,x+w-d,y+h-d,d,d,0.0,90.0)
+    let _=Sys.plus_arc(path,x,y+h-d,d,d,90.0,90.0)
+    let _=Sys.plus_shut(path)
+    path
+}
+fn round(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32) needs { Sys } {
+    if w<1 || h<1 { return }
+    let brush:u64=0
+    let _=Sys.plus_brush(argb,mut brush)
+    let path=outline_path(x,y,w,h,r)
+    let _=Sys.plus_fill(k.g,brush,path)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_path(path)
+    let _=Sys.plus_drop_brush(brush)
+}
+fn ring(k:Ink,x:i32,y:i32,w:i32,h:i32,r:i32,argb:u32,thick:f32) needs { Sys } {
+    if w<2 || h<2 { return }
+    let pen:u64=0
+    let _=Sys.plus_pen(argb,thick,2,mut pen)
+    let path=outline_path(x,y,w-1,h-1,r)
+    let _=Sys.plus_draw_path(k.g,pen,path)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_path(path)
+    let _=Sys.plus_drop_pen(pen)
+}
+fn shape(k:Ink,points:[i32],argb:u32) needs { Sys } {
+    let brush:u64=0
+    let _=Sys.plus_brush(argb,mut brush)
+    let _=Sys.plus_shape(k.g,brush,points,(points.len()/2).to_i32(),0)
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_brush(brush)
+}
+fn stroke(k:Ink,points:[i32],argb:u32,thick:f32) needs { Sys } {
+    let pen:u64=0
+    let _=Sys.plus_pen(argb,thick,2,mut pen)
+    let _=Sys.plus_caps(pen,2,2,2)
+    let _=Sys.plus_lines(k.g,pen,points,(points.len()/2).to_i32())
+    let _=Sys.plus_flush(k.g,0)
+    let _=Sys.plus_drop_pen(pen)
+}
+
+const LEFT: u32 = 0x8824
+const CENTER: u32 = 0x8825
+const RIGHT: u32 = 0x8826
+fn label(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32,mode:u32) needs { Sys } {
+    if w<1 || s.is_empty() { return }
+    let old=Sys.select(k.dc,font)
+    let _=Sys.text_color(k.dc,bgr(c))
+    let r:[i32;4]=[x,y,x+w,y+h]
+    let _=Sys.text(k.dc,wide(s),-1,mut r,mode)
+    let _=Sys.select(k.dc,old)
+}
+fn width_of(dc:u64,s:str,font:u64) -> i32 needs { Sys } {
+    let old=Sys.select(dc,font)
+    let size:[i32;2]=[0;2]
+    let w=wide(s)
+    let _=Sys.text_size(dc,w,w.len().to_i32()-1,mut size)
+    let _=Sys.select(dc,old)
+    size[0]
+}
+fn glyph(k:Ink,s:str,font:u64,c:u32,x:i32,y:i32,w:i32,h:i32) needs { Sys } { label(k,s,font,c,x,y,w,h,0x825) }
+
+fn typeface(dpi:i32,size:i32,weight:i32,face:str) -> u64 needs { Sys } {
+    Sys.font(-scale(dpi,size),0,0,0,weight,0,0,0,1,0,0,5,0,wide(face))
+}
+fn make_fonts(mut b:Browser) needs { Sys } {
+    for f in [b.fonts.small,b.fonts.strong_small,b.fonts.normal,b.fonts.strong,b.fonts.icon,b.fonts.tiny,b.fonts.big,b.fonts.name] {
+        if f!=0 { let _=Sys.drop_object(f) }
+    }
+    // Windows 11 has the newer set of symbols with the same codes.
+    let probe=Sys.open(wide(r"C:\Windows\Fonts\SegoeIcons.ttf"),0,3,0,3,0x80,0)
+    let symbols="Segoe MDL2 Assets"
+    if probe!=std.u64.MAX { let _=Sys.close(probe); symbols="Segoe Fluent Icons" }
+    let d=b.dpi
+    b.fonts=Fonts {
+        small:typeface(d,12,400,"Segoe UI"), strong_small:typeface(d,12,600,"Segoe UI"), normal:typeface(d,14,400,"Segoe UI"), strong:typeface(d,14,600,"Segoe UI"),
+        icon:typeface(d,14,400,symbols), tiny:typeface(d,10,400,symbols), big:typeface(d,68,300,"Segoe UI"), name:typeface(d,17,400,"Segoe UI")
+    }
+}
+
+fn mark(k:Ink,x:i32,y:i32,s:i32) needs { Sys } {
+    shape(k,[x,y,x+s*32/100,y,x+s*59/100,y+s*65/100,x+s/2,y+s*88/100,x+s*38/100,y+s*88/100],0xffb23839)
+    shape(k,[x+s*67/100,y,x+s,y,x+s*60/100,y+s*88/100,x+s*38/100,y+s*88/100],0xffe65644)
+}
+fn shield_sign(k:Ink,x:i32,y:i32,on:bool,color:u32) needs { Sys } {
+    let u=k.dpi
+    shape(k,[x-scale(u,8),y-scale(u,6),x,y-scale(u,9),x+scale(u,8),y-scale(u,6),x+scale(u,7),y+scale(u,3),x+scale(u,4),y+scale(u,7),x,y+scale(u,9),x-scale(u,4),y+scale(u,7),x-scale(u,7),y+scale(u,3)],solid(color))
+    let light=if k.dark {0xff1b2422} else {0xffffffff}
+    if on { stroke(k,[x-scale(u,3),y,x-scale(u,1),y+scale(u,3),x+scale(u,4),y-scale(u,3)],light,(u*2).to_f32()/96.0) }
+    else { stroke(k,[x-scale(u,3),y,x+scale(u,3),y],light,(u*2).to_f32()/96.0) }
+}
+
+// The landscape of the start page. At night the same hills are darker.
+fn hill(k:Ink,c:u32) -> u32 {
+    if !k.dark { return solid(c) }
+    let r=(c/65536)*34/100
+    let g=(c/256%256)*36/100
+    let blue=(c%256)*38/100
+    solid(r*65536+g*256+blue)
+}
+fn hills(k:Ink,top:i32,w:i32,full:i32) needs { Sys } {
+    let h=full
+    let d=std.num.min((h-top)*42/100,w/3)
+    if d<60 { return }
+    let x=w*77/100
+    let y=h-d*77/100
+    let r=d/5
+    round(k,x-r,y-r,r*2,r*2,r,if k.dark {0xffd8d3bf} else {0xfff6b78a})
+    shape(k,[0,h-d,w/9,h-d*72/100,w/6,h-d*79/100,w/3,h-d*53/100,w*42/100,h-d*63/100,w*55/100,h-d*41/100,w*71/100,h-d*64/100,w*76/100,h-d*58/100,w*92/100,h-d*87/100,w,h-d*78/100,w,h,0,h],hill(k,0xd0ded7))
+    shape(k,[0,h-d*70/100,w/13,h-d*76/100,w/6,h-d*59/100,w/5,h-d*60/100,w*33/100,h-d*43/100,w*57/100,h-d*26/100,w*71/100,h-d*35/100,w*79/100,h-d*53/100,w*82/100,h-d*51/100,w,h-d*89/100,w,h,0,h],hill(k,0x8db6b0))
+    let water=hill(k,0xa9cdc3)
+    shape(k,[0,h-d*32/100,w,h-d*32/100,w,h,0,h],water)
+    for i in 0..10 {
+        let n=i.to_i32()
+        let long=d/10+n*d/90
+        let a=x-d/7+(n*31%49)*d/300
+        let b=h-d*31/100+n*d/31
+        round(k,a,b,long,std.num.max(2,d/150),1,if k.dark {0xff8f9384} else {0xfff7ddaf})
+    }
+    shape(k,[0,h-d*63/100,w/9,h-d*44/100,w/5,h-d*36/100,w*23/100,h-d*37/100,w*42/100,h-d*20/100,0,h-d*20/100],hill(k,0x427b79))
+    shape(k,[w,h-d*53/100,w*93/100,h-d*43/100,w*84/100,h-d*34/100,w*77/100,h-d*30/100,w*63/100,h-d*28/100,w,h-d*28/100],hill(k,0x336663))
+    let dark=hill(k,0x1f4949)
+    for i in 0..48 {
+        let n=i.to_i32()
+        let left=n%2==0
+        let a=if left { n*w/175 } else { w-n*w/270 }
+        let b=if left { h-d*22/100+n*d/225 } else { h-d*19/100+n*d/270 }
+        let height=(95-n)*(9+(n*41%29))*(d/8)/738
+        let width=height/5
+        shape(k,[a-width,b,a,b-height,a+width,b],dark)
+    }
+    shape(k,[0,h-d*39/100,w/10,h-d*15/100,w/5,h-d*9/100,w/3,h,0,h],dark)
+    shape(k,[w,h-d*35/100,w*89/100,h-d*13/100,w*78/100,h,w,h],dark)
+}

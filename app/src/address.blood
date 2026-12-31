@@ -1,0 +1,183 @@
+namespace vyre
+
+// What the user typed becomes an address or a search. No network access here.
+const START: str = "vyre://start"
+
+fn engines() -> Vec<str> { ["google","duckduckgo","bing","startpage"] }
+fn engine_name(id:str) -> str {
+    if id=="duckduckgo" { return "DuckDuckGo" }
+    if id=="bing" { return "Bing" }
+    if id=="startpage" { return "Startpage" }
+    "Google"
+}
+fn search_url(engine:str,q:str) -> str {
+    let e=percent(q)
+    if engine=="duckduckgo" { return "https://duckduckgo.com/?q=$e" }
+    if engine=="bing" { return "https://www.bing.com/search?q=$e" }
+    if engine=="startpage" { return "https://www.startpage.com/sp/search?query=$e" }
+    "https://www.google.com/search?q=$e"
+}
+
+fn percent(s:str) -> str {
+    let out=std.bytes.Bytes.new()
+    let hex:[u8]="0123456789ABCDEF"
+    let b:[u8]=s
+    for c in b {
+        if std.text.is_ascii_alnum(c) || c==45 || c==46 || c==95 || c==126 { out.push_byte(c) }
+        else if c==32 { out.push_byte(43) }
+        else {
+            out.push_byte(37)
+            out.push_byte(hex[(c/16).to_u64()])
+            out.push_byte(hex[(c%16).to_u64()])
+        }
+    }
+    out.to_str() ?? ""
+}
+
+fn lower(s:str) -> str {
+    let out:Vec<u8> = Vec.with_capacity(s.len())
+    let b:[u8]=s
+    for c in b { out.push(if c>=65 && c<=90 {c+32} else {c}) }
+    std.text.from_utf8(out) ?? ""
+}
+
+// An owned part of a text.
+fn cut(s:str,from:u64,end:u64) -> str { s[from..end].clone() }
+
+fn scheme_of(s:str) -> str {
+    let b:[u8]=s
+    for i in 0..b.len() {
+        let c=b[i]
+        if c==58 { return if i==0 {""} else {lower(s[0..i])} }
+        if !std.text.is_ascii_alnum(c) && c!=43 && c!=45 && c!=46 { return "" }
+    }
+    ""
+}
+
+// Host and port without user information, in lower case.
+fn authority(url:str) -> str {
+    let at=url.find("://") ?? url.len()
+    if at==url.len() { return "" }
+    let from=at+3
+    let b:[u8]=url
+    let end=url.len()
+    let start=from
+    for i in from..b.len() {
+        if b[i]==47 || b[i]==63 || b[i]==35 || b[i]==92 { end=i; break }
+        if b[i]==64 { start=i+1 }
+    }
+    if start>end { return "" }
+    lower(url[start..end])
+}
+fn host_of(url:str) -> str {
+    let a=authority(url)
+    let b:[u8]=a
+    if b.len()>0 && b[0]==91 { return a }
+    for i in 0..b.len() { if b[i]==58 { return cut(a,0,i) } }
+    a
+}
+
+fn all_digits(s:str) -> bool {
+    let b:[u8]=s
+    if b.len()==0 { return false }
+    for c in b { if c<48 || c>57 { return false } }
+    true
+}
+fn is_ipv4(host:str) -> bool {
+    let parts=host.split(".")
+    if parts.len()!=4 { return false }
+    for p in parts { if !all_digits(p) || p.len()>3 || (std.num.parse_u64(p) ?? 999)>255 { return false } }
+    true
+}
+
+// "exempel.se", "exempel.se/sida", "localhost:3000" and "10.0.0.2" are places.
+// "vad är 3.5" and "node.js tutorial" are searches because of the space.
+fn looks_like_host(s:str) -> bool {
+    let end=s.len()
+    let b:[u8]=s
+    for i in 0..b.len() { if b[i]==47 || b[i]==63 || b[i]==35 { end=i; break } }
+    let name=s[0..end]
+    let port=name.find(":") ?? name.len()
+    if port<name.len() && !all_digits(name[port+1..name.len()]) { return false }
+    let host=lower(name[0..port])
+    if host=="localhost" || is_ipv4(host) { return true }
+    if host.is_empty() || host.starts_with(".") || host.contains("..") || !host.contains(".") { return false }
+    let labels=host.split(".")
+    let last=labels[labels.len()-1]
+    if last.len()<2 || all_digits(last) { return false }
+    for c in host.chars() {
+        if c<128 && !std.text.is_ascii_alnum(c.to_u8()) && c!=45 && c!=46 && c!=95 { return false }
+    }
+    true
+}
+fn is_local(host:str) -> bool {
+    host=="localhost" || host.ends_with(".localhost") || is_ipv4(host) || host=="[::1]"
+}
+
+fn resolve(input:str,engine:str) -> str {
+    let v=input.trim().clone()
+    if v.is_empty() { return "" }
+    let low=lower(v)
+    if low=="vyre://start" || low=="vyre:start" || low=="about:blank" { return START }
+    let scheme=scheme_of(low)
+    if scheme=="http" || scheme=="https" {
+        if !low.contains("://") || authority(v).is_empty() || v.contains(" ") { return search_url(engine,v) }
+        return v
+    }
+    if low.starts_with("file:///") || low.starts_with("view-source:http") || low.starts_with("edge://") || low.starts_with("blob:http") { return v }
+    if low.len()>3 && low.byte(1)==58 && low.byte(2)==92 { return file_url(v) }
+    // javascript: and data: from the clipboard are a known trick, so they are
+    // searched for instead of being run.
+    if !v.contains(" ") && looks_like_host(v) {
+        let place="https://$v"
+        if is_local(host_of(place)) { return "http://$v" }
+        return place
+    }
+    search_url(engine,v)
+}
+fn file_url(path:str) -> str {
+    let out="file:///"
+    for c in path.chars() {
+        if c==92 { out.push("/") } else if c==32 { out.push("%20") } else if c==35 { out.push("%23") } else if c==37 { out.push("%25") }
+        else { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+
+fn is_web(url:str) -> bool {
+    let low=lower(url[0..url.floor_char_boundary(std.num.min(url.len(),8))])
+    low.starts_with("https://") || low.starts_with("http://")
+}
+fn secure(url:str) -> bool { url.starts_with("https://") }
+
+// The last two labels, or three where the registry sells the third one.
+fn site_of(host:str) -> str {
+    if is_ipv4(host) || !host.contains(".") { return host.clone() }
+    let l=host.split(".")
+    let n=l.len()
+    if n<3 { return host.clone() }
+    let a=l[n-2]
+    let b=l[n-1]
+    let short=a=="co" || a=="com" || a=="org" || a=="net" || a=="gov" || a=="edu" || a=="ac"
+    if short && b.len()==2 {
+        let c=l[n-3]
+        return "$c.$a.$b"
+    }
+    "$a.$b"
+}
+
+// Shown when the address field is not being edited.
+fn display(url:str) -> str {
+    if url==START { return "" }
+    let s=if url.starts_with("https://") { cut(url,8,url.len()) } else { url.clone() }
+    let t=if s.starts_with("www.") { cut(s,4,s.len()) } else { s }
+    if t.ends_with("/") && !t.contains("://") && (t.find("/") ?? 0)==t.len()-1 { return cut(t,0,t.len()-1) }
+    if url.starts_with("http://") && url.ends_with("/") && authority(url).len()+8==url.len() { return cut(url,0,url.len()-1) }
+    t
+}
+fn short_name(url:str) -> str {
+    if url==START { return "Ny flik" }
+    let h=host_of(url)
+    if h.is_empty() { return url.clone() }
+    if h.starts_with("www.") { cut(h,4,h.len()) } else { h }
+}

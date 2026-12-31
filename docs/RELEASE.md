@@ -1,0 +1,51 @@
+# Preparing a Windows release
+
+Build the browser in public CI and add the reviewed Chrome distribution on a trusted maintainer machine. This keeps private repositories, signing material and extension files off pull request runners. GitHub Actions has read-only repository permissions. Keep the private project outside this checkout.
+
+## Inputs
+
+- A clean checkout of the exact main commit that passed the Windows, Linux and macOS jobs.
+- A successful developer artifact from that run, or a fresh local Windows build of the same commit.
+- The reviewed **extension/dist/chrome** directory. Use the compiled Chrome MV3 files only. Do not point the command at the parent dist folder, the source tree, a Firefox build or a user profile.
+
+## Prepare a candidate
+
+To use the exact Windows executable tested by GitHub Actions, run this from the checkout with GitHub CLI installed and authenticated. The command checks the run against your local HEAD and never publishes files.
+
+```powershell
+.\tools\prepare-release.ps1 -RunId 123456789 -Extension 'D:\private\extension\dist\chrome'
+```
+
+Replace the example run ID and directory with your own. For a local rehearsal instead, build the host and pass its default output to the same packager.
+
+```powershell
+python tools/ci.py windows --bootstrap
+python tools/package.py --extension 'D:\private\extension\dist\chrome'
+```
+
+The release ZIP and its checksum appear under `build/packages`. The developer package is marked `-developer` and must never be substituted for an official bundle. On a new profile the extension installs from `tillagg/cf-auth-pass`. WebView2 password saving is suppressed while the extension is enabled. Previously saved engine credentials may still fill. Disabling or removing the extension is a user choice.
+
+## Review a new extension
+
+Check distribution rights and third-party notices. Review the manifest, permissions, service worker, generated JavaScript and WASM. Anyone who receives the package can inspect those files. Exclude source maps, environment files, private endpoints, development inputs and credentials. Do not put an archive in Git.
+
+```powershell
+python tools/package.py --fingerprint 'D:\private\extension\dist\chrome'
+```
+
+After review, update `tools/cf-auth-pass.lock` with the printed version and digest. The digest covers file names and contents. Packaging fails on drift. A matching digest does not replace review.
+
+## Test the extracted ZIP
+
+Use a fresh scratch directory and synthetic credentials. These tests run a local page, simulate HTTPS responses and check vault retention. The second test deletes its own synthetic vault.
+
+```powershell
+$work = Join-Path $env:TEMP ("vyre-release-" + [guid]::NewGuid())
+New-Item -ItemType Directory $work | Out-Null
+Expand-Archive .\build\packages\VYRE-0.9.0-windows-x64.zip $work
+$exe = Join-Path $work 'VYRE\VYRE.exe'
+python app/tests/extension_check.py $exe $work ruta
+python app/tests/extension_check.py $exe $work data
+```
+
+Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled ZIP and its checksum alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.

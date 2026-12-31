@@ -1,0 +1,480 @@
+namespace vyre
+
+// The only file that knows how WebView2 looks from the inside. The numbers are
+// positions in the interface tables of WebView2 SDK 1.0.4402.50. An interface
+// never changes once it is published, so they stay valid in later runtimes.
+const ON_ENGINE: u64 = 1
+const ON_VIEW: u64 = 2
+const ON_START: u64 = 3
+const ON_ADDRESS: u64 = 4
+const ON_HISTORY: u64 = 5
+const ON_LOADED: u64 = 6
+const ON_TITLE: u64 = 7
+const ON_WINDOW: u64 = 8
+const ON_CRASH: u64 = 9
+const ON_FULL: u64 = 10
+const ON_CLOSE: u64 = 11
+const ON_SOUND: u64 = 12
+const ON_KEY: u64 = 13
+const ON_ICON: u64 = 14
+const ON_ICON_DATA: u64 = 15
+const ON_WORD: u64 = 16
+const ON_SLEEP: u64 = 17
+const ON_PERMISSION: u64 = 18
+const ON_REQUEST: u64 = 19
+const ON_PLACE: u64 = 20
+const ON_TRAIL: u64 = 21
+const ON_DOWNLOAD: u64 = 22
+const ON_DOWNLOADED: u64 = 23
+const ON_FOCUS: u64 = 24
+const ON_CLEARED: u64 = 25
+const ON_SCRIPT: u64 = 30
+const ON_EXTRAS: u64 = 26
+const ON_EXTRA: u64 = 27
+const ON_EXTRA_GONE: u64 = 28
+const ON_EXTRA_SET: u64 = 29
+
+fn handler_id(kind:u64) -> str {
+    if kind==ON_ENGINE { return "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d" }
+    if kind==ON_VIEW { return "6c4819f3-c9b7-4260-8127-c9f5bde7f68c" }
+    if kind==ON_START { return "9adbe429-f36d-432b-9ddc-f8881fbd76e3" }
+    if kind==ON_ADDRESS { return "3c067f9f-5388-4772-8b48-79f7ef1ab37c" }
+    if kind==ON_HISTORY { return "c79a420c-efd9-4058-9295-3e8b4bcab645" }
+    if kind==ON_LOADED { return "d33a35bf-1c49-4f98-93ab-006e0533fe1c" }
+    if kind==ON_TITLE { return "f5f2b923-953e-4042-9f95-f3a118e1afd4" }
+    if kind==ON_WINDOW { return "d4c185fe-c81c-4989-97af-2d3fa7ab5651" }
+    if kind==ON_CRASH { return "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1" }
+    if kind==ON_FULL { return "e45d98b1-afef-45be-8baf-6c7728867f73" }
+    if kind==ON_CLOSE { return "5c19e9e0-092f-486b-affa-ca8231913039" }
+    if kind==ON_SOUND { return "5def109a-2f4b-49fa-b7f6-11c39e513328" }
+    if kind==ON_KEY { return "b29c7e28-fa79-41a8-8e44-65811c76dcb2" }
+    if kind==ON_ICON { return "2913da94-833d-4de0-8dca-900fc524a1a4" }
+    if kind==ON_ICON_DATA { return "a2508329-7da8-49d7-8c05-fa125e4aee8d" }
+    if kind==ON_WORD { return "57213f19-00e6-49fa-8e07-898ea01ecbd2" }
+    if kind==ON_SLEEP { return "00f206a7-9d17-4605-91f6-4e8e4de192e3" }
+    if kind==ON_PERMISSION { return "15e1c6a3-c72a-4df3-91d7-d097fbec6bfd" }
+    if kind==ON_REQUEST { return "ab00b74c-15f1-4646-80e8-e76341d25d71" }
+    if kind==ON_PLACE { return "49511172-cc67-4bca-9923-137112f4c4cc" }
+    if kind==ON_TRAIL { return "5c4889f0-5ef6-4c5a-952c-d8f1b92d0574" }
+    if kind==ON_DOWNLOAD { return "efedc989-c396-41ca-83f7-07f845a55724" }
+    if kind==ON_DOWNLOADED { return "81336594-7ede-4ba9-bf71-acf0a95b58dd" }
+    if kind==ON_SCRIPT { return "b99369f3-9b11-47b5-bc6f-8e7895fcea17" }
+    if kind==ON_EXTRAS { return "fce16a1c-f107-4601-8b75-fc4940ae25d0" }
+    if kind==ON_EXTRA { return "df1aab27-82b9-4ab6-aae8-017a49398c14" }
+    if kind==ON_EXTRA_GONE { return "8e41909a-9b18-4bb1-8cdf-930f467a50be" }
+    if kind==ON_EXTRA_SET { return "30c186ce-7fad-421f-a3bc-a8eaf071ddb8" }
+    if kind==ON_FOCUS { return "05ea24bd-6452-4926-9014-4b82b498135d" }
+    "e9710a06-1d1d-49b2-8234-226f35846ae5"
+}
+
+const VIEW: str = "db75dfc7-a857-4632-a398-6969dde26c0a"
+const SETTINGS: str = "cb56846c-4168-4d53-b04f-03b6d6796ff2"
+const ENVIRONMENT: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
+
+fn start_engine(mut b:Browser) needs { Sys } {
+    if b.environment!=0 || b.starting || b.engine_failed { return }
+    b.starting=true
+    let options=options_new("",b.settings.language,"120.0.2210.55")
+    let folder=b.folder.clone()
+    let data=raw_text("$folder\\WebView2")
+    let handler=handler_new(b.core,ON_ENGINE,0)
+    let hr=Sys.web_start(0,data,options,handler)
+    handler_drop(handler)
+    if hr<0 { engine_missing(mut b) }
+}
+fn engine_missing(mut b:Browser) needs { Sys } {
+    b.starting=false
+    b.engine_failed=true
+    let _=Sys.message(b.hwnd,wide("Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats."),wide("VYRE"),0x30)
+}
+
+fn engine_ready(mut b:Browser,hr:i32,result:u64) needs { Sys } {
+    b.starting=false
+    let e=if hr<0 {0} else {com_as(b.core,result,ENVIRONMENT)}
+    if e==0 { engine_missing(mut b); return }
+    b.environment=e
+    for i in 0..b.tabs.len() { if b.tabs[i].life==.Opening { make_view(b,i) } }
+    if b.pane.open && b.pane.view==0 { make_box(b) }
+}
+
+// Starts a page for the tab. The answer comes later, in view_ready.
+fn open_view(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].life!=.Away || b.tabs[i].url==START && b.tabs[i].request==0 { return }
+    b.tabs[i].life=.Opening
+    b.tabs[i].loading=true
+    b.tabs[i].started=Sys.ticks()
+    b.tabs[i].failed=false
+    if b.environment==0 { start_engine(mut b) } else { make_view(b,i) }
+}
+fn make_view(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let options=com_object(c,b.environment,20)
+    if b.private_mode { let _=com(c,options,6,[1]) }
+    let handler=handler_new(c,ON_VIEW,b.tabs[i].id)
+    let _=com(c,b.environment,21,[b.hwnd,options,handler])
+    handler_drop(handler)
+    com_drop(c,options)
+}
+// A page takes a moment to start. It is started when the user begins to type,
+// so that it is ready when the address is.
+fn warm(mut b:Browser) needs { Sys } {
+    let i=b.current
+    if b.tabs[i].url!=START || b.tabs[i].life!=.Away { return }
+    b.tabs[i].life=.Opening
+    if b.environment==0 { start_engine(mut b) } else { make_view(b,i) }
+}
+fn page_shown(t:Tab) -> bool { t.controller!=0 && t.url!=START }
+
+fn listen(c:u64,object:u64,slot:u64,kind:u64,tab:u64) needs { Sys } {
+    let handler=handler_new(c,kind,tab)
+    let _=com(c,object,slot,[handler,c+OUT])
+    handler_drop(handler)
+}
+
+fn view_ready(mut b:Browser,id:u64,hr:i32,controller:u64) needs { Sys } {
+    let c=b.core
+    let i=tab_index(b,id)
+    if i==b.tabs.len() || b.tabs[i].life!=.Opening {
+        if hr>=0 {
+            // Its process is still starting. Closing it now would leave
+            // handles behind, so that is done a little later.
+            let _=com(c,controller,4,[0])
+            com_hold(c,controller)
+            b.orphans.push(Orphan { controller, at:Sys.ticks() })
+        }
+        return
+    }
+    let base=if hr<0 {0} else {com_object(c,controller,25)}
+    let view=com_as(c,base,VIEW)
+    com_drop(c,base)
+    if view==0 {
+        b.tabs[i].life=.Away
+        b.tabs[i].loading=false
+        b.tabs[i].failed=true
+        return
+    }
+    com_hold(c,controller)
+    b.tabs[i].controller=controller
+    b.tabs[i].view=view
+    b.tabs[i].life=.Awake
+    let plain=com_object(c,view,3)
+    let s=com_as(c,plain,SETTINGS)
+    com_drop(c,plain)
+    let _=com(c,s,16,[0])
+    let _=com(c,s,26,[if b.private_mode || own_vault(b) {0} else {1}])
+    let _=com(c,s,28,[if b.private_mode {0} else {1}])
+    com_drop(c,s)
+    listen(c,view,7,ON_START,id)
+    listen(c,view,11,ON_ADDRESS,id)
+    listen(c,view,13,ON_HISTORY,id)
+    listen(c,view,15,ON_LOADED,id)
+    listen(c,view,23,ON_PERMISSION,id)
+    listen(c,view,25,ON_CRASH,id)
+    listen(c,view,34,ON_WORD,id)
+    listen(c,view,44,ON_WINDOW,id)
+    listen(c,view,46,ON_TITLE,id)
+    listen(c,view,52,ON_FULL,id)
+    listen(c,view,59,ON_CLOSE,id)
+    listen(c,view,75,ON_DOWNLOAD,id)
+    listen(c,view,85,ON_SOUND,id)
+    listen(c,view,109,ON_ICON,id)
+    listen(c,controller,15,ON_FOCUS,id)
+    listen(c,controller,19,ON_KEY,id)
+    if b.settings.shield {
+        listen(c,view,55,ON_REQUEST,id)
+        for p in b.patterns { let _=com(c,view,123,[p,0,0xffffffff]) }
+    }
+    // The first page waits until the scripts are in place. Without that a page
+    // that is found at once can start without them.
+    b.tabs[i].ready=false
+    let handler=handler_new(c,ON_SCRIPT,id)
+    let _=com(c,view,27,[b.script,handler])
+    handler_drop(handler)
+    let profile=com_object(c,view,105)
+    let _=com(c,profile,9,[if b.settings.theme=="ljust" {1} else if b.settings.theme=="mörkt" {2} else {0}])
+    com_drop(c,profile)
+    if !b.synced { sync_extras(mut b) }
+    if b.tabs[i].muted { let _=com(c,view,84,[1]) }
+    place_view(b,i)
+    let front=i==b.current && b.tabs[i].url!=START
+    let _=com(c,controller,4,[if front {1} else {0}])
+    if front && !b.editing { let _=com(c,controller,12,[0]) }
+    if !front { b.tabs[i].hidden=Sys.ticks() }
+}
+fn first_page(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].ready { return }
+    b.tabs[i].ready=true
+    let c=b.core
+    let view=b.tabs[i].view
+    if b.tabs[i].request!=0 {
+        let request=b.tabs[i].request
+        let deferral=b.tabs[i].deferral
+        b.tabs[i].request=0
+        b.tabs[i].deferral=0
+        let _=com(c,request,4,[view])
+        let _=com(c,request,6,[1])
+        let _=com(c,deferral,3,[])
+        com_drop(c,deferral)
+        com_drop(c,request)
+    } else if b.tabs[i].url!=START { let _=com_write(c,view,5,b.tabs[i].url) }
+}
+
+fn view_top(b:Browser) -> i32 { if full(b) {0} else {bar_height(b)} }
+
+fn place_view(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    put32(c+AREA,side_width(b))
+    put32(c+AREA+4,view_top(b))
+    put32(c+AREA+8,b.w)
+    put32(c+AREA+12,std.num.max(view_top(b),b.h))
+    let _=com(c,b.tabs[i].controller,6,[c+AREA])
+}
+
+fn ask_place(b:Browser,i:u64) needs { Sys } {
+    let t=b.tabs[i]
+    if t.life!=.Awake || t.loading { return }
+    let c=b.core
+    let handler=handler_new(c,ON_PLACE,t.id,t.stamp)
+    let script=raw_text("Math.round(scrollY)")
+    let _=com(c,t.view,29,[script,handler])
+    raw_drop(script)
+    handler_drop(handler)
+}
+fn ask_trail(b:Browser,i:u64) needs { Sys } {
+    let t=b.tabs[i]
+    if t.life!=.Awake { return }
+    let c=b.core
+    let handler=handler_new(c,ON_TRAIL,t.id,t.stamp)
+    let method=raw_text("Page.getNavigationHistory")
+    let none=raw_text("{}")
+    let _=com(c,t.view,36,[method,none,handler])
+    raw_drop(method)
+    raw_drop(none)
+    handler_drop(handler)
+}
+fn run_script(b:Browser,i:u64,source:str) needs { Sys } {
+    let script=raw_text(source)
+    let _=com(b.core,b.tabs[i].view,29,[script,0])
+    raw_drop(script)
+}
+
+// WebView2 159 keeps a handle to the process of every page that is closed
+// while it is visible, so it is hidden first.
+fn shut_view(c:u64,controller:u64) needs { Sys } {
+    let _=com(c,controller,4,[0])
+    let _=com(c,controller,24,[])
+}
+
+fn shut_orphans(mut b:Browser,older:u64) needs { Sys } {
+    let left:Vec<Orphan> = []
+    for o in b.orphans {
+        if Sys.ticks()<o.at+older { left.push(o); continue }
+        shut_view(b.core,o.controller)
+        com_drop(b.core,o.controller)
+    }
+    b.orphans=left
+}
+
+// Frees the page. What is needed to bring it back stays in the tab.
+fn put_away(mut b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    if b.tabs[i].life==.Away { return }
+    let trail=full_trail(b.tabs[i])
+    let controller=b.tabs[i].controller
+    let view=b.tabs[i].view
+    b.tabs[i].life=.Away
+    b.tabs[i].controller=0
+    b.tabs[i].view=0
+    b.tabs[i].before=[]
+    b.tabs[i].after=[]
+    for k in 0..trail.urls.len() {
+        if k<trail.at { b.tabs[i].before.push(trail.urls[k].clone()) }
+        else if k>trail.at { b.tabs[i].after.push(trail.urls[k].clone()) }
+    }
+    b.tabs[i].seen=Trail {}
+    b.tabs[i].loading=false
+    b.tabs[i].sound=false
+    b.tabs[i].media=false
+    b.tabs[i].heard=0
+    b.tabs[i].call=false
+    b.tabs[i].unsaved=false
+    b.tabs[i].game=false
+    b.tabs[i].downloads=0
+    b.tabs[i].can_back=false
+    b.tabs[i].can_forward=false
+    b.tabs[i].stamp=b.tabs[i].stamp+1
+    b.tabs[i].resume=b.tabs[i].scroll>0
+    if controller!=0 {
+        shut_view(c,controller)
+        com_drop(c,controller)
+        com_drop(c,view)
+    }
+}
+fn drop_request(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].request==0 { return }
+    let _=com(b.core,b.tabs[i].request,6,[1])
+    let _=com(b.core,b.tabs[i].deferral,3,[])
+    com_drop(b.core,b.tabs[i].deferral)
+    com_drop(b.core,b.tabs[i].request)
+    b.tabs[i].request=0
+    b.tabs[i].deferral=0
+}
+
+fn put_to_sleep(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].life!=.Awake { return }
+    let handler=handler_new(b.core,ON_SLEEP,b.tabs[i].id,b.tabs[i].stamp)
+    let hr=com(b.core,b.tabs[i].view,68,[handler])
+    handler_drop(handler)
+    // Counted as asleep already now so that it is only asked once. Low memory
+    // use lets the page give back what it does not need while it waits.
+    if hr>=0 { b.tabs[i].life=.Asleep; let _=com(b.core,b.tabs[i].view,120,[1]) }
+    else { b.tabs[i].again=Sys.ticks()+30000 }
+}
+
+fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
+    if url.is_empty() { return }
+    let was=b.tabs[i].url.clone()
+    if url==START {
+        if was!=START {
+            put_away(mut b,i)
+            if !was.is_empty() { b.tabs[i].before.push(was); b.tabs[i].after=[] }
+        }
+        b.tabs[i].url=START.clone()
+        b.tabs[i].title="Ny flik"
+        b.tabs[i].scroll=0
+        drop_icon(mut b,i)
+        touch(mut b)
+        return
+    }
+    b.tabs[i].scroll=0
+    b.tabs[i].resume=false
+    if b.tabs[i].view!=0 {
+        if was==START {
+            b.tabs[i].before.push(START.clone())
+            b.tabs[i].after=[]
+            place_view(b,i)
+            let _=com(b.core,b.tabs[i].controller,4,[1])
+        }
+        b.tabs[i].loading=true
+        b.tabs[i].started=Sys.ticks()
+        if b.tabs[i].ready { let _=com_write(b.core,b.tabs[i].view,5,url) }
+        b.tabs[i].url=url.clone()
+    } else {
+        if b.tabs[i].life==.Away || was==START {
+            if was==START || was.is_empty() {
+                // The start page is a place to go back to.
+                b.tabs[i].before.push(START.clone())
+            } else { b.tabs[i].before.push(was) }
+            b.tabs[i].after=[]
+        }
+        b.tabs[i].url=url.clone()
+        b.tabs[i].title=short_name(url)
+        b.tabs[i].loading=true
+        b.tabs[i].started=Sys.ticks()
+        open_view(mut b,i)
+    }
+    touch(mut b)
+}
+
+// Steps within the page's own history when it has one, otherwise to an
+// address from before the page was put away.
+fn step(mut b:Browser,i:u64,back:bool) needs { Sys } {
+    let t=b.tabs[i]
+    if t.view!=0 && (if back {t.can_back} else {t.can_forward}) {
+        let _=com(b.core,t.view,if back {40} else {41},[])
+        return
+    }
+    let trail=full_trail(t)
+    if back && trail.at==0 || !back && trail.at+1>=trail.urls.len() { return }
+    let at=if back {trail.at-1} else {trail.at+1}
+    put_away(mut b,i)
+    b.tabs[i].before=[]
+    b.tabs[i].after=[]
+    for k in 0..trail.urls.len() {
+        if k<at { b.tabs[i].before.push(trail.urls[k].clone()) }
+        else if k>at { b.tabs[i].after.push(trail.urls[k].clone()) }
+    }
+    let to=trail.urls[at].clone()
+    b.tabs[i].title=short_name(to)
+    b.tabs[i].scroll=0
+    b.tabs[i].resume=false
+    drop_icon(mut b,i)
+    b.tabs[i].url=to
+    open_view(mut b,i)
+    touch(mut b)
+}
+
+fn drop_icon(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].icon!=0 { let _=Sys.plus_drop_image(b.tabs[i].icon) }
+    b.tabs[i].icon=0
+}
+// Keeps a 32 pixel copy, so a large icon costs no more than a small one.
+fn icon_from(stream:u64) -> u64 needs { Sys } {
+    if stream==0 { return 0 }
+    let whole:u64=0
+    if Sys.plus_decode(stream,mut whole)!=0 { return 0 }
+    let small:u64=0
+    let _=Sys.plus_canvas(32,32,0,0x26200a,0,mut small)
+    let g:u64=0
+    let _=Sys.plus_context(small,mut g)
+    let _=Sys.plus_scaling(g,7)
+    let _=Sys.plus_offset(g,2)
+    let _=Sys.plus_image(g,whole,0,0,32,32)
+    let _=Sys.plus_close(g)
+    let _=Sys.plus_drop_image(whole)
+    small
+}
+
+// Answers a stopped request with 403 at once. Nothing is sent to the network.
+fn stop_request(mut b:Browser,i:u64,args:u64) needs { Sys } {
+    let c=b.core
+    let request=com_object(c,args,3)
+    let url=com_read(c,request,3)
+    com_drop(c,request)
+    if !shield_blocks(b.shield,url,b.tabs[i].url) || site_paused(b,b.tabs[i].url) { return }
+    let reason=raw_text("Shield")
+    let none=raw_text("")
+    put64(c+OUT,0)
+    let _=com(c,b.environment,4,[0,403,reason,none,c+OUT])
+    let response=get64(c+OUT)
+    raw_drop(reason)
+    raw_drop(none)
+    let _=com(c,args,5,[response])
+    com_drop(c,response)
+    b.tabs[i].blocked=b.tabs[i].blocked+1
+}
+
+struct Use { bytes:u64=0, processes:u64=0 }
+fn memory_of(h:u64) -> u64 needs { Sys } {
+    let m:[u64;12]=[0;12]
+    if Sys.process_memory(h,mut m,96)!=0 { return m[10] }
+    if Sys.process_memory(h,mut m,80)!=0 { return m[9] }
+    0
+}
+// The browser and every process WebView2 has started for it.
+fn memory_use(b:Browser) -> Use needs { Sys } {
+    let c=b.core
+    let r=Use { bytes:memory_of(std.u64.MAX), processes:1 }
+    if b.environment==0 { return r }
+    let list=com_object(c,b.environment,18)
+    let n=com_int(c,list,3)
+    for i in 0..std.num.max(0,n).to_u64() {
+        put64(c+OUT,0)
+        let _=com(c,list,4,[i,c+OUT])
+        let info=get64(c+OUT)
+        let pid=com_int(c,info,3).to_u32()
+        com_drop(c,info)
+        let h=Sys.open_process(0x1000,0,pid)
+        if h==0 { continue }
+        r.bytes=r.bytes+memory_of(h)
+        r.processes=r.processes+1
+        let _=Sys.close(h)
+    }
+    com_drop(c,list)
+    r
+}
+fn memory_load() -> u32 needs { Sys } {
+    let m:[u64;8]=[64,0,0,0,0,0,0,0]
+    if Sys.memory(mut m)==0 { return 0 }
+    (m[0]/4294967296).to_u32()
+}
