@@ -396,7 +396,20 @@ fn web_note_folder(b:Browser) needs { Sys } {
 // Pages follow the theme that tint_windows asks GTK for.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
 
-fn web_worry(c:u64) -> str needs { Sys } { if get32(c+W_BOX)==2 {"Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den."} else {""} }
+// Raised for every release of VYRE, see docs/RELEASE.md. The packages of a
+// system can have repairs that the number does not show, so an older one is a
+// reason to look at the updates and no proof that something is missing.
+const WEB_LEAST: str = "2.52.0"
+fn web_version() -> str needs { Sys } {
+    let major=Sys.web_major()
+    let minor=Sys.web_minor()
+    let micro=Sys.web_micro()
+    "$major.$minor.$micro"
+}
+fn web_worry(c:u64) -> str needs { Sys } {
+    if get32(c+W_BOX)==2 { return "Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den." }
+    if newer(WEB_LEAST,web_version()) {"WebKitGTK är äldre än när VYRE släpptes. Kontrollera att systemet fortfarande får uppdateringar."} else {""}
+}
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
     if on { put64(c+W_FRONT,controller); Sys.web_reveal(controller); return }
     if get64(c+W_FRONT)==controller { put64(c+W_FRONT,0) }

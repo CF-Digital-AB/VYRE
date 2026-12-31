@@ -319,16 +319,17 @@ fn web_hand_new(c:u64) -> bool needs { Sys } {
     put64(c+WEB_HAND,win_new("VyreWeb"))
     get64(c+WEB_HAND)!=0
 }
-// Sites that look at the name of the browser know Safari. The version is the
-// one that is installed, since the engine is the same.
+// Sites that look at the name of the browser know Safari. An older macOS has an
+// older engine than the Safari that is installed there, see age.blood.
 fn web_agent() -> str needs { Sys } {
-    let safari=win_call(win_class("NSBundle"),"bundleWithPath:",win_string("/Applications/Safari.app"))
-    let version=win_text(win_call(safari,"objectForInfoDictionaryKey:",win_string("CFBundleShortVersionString")))
-    let sound=!version.is_empty() && version.len()<12
-    for x in version.chars() { if x!=46 && (x<48 || x>57) { sound=false } }
-    if !sound { version="18.0" }
+    let safari=web_safari()
+    let version=safari_like(web_about(web_kit(),"CFBundleVersion"),web_about(safari,"CFBundleVersion"),web_about(safari,"CFBundleShortVersionString"))
     "Version/$version Safari/605.1.15"
 }
+fn web_safari() -> u64 needs { Sys } { win_call(win_class("NSBundle"),"bundleWithPath:",win_string("/Applications/Safari.app")) }
+// The engine that VYRE runs.
+fn web_kit() -> u64 needs { Sys } { win_call(win_class("NSBundle"),"bundleForClass:",win_class("WKWebView")) }
+fn web_about(bundle:u64,what:str) -> str needs { Sys } { win_text(win_call(bundle,"objectForInfoDictionaryKey:",win_string(what))) }
 fn web_form(c:u64) -> u64 needs { Sys } {
     let form=web_later(win_new("WKWebViewConfiguration"))
     let _=win_call(form,"setWebsiteDataStore:",get64(c+WEB_STORE))
@@ -416,7 +417,7 @@ fn web_attach(b:Browser,i:u64) needs { Sys } {
 fn prepare_view(b:Browser,_view:u64) needs { Sys } { web_notes(b) }
 // Pages are light or dark as the window is, and the window follows the setting.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
-fn web_worry(_c:u64) -> str { "" }
+fn web_worry(_c:u64) -> str needs { Sys } { if webkit_behind(web_about(web_kit(),"CFBundleVersion"),web_about(web_safari(),"CFBundleVersion")) {"Den här versionen av macOS har en äldre webbmotor än Safari. Uppdatera macOS."} else {""} }
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
     if !on { web_small(page_in(c,controller)) }
     let _=win_call(controller,"setHidden:",if on {0} else {1})

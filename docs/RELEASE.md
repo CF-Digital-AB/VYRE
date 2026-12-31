@@ -69,6 +69,13 @@ VYRE uses the list to tell which sites belong to different people, such as those
 python tools/suffixes.py 'D:\lists\public_suffix_list.dat'
 ```
 
+## Look at the versions of WebKit
+
+VYRE warns when the web engine of the system is old, and tells sites which Safari it corresponds to. Before a release:
+
+- Set `WEB_LEAST` in `app/linux/web.blood` to the oldest WebKitGTK that a supported distribution has at that time.
+- Add new versions of Safari to `SAFARIS` in `app/unix/age.blood`. The table that it names has their WebKit numbers.
+
 ## Test the extracted ZIP
 
 Use a fresh scratch directory and synthetic credentials. These tests run a local page, simulate HTTPS responses and check vault retention. The second test deletes its own synthetic vault.

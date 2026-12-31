@@ -16,6 +16,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import signal
@@ -791,6 +792,22 @@ def check_address(t):
     t.ok("an address that is typed opens", t.came("/tva"))
 
 
+def check_engine(t):
+    """Safari gets new versions of WebKit without macOS, and then the one that VYRE runs is older."""
+    agent = t.fresh("/ett").js("navigator.userAgent")
+    told = re.search(r"Version/([\d.]+) Safari/", agent)
+    if sys.platform != "darwin":
+        t.ok("sites are told a version", told, agent)
+        return
+    safari, engine = (plistlib.loads(Path(p).read_bytes()) for p in (
+        "/Applications/Safari.app/Contents/Info.plist", "/System/Library/Frameworks/WebKit.framework/Resources/Info.plist"))
+    numbers = [[int(n) for n in about["CFBundleVersion"].split(".")[:2]] for about in (safari, engine)]
+    version = safari["CFBundleShortVersionString"]
+    behind = numbers[1] < numbers[0]
+    t.ok("sites are told about a Safari that is no newer than the engine", told and (told[1] != version if behind else told[1] == version),
+         f"Safari {version} has {safari['CFBundleVersion']}, VYRE runs {engine['CFBundleVersion']} and says {agent}")
+
+
 def check_history(t):
     t.fresh("/ett")
     t.go("/tva")
@@ -1143,7 +1160,7 @@ def check_output(t):
         t.ok("nothing is saved outside the profile", not out, " ".join(out[:5]))
 
 
-MIDDLE = (check_address, check_history, check_tabs, check_new_windows, check_download, check_menu, check_settings, check_form,
+MIDDLE = (check_address, check_engine, check_history, check_tabs, check_new_windows, check_download, check_menu, check_settings, check_form,
           check_shield, check_scroll_and_find, check_full_screen, check_hand_over, check_alert, check_folder, check_find_tab,
           check_redirect, check_size, check_certificate, check_memory)
 

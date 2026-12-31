@@ -344,6 +344,9 @@ extern service Sys {
     fn web_stock_cleared(m:u64,result:u64,err:u64) -> i32 = "webkit_website_data_manager_clear_finish";
     fn web_cookies(m:u64) -> u64 = "webkit_website_data_manager_get_cookie_manager";
     fn web_cookies_keep(m:u64,path:u64,how:i32) = "webkit_cookie_manager_set_persistent_storage";
+    fn web_major() -> u32 = "webkit_get_major_version";
+    fn web_minor() -> u32 = "webkit_get_minor_version";
+    fn web_micro() -> u32 = "webkit_get_micro_version";
     fn web_engine_kind() -> u64 = "webkit_web_context_get_type";
     fn web_engine_box(engine:u64,on:i32) = "webkit_web_context_set_sandbox_enabled";
     fn web_engine_cache(engine:u64,how:i32) = "webkit_web_context_set_cache_model";

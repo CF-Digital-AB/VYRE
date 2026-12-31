@@ -149,6 +149,8 @@ skyddad uppspelning|protected playback|受保护的播放|pemutaran terlindungi
 %1 är nedladdad|%1 has been downloaded|%1 已下载|%1 telah diunduh
 Hämtar %1|Downloading %1|正在下载 %1|Mengunduh %1
 Shield gick inte att starta. Annonser och spårare stoppas inte.|Shield could not be started. Ads and trackers are not being blocked.|Shield 无法启动。广告和跟踪器不会被拦截。|Shield tidak dapat dimulai. Iklan dan pelacak tidak diblokir.
+Den här versionen av macOS har en äldre webbmotor än Safari. Uppdatera macOS.|This version of macOS has an older web engine than Safari. Update macOS.|此版本 macOS 的网页引擎比 Safari 的旧。请更新 macOS。|Versi macOS ini memakai mesin web yang lebih lama daripada Safari. Perbarui macOS.
+WebKitGTK är äldre än när VYRE släpptes. Kontrollera att systemet fortfarande får uppdateringar.|WebKitGTK is older than when VYRE was released. Check that the system still gets updates.|WebKitGTK 比 VYRE 发布时的版本旧。请确认系统仍能获得更新。|WebKitGTK lebih lama daripada saat VYRE dirilis. Periksa apakah sistem masih mendapat pembaruan.
 Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den.|Web pages run without a sandbox. The quick start guide shows how to turn it on.|网页未在沙盒中运行。快速入门指南说明了如何启用沙盒。|Halaman web berjalan tanpa sandbox. Panduan mulai cepat menjelaskan cara mengaktifkannya.
 Webbmotorn gick inte att starta.|The web engine could not be started.|无法启动网页引擎。|Mesin web tidak dapat dimulai.
 Ljust|Light|浅色|Terang
