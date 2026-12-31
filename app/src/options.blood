@@ -189,7 +189,7 @@ fn forget_span(mut b:Browser,id:str) needs { Sys } {
     let back=span_seconds(id)
     let left=before(log,if back==0 {0} else {now_seconds()-back})
     let n=log.len()-left.len()
-    if n==0 && (back!=0 || b.closed.is_empty()) { tell(mut b,tr(b,"Det finns ingen historik från den tiden")); return }
+    if n==0 && (back!=0 || b.closed.is_empty() && !has_way(b)) { tell(mut b,tr(b,"Det finns ingen historik från den tiden")); return }
     let name=span_name(b.words,id)
     if !b.testing && !sure(b,fill(tr(b,"Vill du radera %1 besök ur historiken (%2)? Det går inte att ångra."),["$n",name]),tr(b,"Rensa historik")) { return }
     // A closed tab is a visit too.

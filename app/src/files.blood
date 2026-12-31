@@ -118,6 +118,14 @@ fn cleared(log:[Visit],left:[Visit],trails:[str]) -> Set<str> {
     if left.is_empty() { for u in trails { if !own_page(u) { let _=out.insert(u.clone()) } } }
     out
 }
+// True when some tab came from a page or can go forward to one.
+fn has_way(b:Browser) -> bool {
+    for t in b.tabs {
+        let way=full_trail(t)
+        for k in 0..way.urls.len() { if k!=way.at && !own_page(way.urls[k]) { return true } }
+    }
+    false
+}
 // The way back and forward in a tab is history too. WebKit can not be told to
 // forget its part of it, so what has been cleared is left out of the file for
 // as long as VYRE is open.

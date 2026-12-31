@@ -76,7 +76,11 @@ if part == 'flikar':
     ok('stängs utan fel', v.close() == 0); ok('inget kommer tillbaka när fönstret stängs', none('ettan', 'trean', 'fyran', 'gammal') and 'tvaan' in way(0) and 'femman' in way(1), list(disk()))
     v = Vyre(exe, folder, port=port); ok('flikarna öppnas igen', until(lambda: count(v) == 3, 8), str(count(v))); v.do('switch', 0); until(lambda: v.title().startswith('Tvaan'), 8); go('sexan'); until(lambda: 'sexan' in way(0), 6)
     v.do('setup'); pick(v, 'återställ', 'av'); ok('inga flikar sparas när de inte ska öppnas igen', disk() == {}, list(disk())); v.do('switch', 0); go('sjuan'); time.sleep(2.6); ok('inte heller senare', disk() == {}, list(disk()))
-    v.do('setup'); pick(v, 'återställ', 'på'); ok('de sparas igen när det slås på', 'sjuan' in way(0), list(disk())); v.do('setup'); pick(v, 'återställ', 'av'); v.close(); ok('och inget är kvar efter att fönstret stängts', disk() == {}, list(disk())); finish()
+    v.do('setup'); pick(v, 'återställ', 'på'); ok('de sparas igen när det slås på', 'sjuan' in way(0), list(disk())); v.do('setup'); pick(v, 'återställ', 'av'); v.close(); ok('och inget är kvar efter att fönstret stängts', disk() == {}, list(disk()))
+    # En äldre VYRE har rensat historiken men lämnat vägen till flikarna kvar.
+    write([]); text = open(path, encoding='utf-8').read().replace('återställ=av', 'återställ=på'); open(path, 'w', encoding='utf-8').write(text)
+    for n in ('flikar.txt', 'flikar.txt.gammal'): open(os.path.join(folder, n), 'w', encoding='utf-8', newline='\n').write(f'VYRE 2\naktiv\t0\nflik\t{h}tvaan\tTvaan\t0\t0\t1\t{h}ettan\t{h}tvaan\n')
+    v = Vyre(exe, folder, port=port); until(lambda: v.title().startswith('Tvaan'), 10); v.do('forget'); ok('allt tar också det som en äldre VYRE lämnade', none('ettan') and way(0)[:1] == ['tvaan'], disk()); v.close(); finish()
 
 if part == 'sprak':
     names = {}
