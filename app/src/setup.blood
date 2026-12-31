@@ -58,6 +58,7 @@ struct Setup {
     ring:bool=false       // the keyboard is used, so show where it is
     over:u64=0
     pressed:u64=0
+    open:bool=false       // VYRE is running and has to close first
     away:str=""           // this program after it has been moved out of the folder
     done:bool=false
 }
@@ -321,7 +322,7 @@ fn uninstall(mut s:Setup) -> u32 needs { Sys } {
         let home=home_folder()
         // The web engine lets go of its files a moment after VYRE has closed.
         for i in 0..40 {
-            drop_folder(home)
+            clear_folder(home)
             if !is_folder(home) { break }
             if i==39 { result=NOT_WRITTEN }
             Sys.pause(250)
@@ -329,6 +330,18 @@ fn uninstall(mut s:Setup) -> u32 needs { Sys } {
     }
     show_progress(mut s,100)
     result
+}
+// Takes away links as well, as the folder could not be removed with them in it.
+// What a link leads to is not a part of the profile and is left alone.
+fn clear_folder(path:str) needs { Sys } {
+    for e in list_dir(path,true) {
+        let name=e.name.clone()
+        let place="$path\\$name"
+        if !e.dir { let _=Sys.delete(wide(place)) }
+        else if Sys.attributes(wide(place)).to_u64()/1024%2==1 { let _=Sys.drop_dir(wide(place)) }
+        else { clear_folder(place) }
+    }
+    let _=Sys.drop_dir(wide(path))
 }
 fn narrow_temp() -> str needs { Sys } {
     let v:[u16;1024]=[0;1024]
@@ -392,6 +405,7 @@ fn setup_text(s:Setup) -> str needs { Sys } {
     let home=home_folder()
     if s.order.remove {
         if s.stage==.Done { return if s.order.wipe {word(s,"Dina uppgifter är också borttagna.")} else {fill(word(s,"Dina flikar, favoriter och inloggningar ligger kvar i %1"),[home])} }
+        if s.order.wipe { return word(s,"Programmet och alla dina uppgifter i VYRE tas bort.") }
         return fill(word(s,"Programmet tas bort. Dina flikar, favoriter och inloggningar ligger kvar i %1"),[home])
     }
     let version=s.bundle.version.clone()
@@ -450,7 +464,7 @@ fn setup_draw(s:Setup,dc:u64) needs { Sys } {
         round(k,e,y,w-2*e,sx(s,6),sx(s,3),solid(p.line))
         round(k,e,y,(w-2*e)*s.percent/100,sx(s,6),sx(s,3),solid(p.accent))
     }
-    if s.stage==.Ask && is_open() { label(k,word(s,"VYRE är öppet och stängs först. Flikarna sparas."),s.fonts.small,p.muted,e,sx(s,276),w-2*e,sx(s,20),LEFT) }
+    if s.stage==.Ask && s.open { label(k,word(s,"VYRE är öppet och stängs först. Flikarna sparas."),s.fonts.small,p.muted,e,sx(s,276),w-2*e,sx(s,20),LEFT) }
     for i in setup_items(s) {
         let x=sx(s,i.x)
         let y=sx(s,i.y)
@@ -538,6 +552,7 @@ fn run_setup(mut s:Setup) needs { Sys } {
     put64(c+EDIT,s.hwnd)
     put64(c+BOX,s.hwnd)
     let _=Sys.set_long(s.hwnd,-21,c)
+    s.open=is_open()
     let stage=s.stage
     go_to(mut s,stage)
     let _=Sys.show(s.hwnd,1)
@@ -632,7 +647,7 @@ fn setup_tick(mut s:Setup) needs { Sys } {
         if all_closed(mut s) { setup_work(mut s) }
         else if Sys.ticks()>s.since+PATIENCE { s.result=STILL_OPEN; go_to(mut s,.Failed) }
     }
-    else if s.stage==.Ask { setup_again(s) }
+    else if s.stage==.Ask { let open=is_open(); if open!=s.open { s.open=open; setup_again(s) } }
     else if s.stage==.Done && s.choose && !s.usual && is_default() { s.usual=true; setup_again(s) }
 }
 fn setup_work(mut s:Setup) needs { Sys } {

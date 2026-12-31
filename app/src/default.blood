@@ -10,6 +10,7 @@ const LINK_KIND: str = "VYREURL"
 const CLIENT_KEY: str = r"Software\Clients\StartMenuInternet\VYRE"
 const CLASSES: str = r"Software\Classes"
 const REGISTERED: str = r"Software\RegisteredApplications"
+const PROGRAM_PATH: str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\VYRE.exe"
 
 fn registry_read(key:str,name:str) -> str needs { Sys } {
     let v:[u16;2048]=[0;2048]
@@ -62,6 +63,11 @@ fn register_browser(exe:str) -> bool needs { Sys } {
         ok=registry_write("$can\\FileAssociations",s,PAGE_KIND) && ok
         ok=registry_write("$CLASSES\\$s\\OpenWithProgids",PAGE_KIND,"") && ok
     }
+    // Microsoft asks web browsers to say that they take addresses themselves.
+    // It also lets VYRE be started by its name alone.
+    ok=registry_write(PROGRAM_PATH,"",exe) && ok
+    ok=registry_count(PROGRAM_PATH,"UseUrl",1) && ok
+    ok=registry_write(PROGRAM_PATH,"SupportedProtocols","http:https") && ok
     // Last, so that Windows never finds half of it.
     ok=registry_write(REGISTERED,"VYRE",can) && ok
     // SHCNE_ASSOCCHANGED, and wait until it has been taken in.
@@ -71,6 +77,7 @@ fn register_browser(exe:str) -> bool needs { Sys } {
 fn unregister_browser() needs { Sys } {
     let _=Sys.registry_drop_value(HKCU,wide(REGISTERED),wide("VYRE"))
     let _=Sys.registry_drop(HKCU,wide(CLIENT_KEY))
+    let _=Sys.registry_drop(HKCU,wide(PROGRAM_PATH))
     for s in [".htm",".html"] { let _=Sys.registry_drop_value(HKCU,wide("$CLASSES\\$s\\OpenWithProgids"),wide(PAGE_KIND)) }
     for kind in [PAGE_KIND,LINK_KIND] { let _=Sys.registry_drop(HKCU,wide("$CLASSES\\$kind")) }
     Sys.tell_shell(0x08000000,0x1003,0,0)
@@ -140,14 +147,14 @@ fn watch_default(mut b:Browser,now:u64) needs { Sys } {
         else if now>=b.usual.until { b.usual.until=0 }
         return
     }
-    if b.usual.asked || b.usual.state!=2 || now<b.usual.since+FIRST_WAIT { return }
+    if b.usual.asked || b.usual.state!=2 { return }
+    if b.usual.shown!=0 { watch_question(mut b,now); return }
+    if b.usual.times>=3 || now<b.usual.since+FIRST_WAIT { return }
     if b.asleep || full(b) || b.panel.kind!=.Closed || b.pane.open || b.tabs[b.current].loading || b.leaving { return }
     if b.editing && Sys.text_len(b.edit)>0 && !on_start(b) { return }
-    let input:[u32;2]=[8,0]
-    let _=Sys.last_input(mut input)
-    if (now%4294967296+4294967296-input[1].to_u64())%4294967296<3000 || Sys.foreground()!=b.hwnd { return }
-    b.usual.asked=true
-    let _=write_file("$folder\\$ASKED","visad\n")
+    if untouched(now)<3000 || Sys.foreground()!=b.hwnd { return }
+    b.usual.shown=now
+    b.usual.times=b.usual.times+1
     stop_typing(mut b,false)
     let l:Vec<Line> = []
     l.push(Line { icon:"\u{E774}", title:tr(b,"Använda VYRE som standardwebbläsare?"), on:true })
@@ -157,10 +164,29 @@ fn watch_default(mut b:Browser,now:u64) needs { Sys } {
     open_list(mut b,move Panel { kind:.Menu, lines:l })
     redraw_bar(b)
 }
-fn choose_default(mut b:Browser) needs { Sys } {
+// How long nobody has touched the mouse or the keyboard, in milliseconds.
+fn untouched(now:u64) -> u64 needs { Sys } {
+    let input:[u32;2]=[8,0]
+    let _=Sys.last_input(mut input)
+    (now%4294967296+4294967296-input[1].to_u64())%4294967296
+}
+// A page that takes the keyboard closes the question. If nobody has touched
+// anything since it came, nobody may have seen it, and it is asked again later.
+fn watch_question(mut b:Browser,now:u64) needs { Sys } {
+    let open=b.panel.kind==.Menu
+    let age=now-b.usual.shown
+    if untouched(now)<age || open && age>=10000 { answered_default(mut b) }
+    else if !open { b.usual.shown=0; b.usual.since=now }
+}
+fn answered_default(mut b:Browser) needs { Sys } {
     let folder=b.folder.clone()
     let _=write_file("$folder\\$ASKED","visad\n")
     b.usual.asked=true
+    b.usual.shown=0
+}
+fn choose_default(mut b:Browser) needs { Sys } {
+    let folder=b.folder.clone()
+    answered_default(mut b)
     if b.testing { let _=write_file("$folder\\prov-svar.txt","ja\n") }
     else {
         if !register_browser(own_program()) { tell(mut b,tr(b,"Windows tog inte emot ändringen")); return }

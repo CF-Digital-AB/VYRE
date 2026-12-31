@@ -781,6 +781,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_SETUP { open_own(mut b,SETUP) }
     else if n==DO_PAST { open_own(mut b,PAST) }
     else if n==DO_DEFAULT { choose_default(mut b) }
+    else if n==DO_NOTHING { answered_default(mut b) }
     else if n==DO_PAUSE {
         if !is_web(url) { return }
         let site=site_of(host_of(url))

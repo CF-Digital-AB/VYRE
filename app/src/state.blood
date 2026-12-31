@@ -63,8 +63,9 @@ struct Panel {
 struct Fonts { small:u64=0, strong_small:u64=0, normal:u64=0, strong:u64=0, icon:u64=0, tiny:u64=0, big:u64=0, name:u64=0, title:u64=0 }
 
 // Whether VYRE is the default browser: 1 when it is, 2 when another one is and
-// 0 when it cannot be told. `until` is set while the user is choosing.
-struct Usual { state:u64=0, since:u64=0, until:u64=0, asked:bool=false }
+// 0 when it cannot be told. `until` is set while the user is choosing, `shown`
+// while the question is on the screen.
+struct Usual { state:u64=0, since:u64=0, until:u64=0, shown:u64=0, times:u64=0, asked:bool=false }
 
 // The small window where an extension shows its page.
 struct Box {

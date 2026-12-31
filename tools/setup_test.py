@@ -5,8 +5,10 @@
     python tools/setup_test.py
 
 It writes in the real places: the registry, the Start menu, the desktop and the profile of the user. It therefore only
-runs in GitHub Actions. Pictures are placed in build/setup-test. Every check is one line that starts with ok or FEL.
+runs in GitHub Actions. Everything is done with the rights of an ordinary user, although the runner is an administrator.
+Pictures are placed in build/setup-test. Every check is one line that starts with ok or FEL.
 """
+import _winapi
 import ctypes
 from ctypes import wintypes
 import http.server
@@ -30,7 +32,8 @@ PROGRAM = PLACE / "VYRE.exe"
 WORK, PICTURES = package.ROOT / "build/setup-work", package.ROOT / "build/setup-test"
 UNINSTALL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\VYRE"
 CLIENT = r"Software\Clients\StartMenuInternet\VYRE"
-KEYS = (UNINSTALL, CLIENT, r"Software\Classes\VYREHTML", r"Software\Classes\VYREURL")
+APP_PATH = r"Software\Microsoft\Windows\CurrentVersion\App Paths\VYRE.exe"
+KEYS = (UNINSTALL, CLIENT, APP_PATH, r"Software\Classes\VYREHTML", r"Software\Classes\VYREURL")
 MAIN, PRIVATE, SETUP = "VYRE8.Main", "VYRE8.Privat", "VYRE8.Setup"
 WENT_WELL, BAD_PACKAGE, STILL_OPEN, NOT_WRITTEN, GAVE_UP = 0, 1, 2, 3, 5
 TAB, ENTER, ESCAPE, SPACE, UP, DOWN = 9, 13, 27, 32, 38, 40
@@ -211,11 +214,21 @@ def run(command, wait=90):
         return "it never ended"
 
 
-def open_as(kind, what):
-    """Opens an address or a file as Windows does when `kind` has been chosen for it."""
+def open_as(kind, what, args=None):
+    """Opens an address or a file as the kind that is given, or starts a program by its name."""
     e = Execute()
-    e.size, e.mask, e.file, e.show, e.kind = ctypes.sizeof(e), 0x401, str(what), 1, kind
+    e.size, e.mask, e.file, e.args, e.show, e.kind = ctypes.sizeof(e), 0x401 if kind else 0x400, str(what), args, 1, kind
     return shell.ShellExecuteExW(ctypes.byref(e)) != 0
+
+
+def follow(address):
+    """Starts what the registry says that an address is opened with, as Windows does for the default browser."""
+    subprocess.Popen(value(r"Software\Classes\VYREURL\shell\open\command").replace("%1", address), cwd=WORK)
+
+
+def asks(kind, wait=60):
+    """The question, when it is on the screen."""
+    return until(lambda: next((w for w in windows(kind + ".Panel") if user.IsWindowVisible(w)), None), wait)
 
 
 def files_in(folder):
@@ -234,14 +247,14 @@ def close_settings():
 
 
 class Site(http.server.ThreadingHTTPServer):
-    """A web site on this computer that remembers what was asked for."""
+    """A web site on this computer that remembers what a browser asked for, and what anything else did."""
     def __init__(self):
-        self.seen = []
+        self.seen, self.others = [], []
         site = self
 
         class Answer(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                site.seen.append(self.path)
+                (site.seen if "Chrome/" in self.headers.get("User-Agent", "") else site.others).append(self.path)
                 body = f"<!doctype html><meta charset=utf-8><title>Sidan {self.path}</title><h1>{self.path}</h1>".encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -325,7 +338,8 @@ def installed(setup, expected, version):
             (r"Software\RegisteredApplications", "VYRE"): CLIENT + r"\Capabilities",
             (CLIENT, ""): "VYRE", (CLIENT + r"\shell\open\command", ""): f'"{exe}"', (CLIENT + r"\DefaultIcon", ""): exe + ",0",
             (CLIENT + r"\Capabilities", "ApplicationName"): "VYRE", (CLIENT + r"\Capabilities\StartMenu", "StartMenuInternet"): "VYRE",
-            (r"Software\Classes\VYREURL", "URL Protocol"): ""}
+            (r"Software\Classes\VYREURL", "URL Protocol"): "",
+            (APP_PATH, ""): exe, (APP_PATH, "UseUrl"): 1, (APP_PATH, "SupportedProtocols"): "http:https"}
     for s in ("http", "https"):
         want[CLIENT + r"\Capabilities\UrlAssociations", s] = "VYREURL"
     for s in (".htm", ".html"):
@@ -339,8 +353,10 @@ def installed(setup, expected, version):
 
 
 def opens(site):
-    check("Windows opens an address in VYRE", open_as("VYREURL", site.at + "/first?q=1&b=2") and site.got("/first?q=1&b=2"), site.seen)
+    follow(site.at + "/first?q=1&b=2")
+    check("the registered command opens an address", site.got("/first?q=1&b=2"), (site.seen, site.others))
     hwnd = window(MAIN)
+    check("the address itself is open, not a copy", until(lambda: "Sidan /first" in title(hwnd), 10) and not site.others, (title(hwnd), site.others))
     folder = WORK / "min mapp å ä ö"
     folder.mkdir()
     page = folder / "sida 1 #2 100% åäö.html"
@@ -350,10 +366,12 @@ def opens(site):
     subprocess.Popen([PROGRAM, page.name], cwd=folder)
     before = len(site.seen)
     check("a file in the folder where the command is given is found", until(lambda: len(site.seen) > before), site.seen)
-    command = value(r"Software\Classes\VYREURL\shell\open\command")
-    subprocess.Popen(command.replace("%1", site.at + '/evil" --avinstallera --tyst --ta-bort-profil "'))
+    follow(site.at + '/evil" --avinstallera --tyst --ta-bort-profil "')
     time.sleep(5)
     check("an address cannot give VYRE an order", PROGRAM.is_file() and has_key(UNINSTALL) and windows(MAIN) == [hwnd])
+    open_as("VYREURL", site.at + "/shell")
+    check("Windows hands over an address without fetching it", until(lambda: "Sidan /shell" in title(hwnd), 30) and not site.others, (title(hwnd), site.others))
+    check("VYRE starts by its name alone", open_as(None, "VYRE.exe", site.at + "/by-name") and site.got("/by-name") and until(lambda: "Sidan /by-name" in title(hwnd), 10) and windows(MAIN) == [hwnd], (site.seen, title(hwnd)))
     check("one VYRE is running", until(lambda: len(processes()) == 1, 10), processes())
     return hwnd
 
@@ -361,12 +379,14 @@ def opens(site):
 def question(hwnd):
     """The question in the browser, with the real registry."""
     to_front(hwnd)
-    check("VYRE asks about the default browser", until(lambda: (HOME / "standardfraga.txt").is_file(), 60), "front window: " + title(user.GetForegroundWindow()))
-    time.sleep(1)
+    panel = asks(MAIN)
+    check("VYRE asks about the default browser", panel, "front window: " + title(user.GetForegroundWindow()))
+    time.sleep(0.3)
     picture("20-question")
     press(hwnd, DOWN)
-    picture("21-question-chosen", windows(MAIN + ".Panel")[0])
+    picture("21-question-chosen", panel)
     press(hwnd, ENTER)
+    check("the answer is remembered", until((HOME / "standardfraga.txt").is_file, 5))
     settings = until(lambda: b"SystemSettings.exe" in subprocess.run(["tasklist"], capture_output=True).stdout, 20)
     check("the settings of Windows open", settings)
     time.sleep(6)
@@ -396,15 +416,19 @@ def own_profile(site):
     subprocess.Popen(start)
     hwnd, kind = until(own_window) or (None, "")
     to_front(hwnd)
-    check("the question comes with a profile of its own", until((folder / "standardfraga.txt").is_file, 60))
-    time.sleep(1)
+    check("the question comes with a profile of its own", asks(kind))
+    # What happens when another window or a page takes the keyboard at once.
+    user.PostMessageW(hwnd, 6, 0, 0)
+    check("a question that nobody saw is closed and not counted", until(lambda: not asks(kind, 0), 5) and not until((folder / "standardfraga.txt").is_file, 5))
+    to_front(hwnd)
+    check("it comes back later", asks(kind))
+    time.sleep(0.3)
     picture("30-question-dark")
     press(hwnd, UP, ENTER)
-    time.sleep(1)
-    check("No closes the question", not any(user.IsWindowVisible(w) for w in windows(kind + ".Panel")) and not (folder / "prov-svar.txt").exists())
+    check("No closes the question", until(lambda: not asks(kind, 0), 5) and until((folder / "standardfraga.txt").is_file, 5) and not (folder / "prov-svar.txt").exists())
     user.PostMessageW(hwnd, 0x8004, 27, 0)
     time.sleep(1)
-    for _ in range(4):
+    for _ in range(9):
         user.PostMessageW(hwnd, 0x20A, (0x10000 - 120) << 16, 400 << 16 | 500)
         time.sleep(0.2)
     time.sleep(0.5)
@@ -421,7 +445,7 @@ def own_profile(site):
     hwnd, kind = until(own_window) or (None, "")
     to_front(hwnd)
     time.sleep(22)
-    check("it is asked only once", not any(user.IsWindowVisible(w) for w in windows(kind + ".Panel")) and (folder / "standardfraga.txt").stat().st_mtime_ns == stamp)
+    check("it is asked only once", not asks(kind, 0) and (folder / "standardfraga.txt").stat().st_mtime_ns == stamp)
     user.PostMessageW(hwnd, 0x10, 0, 0)
     until(lambda: not user.IsWindow(hwnd))
     time.sleep(6)
@@ -430,7 +454,7 @@ def own_profile(site):
     hwnd, kind = until(own_window) or (None, "")
     to_front(hwnd)
     time.sleep(22)
-    check("a private window never asks", hwnd and "Privat" in kind and not (folder / "standardfraga.txt").exists(), kind)
+    check("a private window never asks", hwnd and "Privat" in kind and not asks(kind, 0) and not (folder / "standardfraga.txt").exists(), kind)
     user.PostMessageW(hwnd, 0x10, 0, 0)
     until(lambda: not user.IsWindow(hwnd) and len(processes()) == 1, 20)
     after = json.dumps([[k, n, value(k, n)] for k in (CLIENT, r"Software\Classes\VYREURL\shell\open\command") for n in ("", "x")])
@@ -461,17 +485,20 @@ def update(site, exe, files, folder_file):
     folder_file.write_text("min")
     hwnd = window(MAIN)
     check("VYRE is open before the update", hwnd)
+    follow(site.at + "/last")
+    check("a second address opens in the same window", until(lambda: "Sidan /last" in title(hwnd), 30) and windows(MAIN) == [hwnd], title(hwnd))
+    time.sleep(2)
     check("a silent update over a running VYRE", run([setup, "--tyst"]) == WENT_WELL)
     check("VYRE has closed", not windows(MAIN) and not processes(), processes())
     tabs = (HOME / "flikar.txt").read_text(encoding="utf-8")
-    check("the tabs were saved", site.at + "/first?q=1&b=2" in tabs, tabs[:900])
+    check("the tabs were saved", site.at + "/first?q=1&b=2" in tabs and site.at + "/last" in tabs, tabs[:900])
     installed(setup, newer, "0.10.1")
     check("a file of the user's own is left alone", folder_file.read_text() == "min")
     check("both shortcuts remain", [s.lower() for s in links()] == [str(PROGRAM).lower()] * 2, links())
     site.seen.clear()
     os.startfile(Path(script("[Environment]::GetFolderPath('Programs')")) / "VYRE.lnk")
     hwnd = window(MAIN)
-    check("the shortcut starts the new version with the old tabs", hwnd and until(lambda: site.seen or "Filen" in title(hwnd), 30), site.seen)
+    check("the shortcut starts the new version with the old tabs", hwnd and site.got("/last"), (site.seen, title(hwnd) if hwnd else ""))
     return newer
 
 
@@ -565,6 +592,10 @@ def by_hand(setup, files):
     check("a new user gets both shortcuts", [s.lower() for s in links()] == [str(PROGRAM).lower()] * 2, links())
     press(hwnd, ESCAPE)
     check("the window closes", until(lambda: process.poll() is not None) and process.returncode == WENT_WELL, process.returncode)
+    outside = WORK / "another place"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    _winapi.CreateJunction(str(outside), str(HOME / "link"))
     process = subprocess.Popen(value(UNINSTALL, "UninstallString"))
     hwnd = window(SETUP)
     time.sleep(0.7)
@@ -578,13 +609,67 @@ def by_hand(setup, files):
     check("the uninstaller ends", until(lambda: process.poll() is not None) and process.returncode == WENT_WELL, process.returncode)
     nothing_installed("nothing at all is left")
     check("the profile is removed when it is asked for", not HOME.exists())
+    check("what a link in the profile leads to is kept", (outside / "keep.txt").is_file())
     own_copy_is_gone()
+
+
+class Startup(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("a", wintypes.LPWSTR), ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR), ("n", wintypes.DWORD * 8),
+                ("show", wintypes.WORD), ("more", wintypes.WORD), ("p", ctypes.c_void_p), ("io", wintypes.HANDLE * 3)]
+
+
+class Label(ctypes.Structure):
+    _fields_ = [("sid", ctypes.c_void_p), ("flags", wintypes.DWORD)]
+
+
+def as_ordinary_user():
+    """Runs this test once more, as if the user had not chosen to be an administrator. Gives back the exit code."""
+    a, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def need(done):
+        if not done:
+            raise ctypes.WinError(ctypes.get_last_error())
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    mine, low, sid = wintypes.HANDLE(), wintypes.HANDLE(), ctypes.c_void_p()
+    need(a.OpenProcessToken(wintypes.HANDLE(k.GetCurrentProcess()), 0xF01FF, ctypes.byref(mine)))
+    need(a.CreateRestrictedToken(mine, 4, 0, None, 0, None, 0, None, ctypes.byref(low)))
+    need(a.ConvertStringSidToSidW("S-1-16-8192", ctypes.byref(sid)))
+    label = Label(sid, 0x20)
+    need(a.SetTokenInformation(low, 25, ctypes.byref(label), ctypes.sizeof(label)))
+    # What an administrator makes belongs to the administrators. The new program could not open its own objects then.
+    need(a.SetTokenInformation(low, 6, ctypes.byref(ctypes.c_void_p()), ctypes.sizeof(ctypes.c_void_p)))
+    everyone = ctypes.create_string_buffer(64)
+    need(a.InitializeSecurityDescriptor(everyone, 1))
+    need(a.SetSecurityDescriptorDacl(everyone, True, None, False))
+    user.GetProcessWindowStation.restype = user.GetThreadDesktop.restype = wintypes.HANDLE
+    for place in (user.GetProcessWindowStation(), user.GetThreadDesktop(k.GetCurrentThreadId())):
+        need(user.SetUserObjectSecurity(wintypes.HANDLE(place), ctypes.byref(wintypes.DWORD(4)), everyone))
+    build = package.ROOT / "build"
+    subprocess.run(["icacls", build, "/grant", "*S-1-1-0:(OI)(CI)F", "/T", "/Q"], capture_output=True, check=True)
+    # Lets the test choose the front window.
+    user.SystemParametersInfoW(0x2001, 0, None, 0)
+    log = build / "setup-test.txt"
+    log.unlink(missing_ok=True)
+    start, made = Startup(), (wintypes.HANDLE * 3)()
+    start.size = ctypes.sizeof(start)
+    command = f'cmd /s /c ""{sys.executable}" -B -X utf8 "{Path(__file__).resolve()}" ordinary > "{log}" 2>&1"'
+    need(a.CreateProcessAsUserW(low, None, ctypes.create_unicode_buffer(command), None, None, False, 0x08000000, None, None, ctypes.byref(start), made))
+    ended = k.WaitForSingleObject(wintypes.HANDLE(made[0]), 1200 * 1000) == 0
+    print(log.read_text(encoding="utf-8", errors="replace"), flush=True)
+    code = wintypes.DWORD()
+    k.GetExitCodeProcess(wintypes.HANDLE(made[0]), ctypes.byref(code))
+    if not ended:
+        print("FEL  the test did not end in 20 minutes")
+    return code.value if ended else 1
 
 
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("This test changes the real registry, Start menu and profile. It only runs in GitHub Actions.")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if sys.argv[1:] != ["ordinary"]:
+        raise SystemExit(as_ordinary_user())
+    check("the test is not an administrator", not shell.IsUserAnAdmin())
     user.SetProcessDPIAware()
     setup, = (package.ROOT / "build/packages").glob("*-developer-setup.exe")
     exe = (package.ROOT / "build/windows-x64/VYRE.exe").read_bytes()

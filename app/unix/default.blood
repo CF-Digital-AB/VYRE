@@ -5,4 +5,5 @@ namespace vyre
 fn setup_started(_args:[str]) -> bool needs { Sys } { false }
 fn watch_default(mut _b:Browser,_now:u64) needs { Sys } {}
 fn choose_default(mut _b:Browser) needs { Sys } {}
+fn answered_default(mut _b:Browser) needs { Sys } {}
 fn given(text:str) -> str needs { Sys } { text.clone() }
