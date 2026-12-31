@@ -210,7 +210,7 @@ fn win_helper_class() needs { Sys } {
     for name in [
         "windowDidResize:","windowDidMove:","windowDidBecomeKey:","windowDidResignKey:","windowDidMiniaturize:","windowDidDeminiaturize:","windowDidChangeBackingProperties:",
         "windowWillEnterFullScreen:","windowDidEnterFullScreen:","windowWillExitFullScreen:","windowDidExitFullScreen:","windowDidFailToEnterFullScreen:","windowDidFailToExitFullScreen:",
-        "controlTextDidChange:","controlTextDidEndEditing:","vyreSize:","vyreFollow:","vyreLeft:","vyreTyped:","vyreTheme:","vyreOpen:","vyreDraw:","vyreStop:","menuSetup:","menuFull:"
+        "controlTextDidChange:","controlTextDidEndEditing:","vyreSize:","vyreFollow:","vyreTurn:","vyreLeft:","vyreTyped:","vyreTheme:","vyreOpen:","vyreDraw:","vyreStop:","menuSetup:","menuFull:"
     ] { win_method(k,name,"v@:@",Sys.notice_entry().raw()) }
     win_method(k,"observeValueForKeyPath:ofObject:change:context:","v@:@@@^v",Sys.notice_entry().raw())
     let question=Sys.question_entry().raw()
@@ -459,8 +459,9 @@ fn win_full_ends(c:u64) needs { Sys } {
     put32(c+TURNING,0)
     win_lights(c)
     let now=win_is_full(c)
-    // The logic changed its mind on the way.
-    if who==1 && (get32(c+FULL)!=0)!=now { win_ask_full(c,!now); return }
+    // The logic changed its mind on the way. The system does not listen until
+    // it is done with telling us.
+    if who==1 && (get32(c+FULL)!=0)!=now { win_later(c,"vyreTurn:",0,0.1); return }
     win_later(c,"vyreFollow:",0,0.0)
 }
 fn win_follow(c:u64,on:bool) needs { Sys } { if (get32(c+FULL)!=0)!=on { let _=win_key(c,get64(c+HWND),0x7a,0) } }
@@ -503,6 +504,7 @@ fn win_notice(c:u64,name:str,what:u64) needs { Sys } {
     else if name=="controlTextDidEndEditing:" { win_later(c,"vyreLeft:",0,0.0) }
     else if name=="observeValueForKeyPath:ofObject:change:context:" { win_later(c,"vyreTheme:",0,0.1) }
     else if name=="vyreSize:" { let _=window_event(c,view,5,if win_yes(get64(c+WINDOW),"isMiniaturized") {1} else {0},0) }
+    else if name=="vyreTurn:" { win_ask_full(c,get32(c+FULL)!=0) }
     else if name=="vyreFollow:" {
         if !win_turning(c) { win_follow(c,win_is_full(c)) }
         win_lights(c)

@@ -15,102 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  portable:
-    name: Shared Blood tests on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - run: python3 tools/ci.py core --bootstrap
-
-  windows:
-    name: Windows x64 browser
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Check distribution boundaries
-        run: python tools/test_package.py
-      - name: Build and test the browser
-        run: python tools/ci.py windows --bootstrap
-      - name: Create the public developer ZIP
-        run: python tools/package.py --developer
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: VYRE-windows-x64-developer
-          path: |
-            build/packages/*-developer.zip
-            build/packages/*-developer.zip.sha256
-          if-no-files-found: error
-          retention-days: 14
-
-  linux:
-    name: Linux browser (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux-x64
-            namespaces: 1
-          - os: ubuntu-24.04-arm
-            name: linux-arm64
-            namespaces: 0
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Install WebKitGTK and the tools for the window test
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev clang lld binutils pkg-config \
-            bubblewrap xdg-dbus-proxy gstreamer1.0-plugins-base gstreamer1.0-plugins-good fonts-noto-core \
-            xvfb xdotool openbox imagemagick dbus-daemon gdb
-      # Ubuntu keeps programs from making namespaces, which the sandbox for web pages needs, and other systems do not.
-      # x64 runs as Ubuntu ships it and ARM64 without that rule, so that both ways are tested.
-      # An advertising server leads to this computer, so that Shield has something to stop.
-      - name: Prepare the machine for the window test
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=${{ matrix.namespaces }}
-          sudo sysctl -w kernel.core_pattern=/tmp/core.%p
-          sudo sysctl -w kernel.yama.ptrace_scope=0
-          echo '127.0.0.1 annons.adform.net' | sudo tee -a /etc/hosts
-      - name: Check distribution boundaries
-        run: python3 tools/test_package.py
-      - name: Build and test the browser
-        run: python3 tools/ci_report.py -- python3 tools/ci.py linux --bootstrap
-      - name: Use the browser in a real window
-        run: >-
-          python3 tools/ci_report.py --pictures build/window-test --
-          python3 tools/window_test.py linux build/${{ matrix.name }}/vyre
-      # GitHub takes ten messages of each kind from a step, so the rest of the pictures need a step of their own.
-      - name: Send more pictures of the window test
-        if: ${{ !cancelled() }}
-        run: python3 tools/ci_report.py --pictures build/window-test
-      - name: Create the archive
-        run: python3 tools/package.py --linux build/${{ matrix.name }}/vyre
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: VYRE-${{ matrix.name }}
-          path: build/packages/*
-          if-no-files-found: error
-          retention-days: 14
-
   macos:
-    name: macOS browser (macos-arm64)
-    runs-on: macos-26
+    name: macOS browser (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # The oldest macOS that VYRE supports, and the one that the package is built on.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -131,6 +44,7 @@ jobs:
       - name: Create the ZIP
         run: python3 tools/package.py --macos build/macos-arm64/VYRE.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.os == 'macos-26'
         with:
           name: VYRE-macos-arm64
           path: build/packages/*

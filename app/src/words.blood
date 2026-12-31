@@ -148,6 +148,7 @@ skyddad uppspelning|protected playback|受保护的播放|pemutaran terlindungi
 %1 är nedladdad|%1 has been downloaded|%1 已下载|%1 telah diunduh
 Hämtar %1|Downloading %1|正在下载 %1|Mengunduh %1
 Shield gick inte att starta. Annonser och spårare stoppas inte.|Shield could not be started. Ads and trackers are not being blocked.|Shield 无法启动。广告和跟踪器不会被拦截。|Shield tidak dapat dimulai. Iklan dan pelacak tidak diblokir.
+Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den.|Web pages run without a sandbox. The quick start guide shows how to turn it on.|网页未在沙盒中运行。快速入门指南说明了如何启用沙盒。|Halaman web berjalan tanpa sandbox. Panduan mulai cepat menjelaskan cara mengaktifkannya.
 Webbmotorn gick inte att starta.|The web engine could not be started.|无法启动网页引擎。|Mesin web tidak dapat dimulai.
 Ljust|Light|浅色|Terang
 Mörkt|Dark|深色|Gelap

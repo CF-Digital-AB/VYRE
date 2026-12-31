@@ -51,6 +51,8 @@ fn engine_ready(mut b:Browser,hr:i32,result:u64) needs { Sys } {
     b.environment=e
     for i in 0..b.tabs.len() { if b.tabs[i].life==.Opening { make_view(b,i) } }
     if b.pane.open && b.pane.view==0 { make_box(b) }
+    let worry=web_worry(b.core)
+    if !worry.is_empty() { tell(mut b,tr(b,worry)) }
 }
 
 // Starts a page for the tab. The answer comes later, in view_ready.

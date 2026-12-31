@@ -9,7 +9,6 @@ extern service Sys {
     // Memory
     fn alloc(count:u64,n:u64) -> u64 = "calloc";
     fn free(p:u64) = "free";
-    fn copy(to:u64,from:u64,n:u64) -> u64 = "memmove";
     fn load16(@ptr mut to:[u16],from:u64,n:u64) -> u64 = "memmove";
     fn load8(@ptr mut to:[u8],from:u64,n:u64) -> u64 = "memmove";
     fn store16(to:u64,@ptr from:[u16],n:u64) -> u64 = "memmove";
@@ -186,6 +185,8 @@ extern service Sys {
     fn widget_redraw_part(w:u64,x:i32,y:i32,width:i32,height:i32) = "gtk_widget_queue_draw_area";
     fn widget_arrange(w:u64) = "gtk_widget_queue_allocate";
     fn widget_resize(w:u64) = "gtk_widget_queue_resize";
+    fn widget_event(w:u64,e:u64) -> i32 = "gtk_widget_event";
+    fn widget_step(w:u64,way:i32) -> i32 = "gtk_widget_child_focus";
     fn widget_far(w:u64,x:i32,y:i32,u:i32,v:i32) -> i32 = "gtk_drag_check_threshold";
     fn layout_window(w:u64) -> u64 = "gtk_layout_get_bin_window";
     fn entry_frame(w:u64,yes:i32) = "gtk_entry_set_has_frame";
@@ -278,6 +279,8 @@ extern service Sys {
     @c_symbol("vyre_arrange") fn arrange_entry() -> std.ffi.CFn<fn(u64) -> i32>;
     @c_symbol("vyre_mouse") fn mouse_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
     @c_symbol("vyre_key_down") fn key_down_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
+    @c_symbol("vyre_round") fn round_entry() -> std.ffi.CFn<fn(u64,i32,u64) -> i32>;
+    @c_symbol("vyre_small") fn small_entry() -> std.ffi.CFn<fn(u64) -> i32>;
     @c_symbol("vyre_state") fn state_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
     @c_symbol("vyre_moved") fn moved_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>;
     @c_symbol("vyre_rest") fn rest_entry() -> std.ffi.CFn<fn(u64) -> i32>;

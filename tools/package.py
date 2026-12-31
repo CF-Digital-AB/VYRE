@@ -129,7 +129,7 @@ def bundle_linux(program, out):
     machine = struct.unpack_from("<H", data, 18)[0] if data[:5] == b"\x7fELF\x02" else 0
     if machine not in (0x3e, 0xb7):
         raise ValueError("Expected a built Linux program for x64 or ARM64")
-    files = {"vyre": data, "vyre.desktop": (ROOT / "app/linux/vyre.desktop").read_text(encoding="utf-8").encode(),
+    files = {"vyre": data, **{name: (ROOT / "app/linux" / name).read_text(encoding="utf-8").encode() for name in ("vyre.desktop", "vyre.apparmor")},
              "vyre.png": icon_picture(ROOT / "app/assets/vyre.ico"), **documents("docs/QUICKSTART-LINUX.md", BLOOD_NOTICES)}
     out.mkdir(parents=True, exist_ok=True)
     name = out / f"VYRE-{version_of('linux')}-linux-{'x64' if machine == 0x3e else 'arm64'}.tar.gz"

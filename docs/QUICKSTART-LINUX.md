@@ -3,8 +3,8 @@
 VYRE uses GTK 3 and WebKitGTK 4.1 from your distribution. Ubuntu 24.04, Debian 13, Fedora 40 and later have versions that are new enough. The x64 program needs a processor with AVX2, which most have had since 2013 to 2015. Preview builds are unsigned. Compare the archive with its SHA-256 file.
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-0 gstreamer1.0-plugins-good    # Ubuntu and Debian
-sudo dnf install webkit2gtk4.1 gstreamer1-plugins-good            # Fedora
+sudo apt install libwebkit2gtk-4.1-0 gstreamer1.0-plugins-good bubblewrap xdg-dbus-proxy    # Ubuntu and Debian
+sudo dnf install webkit2gtk4.1 gstreamer1-plugins-good bubblewrap xdg-dbus-proxy            # Fedora
 ```
 
 Extract the archive and run `./vyre` in the folder. To get VYRE in the menu of your desktop, run this in the same folder:
@@ -16,6 +16,19 @@ install -Dm644 vyre.desktop ~/.local/share/applications/vyre.desktop
 ```
 
 The menu finds the program when `~/.local/bin` is in the PATH of your desktop. Log out and in again if the folder is new.
+
+## Turn on the sandbox in Ubuntu
+
+The sandbox keeps a hostile web page away from your files. Ubuntu 23.10 and later stop programs from making one unless they have an AppArmor profile. Install VYRE in `~/.local/bin` as above and then run this in the same folder:
+
+```sh
+sudo install -m644 vyre.apparmor /etc/apparmor.d/vyre
+sudo apparmor_parser -r /etc/apparmor.d/vyre
+```
+
+If the sandbox does not work, VYRE still starts, and tells you so in the address bar each time. Do not visit sites you do not trust until it is on.
+
+## Use VYRE
 
 - Press Ctrl + L to enter a web address. Press Ctrl + K to find a tab.
 - Press Ctrl + , for Settings: search engine, theme, tab position, language, memory and privacy.

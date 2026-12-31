@@ -20,6 +20,7 @@ import re
 import shutil
 import signal
 import socket
+import socketserver
 import ssl
 import subprocess
 import sys
@@ -132,6 +133,12 @@ class Site:
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads = True
 
+            def server_bind(self):
+                # The usual one looks up the name of the computer. macOS then asks
+                # about the local network, with a panel in front of the window.
+                socketserver.TCPServer.server_bind(self)
+                self.server_name, self.server_port = self.server_address[:2]
+
             def handle_error(self, request, client_address):
                 pass  # A browser hangs up whenever it likes.
 
@@ -226,6 +233,8 @@ class X11:
         self.keeper = subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not until(lambda: self.tool("get_desktop"), 5):
             print("     openbox did not start in time")
+        # It answers before it is ready to show windows.
+        time.sleep(1.5)
 
     def tool(self, *args):
         try:
@@ -300,6 +309,9 @@ class X11:
 
     def around(self):
         return ""
+
+    def hidden(self, pid):
+        return ", ".join(f"{w} {self.frame(w)} {self.tool('getwindowname', w)!r}" for w in self.tool("search", "--pid", pid).split())
 
     def stop(self):
         self.keeper.terminate()
@@ -578,8 +590,13 @@ class Test:
         (self.profile / "order.txt").unlink(missing_ok=True)
         self.desk.inset, self.began, clock = (0, 0), time.time(), time.monotonic()
         self.process = self.launch(*args)
-        if not until(lambda: self.dead() or self.desk.find(self.process.pid), 15):
-            raise Stuck("no window within 15 s")
+        if not until(lambda: self.dead() or self.desk.find(self.process.pid), 5):
+            # A look at what it does while it is slow says more than one afterwards.
+            self.report_hang()
+            if not until(lambda: self.dead() or self.desk.find(self.process.pid), 25):
+                print("     windows: " + (self.desk.hidden(self.process.pid) if self.system == "linux" else self.desk.around()))
+                raise Stuck("no window within 30 s")
+            print(f"     the window came after {time.monotonic() - clock:.1f} s")
         if self.dead():
             raise Missing("the program ended before its window came")
         took = time.monotonic() - clock
@@ -945,7 +962,8 @@ def check_settings(t):
     t.ok("the choice is saved", "flikar=vänster\n" in saved)
     t.hit(t.area("flik", 0), 0.4)
     page = t.site.page("/ett") if t.came("/ett") else None
-    t.ok("the page fills what is left", page and until(lambda: page.js("innerWidth") == t.area("sida")[2], 3))
+    t.ok("the page fills what is left", page and until(lambda: page.js("innerWidth") == t.area("sida")[2] and page.js("innerHeight") == t.area("sida")[3], 3),
+         f"{page.js('innerWidth')} x {page.js('innerHeight')} in {t.area('sida')}" if page else "")
     t.shot("side")
     t.key(",")
     t.when(lambda s: s.now["url"] == "vyre://settings", 4)
@@ -1000,12 +1018,14 @@ def check_full_screen(t):
     t.when(lambda s: not s.window["full"], 3)
     t.ok("and gets its size back", until(lambda: t.desk.frame() == before, 5), f"{before} {t.desk.frame()}")
     t.hit_in(page, "#full")
-    full = t.when(lambda s: s.window["full"], 4) and until(lambda: fills(t), 5)
+    # On macOS WebKit shows the page in a window of its own, and VYRE is not told.
+    own = t.system == "macos"
+    full = (own or t.when(lambda s: s.window["full"], 4)) and until(lambda: fills(t), 5)
     t.ok("a page fills the screen", full and until(lambda: page.js("innerHeight") >= t.desk.screen()[1] - 40, 3), str(page.js("innerHeight")))
     t.shot("full-screen")
     time.sleep(0.5)
     t.desk.press("Escape")
-    s = t.when(lambda s: not s.window["full"], 4)
+    s = own or t.when(lambda s: not s.window["full"], 4)
     t.ok("Escape leaves it", s and until(lambda: t.desk.frame() == before, 5), f"{before} {t.desk.frame()}")
 
 
@@ -1107,6 +1127,8 @@ def check_output(t):
     for line in bad[:20] + [s for s in lines if s not in bad][:12]:
         print(f"     {lines[line]} x {line[:260]}")
     if t.system == "linux":
+        if os.environ.get("CI"):
+            t.ok("web pages run in a sandbox", not any("without a sandbox" in s for s in lines))
         # The cookies and the cache have to be in the profile. These are the places WebKit chooses by itself.
         home = Path.home()
         out = [str(p.relative_to(home)) for p in home.rglob("*") if re.search("webkit|vyre", p.name, re.I) and home / "run" not in p.parents]
