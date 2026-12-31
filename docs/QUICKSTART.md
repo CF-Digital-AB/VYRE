@@ -13,11 +13,15 @@ There are two ways to start. The setup program installs VYRE for you alone, with
 
 Run the file that ends in `-setup.exe`. Choose whether VYRE should become the default browser and whether you want a shortcut on the desktop, then press **Install**. VYRE is placed in %LOCALAPPDATA%\Programs\VYRE and appears in the Start menu and under Installed apps.
 
-The setup program is not signed yet. Windows SmartScreen may therefore say that it protected your PC. Compare the checksum with the published `.sha256` file before you choose **More info** and **Run anyway**.
+The setup program is not signed yet. Windows SmartScreen may therefore say that it protected your PC, and it says the same about a false copy. Only use a file from https://github.com/CF-Digital-AB/VYRE/releases. Compare its checksum with the `.sha256` file on that page, and not with a number from another site, before you choose **More info** and **Run anyway**. In PowerShell, `Get-FileHash <file>` shows the checksum. There are [more ways to check](https://github.com/CF-Digital-AB/VYRE/blob/main/SECURITY.md#check-a-download).
 
-Run a newer setup program to update. If VYRE is open it is asked to close first, and your tabs are saved. Private windows are closed too, and their tabs are not saved.
+VYRE does not update itself. Look for a newer version at https://github.com/CF-Digital-AB/VYRE/releases now and then, and run the newer setup program to update. If VYRE is open it is asked to close first, and your tabs are saved. Private windows are closed too, and their tabs are not saved.
 
 Uninstall under Installed apps in the Windows settings. Your profile stays in %LOCALAPPDATA%\VYRE unless you select **Remove my data as well**.
+
+## Keep the web engine up to date
+
+Microsoft updates WebView2, the engine that shows web pages, by itself. A VYRE that is open keeps the old one, so restart VYRE now and then.
 
 ## Default browser
 

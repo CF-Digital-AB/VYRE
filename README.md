@@ -35,7 +35,7 @@ On Windows the web engine does contact Microsoft. Microsoft Defender SmartScreen
 
 ## Install
 
-Get the file for your system from [Releases](https://github.com/CF-Digital-AB/VYRE/releases). Release candidates are marked **Pre-release**.
+Get the file for your system from [github.com/CF-Digital-AB/VYRE/releases](https://github.com/CF-Digital-AB/VYRE/releases). That is the only place where we publish VYRE. Release candidates are marked **Pre-release**.
 
 | System | File | How |
 | --- | --- | --- |
@@ -44,7 +44,9 @@ Get the file for your system from [Releases](https://github.com/CF-Digital-AB/VY
 | **Linux** | `…-linux-x64.tar.gz` or `…-linux-arm64.tar.gz` | Extract it and run `./install.sh`. [Packages you need](docs/QUICKSTART-LINUX.md). |
 | **macOS 15 or later**, Apple silicon | `…-macos-arm64.zip` | Move `VYRE.app` to Applications. [Allow the first start](docs/QUICKSTART-MACOS.md). |
 
-**The files are not signed yet**, so Windows and macOS warn the first time. Compare the file with its `.sha256` before you choose to run it anyway.
+**The files are not signed yet**, so Windows and macOS warn the first time. They give the same warning for a false copy. Before you choose to run a file anyway, make sure that it comes from the page above and compare it with the `.sha256` file there. A checksum on another site proves nothing. [How to check a download](SECURITY.md#check-a-download).
+
+**VYRE does not update itself.** Look for a newer version on the same page now and then. With a GitHub account you can choose **Watch**, **Custom** and **Releases** there to be told.
 
 **Default browser.** Windows only lets you make that choice yourself. VYRE opens the right page in the Windows settings and tells you which button to press. You can also do it later under Settings (**Ctrl + ,**).
 
@@ -94,6 +96,7 @@ The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/release
 | | Windows x64 | Linux x64 and ARM64 | macOS on Apple silicon |
 | --- | --- | --- | --- |
 | Needs | Windows 11 with WebView2 | GTK 3 and WebKitGTK 4.1, for example Ubuntu 24.04 | macOS 15 or later |
+| [Who repairs the web engine](SECURITY.md#keep-the-web-engine-up-to-date) | Microsoft | Your distribution | Apple. Use the newest macOS |
 | Tabs, folders, search, history, settings | Yes | Yes | Yes |
 | Installation | Setup program or ZIP | Script | Move the app |
 | Helps you make it the default browser | Yes | Yes | No |
@@ -146,7 +149,7 @@ open build/macos-arm64/VYRE.app
 
 ### What CI runs
 
-The public build needs no private repository, access token or extension. See [packaging](docs/RELEASE.md) for the separation between browser source and official bundles.
+The public build needs no private repository, access token or extension. See [packaging](docs/RELEASE.md) for the separation between browser source and official bundles. After a push to main, a separate job has GitHub sign a statement of which commit the packages were built from.
 
 | Platform | What CI runs |
 | --- | --- |
