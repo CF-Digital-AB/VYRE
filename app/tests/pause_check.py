@@ -1,0 +1,41 @@
+"""Shield pausas för en ägares webbplats i taget. python pause_check.py VYRE.exe arbetsmapp [port]
+Alla namn leder till den här datorn. openssl behövs för ett tillfälligt certifikat."""
+import http.server, shutil, ssl, sys, threading
+from drive import *
+exe, base = map(os.path.abspath, sys.argv[1:3]); folder = os.path.join(base, 'paus'); shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder); cdp = int(sys.argv[3]) if sys.argv[3:] else 9427; good = bad = 0
+def ok(name, v, note=''):
+    global good, bad
+    print(f'{"ok   " if v else "FEL  "}{name} {note}', flush=True)
+    if v: good += 1
+    else: bad += 1
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        script = self.path.endswith('.js'); body = b'window.hit=1' if script else f'<title>{self.headers["Host"]}</title>'.encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/javascript' if script else 'text/html'); self.send_header('Cache-Control', 'no-store'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+key, cert = os.path.join(base, 'paus.key'), os.path.join(base, 'paus.pem')
+subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=vyre-prov', '-keyout', key, '-out', cert], check=True, capture_output=True)
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, *a): pass  # motorns egna frågor kommer utan https
+s = Server(('127.0.0.1', 0), Page); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(cert, key); os.remove(key); os.remove(cert)
+s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False); threading.Thread(target=s.serve_forever, daemon=True).start()
+
+v = Vyre(exe, folder, 'https://www.alice.github.io/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors')
+def ad(host):
+    p = page(cdp, f'//{host}/'); until(lambda: p.js('document.readyState=="complete"'))
+    r = p.js("new Promise(r=>{const s=document.createElement('script');s.src='https://www.google-analytics.com/analytics.js';s.onload=()=>r('hämtad');s.onerror=()=>r('stoppad');document.head.append(s)})")
+    p.close(); return r
+def visit(host): v.go(f'https://{host}/'); until(lambda: v.title().startswith(host)); time.sleep(.3); return ad(host)
+paused = lambda: next(l[8:].strip() for l in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8') if l.startswith('pausade='))
+until(lambda: v.title().startswith('www.alice')); time.sleep(.3)
+ok('Shield är på från början', ad('www.alice.github.io') == 'stoppad')
+v.do('pause'); time.sleep(1); ok('Shield pausas på sidan', ad('www.alice.github.io') == 'hämtad')
+ok('bara den ägarens namn sparas', until(lambda: paused() == 'alice.github.io'), paused())
+ok('pausen gäller hela den webbplatsen', visit('alice.github.io') == 'hämtad')
+ok('grannen har Shield kvar', visit('bob.github.io') == 'stoppad')
+ok('adressen github.io har Shield kvar', visit('github.io') == 'stoppad')
+v.do('pause'); time.sleep(1); ok('github.io kan pausas för sig', ad('github.io') == 'hämtad' and until(lambda: 'github.io' in paused().split()), paused())
+ok('och då har grannen ändå Shield kvar', visit('bob.github.io') == 'stoppad')
+visit('alice.github.io'); v.do('pause'); time.sleep(1); ok('Shield slås på igen', ad('alice.github.io') == 'stoppad' and until(lambda: paused() == 'github.io'), paused())
+v.process.terminate(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

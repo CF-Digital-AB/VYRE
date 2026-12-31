@@ -23,7 +23,7 @@ TARGETS = {
 SDK = "1.0.4402.50"
 NUGET = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK}/microsoft.web.webview2.{SDK}.nupkg"
 SDK_HASH = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
-CORE = ("address", "folders", "past", "plugin", "policy", "settings", "shield", "store", "words")
+CORE = ("address", "folders", "past", "plugin", "policy", "settings", "shield", "store", "suffixes", "words")
 WINDOWS_ONLY = ("native", "bridge", "web", "ink", "window", "disk", "extras", "package", "bundle", "bundle_tests", "default", "setup")
 PLACES = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64", ("Darwin", "arm64"): "macos-arm64"}
 

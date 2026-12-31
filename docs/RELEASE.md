@@ -61,6 +61,14 @@ Then write the licenses of the open source code in the extension anew:
 python tools/extension_notices.py 'D:\private' app/vendor/CF-Auth-Pass-NOTICES.txt
 ```
 
+## Update the Public Suffix List
+
+VYRE uses the list to tell which sites belong to different people, such as those below `github.io`. Shield is paused for one such site at a time. Download `public_suffix_list.dat` from https://publicsuffix.org/list/public_suffix_list.dat and write the source file anew before a release:
+
+```powershell
+python tools/suffixes.py 'D:\lists\public_suffix_list.dat'
+```
+
 ## Test the extracted ZIP
 
 Use a fresh scratch directory and synthetic credentials. These tests run a local page, simulate HTTPS responses and check vault retention. The second test deletes its own synthetic vault.

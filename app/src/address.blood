@@ -170,20 +170,58 @@ fn is_web(url:str) -> bool {
 }
 fn secure(url:str) -> bool { url.starts_with("https://") }
 
-// The last two labels, or three where the registry sells the third one.
-fn site_of(host:str) -> str {
-    if is_ipv4(host) || !host.contains(".") { return host.clone() }
-    let l=host.split(".")
-    let n=l.len()
-    if n<3 { return host.clone() }
-    let a=l[n-2]
-    let b=l[n-1]
-    let short=a=="co" || a=="com" || a=="org" || a=="net" || a=="gov" || a=="edu" || a=="ac"
-    if short && b.len()==2 {
-        let c=l[n-3]
-        return "$c.$a.$b"
+// True when a line of the sorted text is exactly the name.
+fn listed(list:str,name:str) -> bool {
+    let all:[u8]=list
+    let want:[u8]=name
+    let low:u64=0
+    let high=all.len()
+    while low<high {
+        let from=low+(high-low)/2
+        while from>low && all[from-1]!=10 { from=from-1 }
+        let i=from
+        let k:u64=0
+        while i<high && k<want.len() && all[i]==want[k] && all[i]!=10 { i=i+1; k=k+1 }
+        let ended=i>=high || all[i]==10
+        if ended && k==want.len() { return true }
+        if ended || (k<want.len() && all[i]<want[k]) {
+            while i<high && all[i]!=10 { i=i+1 }
+            low=i+1
+        }
+        else { high=if from>low {from-1} else {low} }
     }
-    "$a.$b"
+    false
+}
+// Where the part starts that different people can have their own names below,
+// such as "se", "co.uk" and "github.io".
+fn ending_at(host:str) -> u64 {
+    let at:u64=0
+    while true {
+        let rest=cut(host,at,host.len())
+        let dot=rest.find(".") ?? rest.len()
+        if dot==rest.len() { return at }
+        if listed(SUFFIXES_NOT,rest) { return at+dot+1 }
+        if listed(SUFFIXES,rest) || listed(SUFFIXES_BELOW,cut(rest,dot+1,rest.len())) { return at }
+        at=at+dot+1
+    }
+    at
+}
+// The ending itself may have a page too, which says nothing about the sites below it.
+fn is_ending(host:str) -> bool { host.contains(".") && !host.starts_with("[") && !is_ipv4(host) && ending_at(host)==0 }
+// What one owner has: the ending and the name before it.
+fn site_of(host:str) -> str {
+    if host.starts_with("[") || is_ipv4(host) || !host.contains(".") { return host.clone() }
+    // A full stop at the end is allowed. The engines see that as another host.
+    if host.ends_with(".") {
+        let site=site_of(cut(host,0,host.len()-1))
+        return "$site."
+    }
+    let at=ending_at(host)
+    if at<2 { return host.clone() }
+    let b:[u8]=host
+    let from=at-1
+    while from>0 && b[from-1]!=46 { from=from-1 }
+    cut(host,from,host.len())
 }
 
 // Shown when the address field is not being edited.

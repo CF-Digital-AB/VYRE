@@ -1,0 +1,16 @@
+namespace vyre
+
+test "every ending is found, and nothing beside it" {
+    for list in [SUFFIXES,SUFFIXES_BELOW,SUFFIXES_NOT] {
+        let n:u64=0
+        for name in list.lines() {
+            n=n+1
+            assert !name.is_empty() && !name.contains(" ")
+            // A handful in the long list is enough. The first and the last ones are where a search goes wrong.
+            if n%97==1 || n<4 { assert listed(list,name) && !listed(list,"$name-") && !listed(list,"-$name") }
+        }
+        assert n>0 && !listed(list,"") && !listed(list,"~") && !listed(list,"\n")
+    }
+    assert listed(SUFFIXES,"github.io") && listed(SUFFIXES,"co.uk") && !listed(SUFFIXES,"github.com") && !listed(SUFFIXES,"github.io\n")
+    assert listed("a","a") && listed("a\nab\nb","ab") && listed("a\nab\nb","b") && !listed("a\nab\nb","aa") && !listed("","a")
+}

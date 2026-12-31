@@ -33,9 +33,21 @@ test "the host is found even when the address tries to hide it" {
     assert host_of("https://EXEMPEL.se:8443/a")=="exempel.se"
     assert host_of("https://a.se?x=https://b.se/")=="a.se"
     assert host_of("about:blank")==""
-    assert site_of("ads.news.bbc.co.uk")=="bbc.co.uk"
-    assert site_of("www.svt.se")=="svt.se"
-    assert site_of("127.0.0.1")=="127.0.0.1"
+}
+test "a site is what one owner has" {
+    assert site_of("ads.news.bbc.co.uk")=="bbc.co.uk" && site_of("www.svt.se")=="svt.se" && site_of("svt.se")=="svt.se"
+    // Different people have the sites below these.
+    assert site_of("www.alice.github.io")=="alice.github.io" && site_of("alice.github.io")!=site_of("bob.github.io")
+    assert site_of("a.b.pages.dev")=="b.pages.dev" && site_of("www.example.uk.com")=="example.uk.com"
+    assert site_of("github.io")=="github.io" && is_ending("github.io") && !is_ending("alice.github.io") && !is_ending("github.com")
+    // Rules with a star, and the exceptions from them.
+    assert site_of("a.b.c.kobe.jp")=="b.c.kobe.jp" && site_of("www.city.kobe.jp")=="city.kobe.jp" && site_of("c.kobe.jp")=="c.kobe.jp"
+    assert site_of("www.www.ck")=="www.ck" && site_of("a.b.test.ck")=="b.test.ck" && is_ending("test.ck") && !is_ending("www.ck")
+    assert site_of("www.xn--85x722f.xn--55qx5d.cn")=="xn--85x722f.xn--55qx5d.cn"
+    // Names without a rule, and what is not a name.
+    assert site_of("a.b.unknown-ending")=="b.unknown-ending" && site_of("localhost")=="localhost" && site_of("")=="" && site_of(".")=="."
+    assert site_of("127.0.0.1")=="127.0.0.1" && site_of("[::ffff:1.2.3.4]")=="[::ffff:1.2.3.4]" && !is_ending("127.0.0.1") && !is_ending("localhost")
+    assert site_of("www.svt.se.")=="svt.se." && site_of("www.alice.github.io.")=="alice.github.io."
 }
 test "addresses are shown without noise" {
     assert display("https://www.svt.se/")=="svt.se"

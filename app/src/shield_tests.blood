@@ -22,6 +22,10 @@ test "a site may load itself" {
     let s=shield_new("")
     assert !shield_blocks(s,"https://www.criteo.com/app.js","https://www.criteo.com/about")
     assert shield_blocks(s,"https://static.criteo.net/js/ld.js","https://example.com/")
+    // The rule names an ending. A site below it still loads itself, but not its neighbour.
+    let own=shield_new("github.io")
+    assert !shield_blocks(own,"https://alice.github.io/a.js","https://www.alice.github.io/")
+    assert shield_blocks(own,"https://bob.github.io/a.js","https://alice.github.io/")
 }
 test "own rules are added and nonsense is ignored" {
     let s=shield_new("! mina regler\nannons.example\nexempel.se/reklam/\n*\nhej\n  \nhttp://x\n")
@@ -40,6 +44,11 @@ test "the page script leaves paused sites alone" {
     assert !page_script(false,[]).contains("adPlacements")
     let s=page_script(true,["svt.se","dn.se"])
     assert s.contains("['svt.se','dn.se']") && s.contains("adPlacements")
+}
+test "a paused ending does not pause the sites below it" {
+    let paused=["svt.se","github.io","alice.pages.dev"]
+    assert page_script(true,paused).contains("if(['github.io',].includes(h)||['svt.se','alice.pages.dev'].some(")
+    assert shield_json(shield_new(""),paused).contains("\"if-domain\":[\"*svt.se\",\"github.io\",\"*alice.pages.dev\"]")
 }
 
 test "WebKit gets the same rules" {

@@ -122,7 +122,12 @@ fn shield_json(s:Shield,paused:[str]) -> str {
     }
     if !paused.is_empty() && out.len()>1 {
         let list=""
-        for p in paused { if !list.is_empty() { list.push(",") }; let site=kit_escape(p).replace("\\\\",""); list.push("\"*$site\"") }
+        for p in paused {
+            if !list.is_empty() { list.push(",") }
+            let site=kit_escape(p).replace("\\\\","")
+            // The star takes the names below too. They belong to others when the site is an ending.
+            list.push(if is_ending(p) {"\"$site\""} else {"\"*$site\""})
+        }
         out.push(",{\"trigger\":{\"url-filter\":\".*\",\"if-domain\":[$list]},\"action\":{\"type\":\"ignore-previous-rules\"}}")
     }
     out.push("]")
@@ -143,13 +148,12 @@ fn path_of(url:str) -> str {
 fn shield_blocks(s:Shield,url:str,page:str) -> bool {
     let host=host_of(url)
     if host.is_empty() { return false }
-    let own=site_of(host_of(page))
     let path=path_of(url)
     let name=host.clone()
     while name.contains(".") {
         let paths=s.rules.lookup(name) ?? []
         for p in paths {
-            if p.is_empty() { if site_of(name)!=own { return true } }
+            if p.is_empty() { if site_of(host)!=site_of(host_of(page)) { return true } }
             else if path.starts_with(p) { return true }
         }
         let dot=name.find(".") ?? 0
@@ -198,12 +202,11 @@ fn page_script(shield:bool,paused:[str]) -> str {
     if !shield { return out }
     // A paused site gets the page exactly as it was sent.
     let list=""
-    for i in 0..paused.len() {
-        if i>0 { list.push(",") }
-        let p=paused[i].clone()
-        list.push("'$p'")
+    let only=""
+    for p in paused {
+        if is_ending(p) { only.push("'$p',") } else { if !list.is_empty() { list.push(",") }; list.push("'$p'") }
     }
-    out.push("(()=>{const h=location.hostname;if([$list].some(s=>h===s||h.endsWith('.'+s)))return;")
+    out.push("(()=>{const h=location.hostname;if([$only].includes(h)||[$list].some(s=>h===s||h.endsWith('.'+s)))return;")
     out.push(TIDY)
     out.push(TUBE)
     out.push("})();")
