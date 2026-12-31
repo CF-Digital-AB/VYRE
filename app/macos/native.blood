@@ -9,7 +9,6 @@ extern service Sys {
     // Memory
     fn alloc(count:u64,n:u64) -> u64 = "calloc";
     fn free(p:u64) = "free";
-    fn copy(to:u64,from:u64,n:u64) -> u64 = "memmove";
     fn load16(@ptr mut to:[u16],from:u64,n:u64) -> u64 = "memmove";
     fn load8(@ptr mut to:[u8],from:u64,n:u64) -> u64 = "memmove";
     fn store16(to:u64,@ptr from:[u16],n:u64) -> u64 = "memmove";
@@ -72,4 +71,168 @@ extern service Sys {
     fn set_text(hwnd:u64,@ptr v:[u16]) -> i32 = "vyre_set_text";
     fn get_text(hwnd:u64,@ptr mut v:[u16],n:i32) -> i32 = "vyre_get_text";
     fn text_len(hwnd:u64) -> i32 = "vyre_text_len";
+
+    // Windows and drawing: window.blood and pen.blood
+
+    // Objective-C. Every message goes through one C function, and there is one
+    // line here for each kind of arguments. Whole numbers, addresses and yes or
+    // no all travel as u64. More arguments than the method has do no harm.
+    fn class_named(name:u64) -> u64 = "objc_getClass";
+    fn selector(name:u64) -> u64 = "sel_registerName";
+    fn class_new(parent:u64,name:u64,room:u64) -> u64 = "objc_allocateClassPair";
+    fn class_ready(k:u64) = "objc_registerClassPair";
+    fn class_room(k:u64) -> u64 = "object_getIndexedIvars";
+    fn class_method(k:u64,sel:u64,code:u64,types:u64) -> bool = "class_addMethod";
+    fn class_promise(k:u64,protocol:u64) -> bool = "class_addProtocol";
+    fn protocol_named(name:u64) -> u64 = "objc_getProtocol";
+    fn retain(o:u64) -> u64 = "objc_retain";
+    fn release(o:u64) = "objc_release";
+    fn autorelease(o:u64) -> u64 = "objc_autorelease";
+    fn pool_open() -> u64 = "objc_autoreleasePoolPush";
+    fn pool_shut(pool:u64) = "objc_autoreleasePoolPop";
+    fn block_copy(p:u64) -> u64 = "_Block_copy";
+    fn symbol(from:i64,name:u64) -> u64 = "dlsym";
+    fn msg(o:u64,sel:u64,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64) -> u64 = "objc_msgSend";
+    fn msg_yes(o:u64,sel:u64,a:u64,b:u64,c:u64) -> bool = "objc_msgSend";
+    fn msg_number(o:u64,sel:u64,a:u64) -> f64 = "objc_msgSend";
+    fn msg_with_number(o:u64,sel:u64,x:f64) -> u64 = "objc_msgSend";
+    fn msg_point(o:u64,sel:u64,a:u64) -> NSPoint = "objc_msgSend";
+    fn msg_with_point(o:u64,sel:u64,move p:NSPoint,a:u64) -> u64 = "objc_msgSend";
+    fn msg_rect(o:u64,sel:u64,a:u64) -> NSRect = "objc_msgSend";
+    fn msg_with_rect(o:u64,sel:u64,move r:NSRect,a:u64,b:u64,c:u64) -> u64 = "objc_msgSend";
+    fn msg_point_from(o:u64,sel:u64,move p:NSPoint,view:u64) -> NSPoint = "objc_msgSend";
+    fn msg_later(o:u64,sel:u64,what:u64,with:u64,delay:f64,modes:u64) -> u64 = "objc_msgSend";
+    fn msg_event(o:u64,sel:u64,kind:u64,move at:NSPoint,flags:u64,time:f64,window:i64,context:u64,part:i16,one:i64,two:i64) -> u64 = "objc_msgSend";
+    fn msg_super(who:u64,sel:u64,move p:NSPoint) -> u64 = "objc_msgSendSuper";
+    fn selector_name(sel:u64) -> u64 = "sel_getName";
+
+    // Core Foundation: timers, the main loop and letters between two programs.
+    fn cf_drop(o:u64) = "CFRelease";
+    fn cf_now() -> f64 = "CFAbsoluteTimeGetCurrent";
+    fn cf_loop() -> u64 = "CFRunLoopGetMain";
+    fn cf_timer(a:u64,at:f64,every:f64,flags:u64,order:i64,code:u64,about:u64) -> u64 = "CFRunLoopTimerCreate";
+    fn cf_timer_slack(timer:u64,seconds:f64) = "CFRunLoopTimerSetTolerance";
+    fn cf_timer_add(loop_:u64,timer:u64,mode:u64) = "CFRunLoopAddTimer";
+    fn cf_timer_end(timer:u64) = "CFRunLoopTimerInvalidate";
+    fn cf_port(a:u64,name:u64,code:u64,about:u64,mut kept:u64) -> u64 = "CFMessagePortCreateLocal";
+    fn cf_port_source(a:u64,port:u64,order:i64) -> u64 = "CFMessagePortCreateRunLoopSource";
+    fn cf_source_add(loop_:u64,source:u64,mode:u64) = "CFRunLoopAddSource";
+    fn cf_port_of(a:u64,name:u64) -> u64 = "CFMessagePortCreateRemote";
+    fn cf_port_send(port:u64,id:i32,data:u64,send:f64,wait:f64,mode:u64,mut reply:u64) -> i32 = "CFMessagePortSendRequest";
+    fn cf_data(a:u64,bytes:u64,n:i64) -> u64 = "CFDataCreate";
+    fn cf_data_bytes(data:u64) -> u64 = "CFDataGetBytePtr";
+    fn cf_data_length(data:u64) -> i64 = "CFDataGetLength";
+    fn pause(microseconds:u32) -> i32 = "usleep";
+    fn search_path(which:u64,domain:u64,whole:bool) -> u64 = "NSSearchPathForDirectoriesInDomains";
+
+    // Core Graphics
+    fn cg_space(name:u64) -> u64 = "CGColorSpaceCreateWithName";
+    fn cg_drop_space(space:u64) = "CGColorSpaceRelease";
+    fn cg_bitmap(data:u64,w:u64,h:u64,bits:u64,row:u64,space:u64,form:u32) -> u64 = "CGBitmapContextCreate";
+    fn cg_bitmap_width(dc:u64) -> u64 = "CGBitmapContextGetWidth";
+    fn cg_bitmap_height(dc:u64) -> u64 = "CGBitmapContextGetHeight";
+    fn cg_bitmap_image(dc:u64) -> u64 = "CGBitmapContextCreateImage";
+    fn cg_drop(dc:u64) = "CGContextRelease";
+    fn cg_drop_image(image:u64) = "CGImageRelease";
+    fn cg_image_width(image:u64) -> u64 = "CGImageGetWidth";
+    fn cg_image_height(image:u64) -> u64 = "CGImageGetHeight";
+    fn cg_save(dc:u64) = "CGContextSaveGState";
+    fn cg_restore(dc:u64) = "CGContextRestoreGState";
+    fn cg_shift(dc:u64,x:f64,y:f64) = "CGContextTranslateCTM";
+    fn cg_scale(dc:u64,x:f64,y:f64) = "CGContextScaleCTM";
+    fn cg_quality(dc:u64,quality:i32) = "CGContextSetInterpolationQuality";
+    fn cg_image(dc:u64,move r:NSRect,image:u64) = "CGContextDrawImage";
+    fn cg_clip_rect(dc:u64,move r:NSRect) = "CGContextClipToRect";
+    fn cg_clip(dc:u64) = "CGContextClip";
+    fn cg_begin(dc:u64) = "CGContextBeginPath";
+    fn cg_move(dc:u64,x:f64,y:f64) = "CGContextMoveToPoint";
+    fn cg_line(dc:u64,x:f64,y:f64) = "CGContextAddLineToPoint";
+    fn cg_arc(dc:u64,x:f64,y:f64,r:f64,from:f64,to:f64,turn:i32) = "CGContextAddArc";
+    fn cg_shut(dc:u64) = "CGContextClosePath";
+    fn cg_fill_color(dc:u64,r:f64,g:f64,b:f64,a:f64) = "CGContextSetRGBFillColor";
+    fn cg_line_color(dc:u64,r:f64,g:f64,b:f64,a:f64) = "CGContextSetRGBStrokeColor";
+    fn cg_fill(dc:u64) = "CGContextFillPath";
+    fn cg_stroke(dc:u64) = "CGContextStrokePath";
+    fn cg_thick(dc:u64,w:f64) = "CGContextSetLineWidth";
+    fn cg_ends(dc:u64,form:i32) = "CGContextSetLineCap";
+    fn cg_corners(dc:u64,form:i32) = "CGContextSetLineJoin";
+    fn cg_smooth_text(dc:u64,on:bool) = "CGContextSetShouldSmoothFonts";
+    fn cg_text_turn(dc:u64,move m:CGTurn) = "CGContextSetTextMatrix";
+    fn cg_text_at(dc:u64,x:f64,y:f64) = "CGContextSetTextPosition";
+
+    // Core Text and Image I/O
+    fn ct_size(font:u64) -> f64 = "CTFontGetSize";
+    fn ct_above(font:u64) -> f64 = "CTFontGetAscent";
+    fn ct_below(font:u64) -> f64 = "CTFontGetDescent";
+    fn ct_words(a:u64,text:u64,look:u64) -> u64 = "CFAttributedStringCreate";
+    fn ct_line(words:u64) -> u64 = "CTLineCreateWithAttributedString";
+    fn ct_cut(line:u64,w:f64,where_:u32,end:u64) -> u64 = "CTLineCreateTruncatedLine";
+    fn ct_width(line:u64,above:u64,below:u64,between:u64) -> f64 = "CTLineGetTypographicBounds";
+    fn ct_draw(line:u64,dc:u64) = "CTLineDraw";
+    fn image_source(data:u64,how:u64) -> u64 = "CGImageSourceCreateWithData";
+    fn image_count(source:u64) -> u64 = "CGImageSourceGetCount";
+    fn image_at(source:u64,i:u64,how:u64) -> u64 = "CGImageSourceCreateImageAtIndex";
+
+    // What macOS calls in window.blood
+    @c_symbol("vyre_yes") fn yes_entry() -> std.ffi.CFn<fn(u64,u64) -> bool>;
+    @c_symbol("vyre_no") fn no_entry() -> std.ffi.CFn<fn(u64,u64) -> bool>;
+    @c_symbol("vyre_takes_keys") fn takes_keys_entry() -> std.ffi.CFn<fn(u64,u64) -> bool>;
+    @c_symbol("vyre_draw") fn draw_entry() -> std.ffi.CFn<fn(u64,u64)>;
+    @c_symbol("vyre_mouse") fn mouse_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_under") fn under_entry() -> std.ffi.CFn<fn(u64,u64,f64,f64) -> u64>;
+    @c_symbol("vyre_seen") fn seen_entry() -> std.ffi.CFn<fn(u64,u64) -> u64>;
+    @c_symbol("vyre_notice") fn notice_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_question") fn question_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> bool>;
+    @c_symbol("vyre_ending") fn ending_entry() -> std.ffi.CFn<fn(u64,u64,u64) -> u64>;
+    @c_symbol("vyre_links") fn links_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_rang") fn rang_entry() -> std.ffi.CFn<fn(u64,u64)>;
+    @c_symbol("vyre_letter") fn letter_entry() -> std.ffi.CFn<fn(u64,i32,u64,u64) -> u64>;
+
+    // Web pages: web.blood
+    fn library(path:u64,how:i32) -> u64 = "dlopen";
+    fn msg_parent(who:u64,sel:u64,a:u64,b:u64) -> bool = "objc_msgSendSuper";
+    fn pair_new(a:u64,mut key:u64,mut value:u64,n:i64,keys:u64,values:u64) -> u64 = "CFDictionaryCreate";
+    fn pair_apply(pairs:u64,code:u64,about:u64) = "CFDictionaryApplyFunction";
+    fn own_process() -> i32 = "getpid";
+    fn process_use(process:i32,kind:i32,@ptr mut v:[u64]) -> i32 = "proc_pid_rusage";
+    fn system_number(name:u64,mut v:i32,mut size:u64,new:u64,n:u64) -> i32 = "sysctlbyname";
+    @c_symbol("vyre_page_done") fn page_done_entry() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("vyre_rules_found") fn rules_found_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_rules_made") fn rules_made_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_rules_kept") fn rules_kept_entry() -> std.ffi.CFn<fn(u64,u64)>;
+    @c_symbol("vyre_page_place") fn page_place_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_page_may_go") fn page_may_go_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_may_show") fn page_may_show_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_began") fn page_began_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_arrived") fn page_arrived_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_loaded") fn page_loaded_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_broke") fn page_broke_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_missing") fn page_missing_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_crashed") fn page_crashed_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_page_closes") fn page_closes_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_page_changed") fn page_changed_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_word") fn page_word_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_takes_keys") fn page_takes_keys_entry() -> std.ffi.CFn<fn(u64,u64) -> bool>;
+    @c_symbol("vyre_page_focused") fn page_focused_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_page_menu") fn page_menu_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_opens") fn page_opens_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64) -> u64>;
+    @c_symbol("vyre_page_camera") fn page_camera_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_where") fn page_where_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_nowhere") fn page_nowhere_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_says") fn page_says_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_asks") fn page_asks_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_reads") fn page_reads_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_leaves") fn page_leaves_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_files") fn page_files_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_login") fn page_login_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_file_begins") fn file_begins_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_file_wanted") fn file_wanted_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64)>;
+    @c_symbol("vyre_file_given") fn file_given_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_file_named") fn file_named_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_file_ready") fn file_ready_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_file_broke") fn file_broke_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_icon_link") fn icon_link_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_icon_part") fn icon_part_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_icon_ready") fn icon_ready_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
+    @c_symbol("vyre_page_cleared") fn page_cleared_entry() -> std.ffi.CFn<fn(u64)>;
 }

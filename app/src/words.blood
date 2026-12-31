@@ -92,7 +92,7 @@ Rensa webbdata|Clear web data|清除网站数据|Hapus data web
 Kakor, inloggningar och cache är raderade|Cookies, sign-ins and cache have been deleted|Cookie、登录状态和缓存已删除|Cookie, login, dan cache telah dihapus
 Webbmotorn startades om|The web engine was restarted|网页引擎已重新启动|Mesin web dimulai ulang
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
-VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen.|VYRE is already open but isn't responding. Wait a moment, or end it in Task Manager and try again.|VYRE 已打开但没有响应。请稍候，或在任务管理器中结束它后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau akhiri di Task Manager lalu coba lagi.
+VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
 Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extension that VYRE can use|该文件夹中没有 VYRE 可用的扩展|Folder tidak berisi ekstensi yang dapat digunakan VYRE
 Tillägget kunde inte kopieras|The extension could not be copied|无法复制扩展|Ekstensi tidak dapat disalin
 Lägg till %1 igen|Add %1 again|重新添加 %1|Tambahkan %1 lagi
@@ -147,6 +147,7 @@ aviseringar|notifications|通知|notifikasi
 skyddad uppspelning|protected playback|受保护的播放|pemutaran terlindungi
 %1 är nedladdad|%1 has been downloaded|%1 已下载|%1 telah diunduh
 Hämtar %1|Downloading %1|正在下载 %1|Mengunduh %1
+Shield gick inte att starta. Annonser och spårare stoppas inte.|Shield could not be started. Ads and trackers are not being blocked.|Shield 无法启动。广告和跟踪器不会被拦截。|Shield tidak dapat dimulai. Iklan dan pelacak tidak diblokir.
 Webbmotorn gick inte att starta.|The web engine could not be started.|无法启动网页引擎。|Mesin web tidak dapat dimulai.
 Ljust|Light|浅色|Terang
 Mörkt|Dark|深色|Gelap

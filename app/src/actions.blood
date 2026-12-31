@@ -760,7 +760,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
         if b.game_mode { leave_full(mut b) } else {
             set_full(mut b,b.page_full,false,true)
             free_memory(mut b)
-            toast(mut b,tr(b,"Spelläge. Avsluta med Ctrl+Skift+F."))
+            toast(mut b,key_note(tr(b,"Spelläge. Avsluta med Ctrl+Skift+F.")))
         }
     }
     else if n==DO_MENU { open_menu(mut b) }

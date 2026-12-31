@@ -1,25 +1,1219 @@
 namespace vyre
 
-// STUB.
-// The one core block, from anywhere (exports and callbacks have no other way to it).
-fn root() -> u64 needs { Sys } { 0 }
-fn system_start() -> u64 needs { Sys } { 0 }
-fn hand_over(_name:str,_text:str) -> bool needs { Sys } { false }
-fn make_windows(mut _b:Browser,_name:str) needs { Sys } {}
-fn spot_of(_hwnd:u64) -> [u32;11] needs { Sys } { [44,0,1,0,0,0,0,0,0,1000,700] }
-fn place_window(_b:Browser,_text:str) needs { Sys } {}
-fn fill_screen(_b:Browser) needs { Sys } {}
-fn leave_screen(_b:Browser) needs { Sys } {}
-fn system_dark() -> bool needs { Sys } { false }
-fn tint_windows(_b:Browser) needs { Sys } {}
-fn dress_edit(_b:Browser) needs { Sys } {}
-fn open_private(_b:Browser) needs { Sys } {}
-fn key_note(s:str) -> str { s.clone() }
-fn choose_folder(_b:Browser,_title:str) -> str needs { Sys } { "" }
-fn system_language() -> str needs { Sys } { "en" }
-fn system_downloads() -> str needs { Sys } { "" }
-fn show_folder(_path:str) -> bool needs { Sys } { false }
-fn home_folder() -> str needs { Sys } { "" }
-fn kit_run(_c:u64) needs { Sys } {}
-fn kit_stop(_c:u64) needs { Sys } {}
-fn kit_free(_p:u64) needs { Sys } {}
+// The windows of VYRE on macOS, and everything about them that other systems
+// do in another way.
+
+// ------------------------------------------------------------- Objective-C
+// macOS is reached by sending messages to objects. An object that a message
+// gives back belongs to somebody else, unless the message is called new, alloc,
+// copy or something with create. win_keep holds on to it and win_free lets go.
+@derive(Copy) @repr(C) struct NSRect { x:f64, y:f64, w:f64, h:f64 }
+// A size has the same form as a point.
+@derive(Copy) @repr(C) struct NSPoint { x:f64, y:f64 }
+
+fn win_class(name:str) -> u64 needs { Sys } {
+    let p=raw_text(name)
+    let k=Sys.class_named(p)
+    raw_drop(p)
+    k
+}
+fn win_sel(name:str) -> u64 needs { Sys } {
+    let p=raw_text(name)
+    let s=Sys.selector(p)
+    raw_drop(p)
+    s
+}
+// A message with whole numbers, addresses or yes and no. Nobody (0) answers 0.
+fn win_call(o:u64,what:str,a:u64=0,b:u64=0,c:u64=0,d:u64=0,e:u64=0,f:u64=0) -> u64 needs { Sys } { Sys.msg(o,win_sel(what),a,b,c,d,e,f) }
+// For messages that answer yes or no. Only the lowest byte of the answer counts.
+fn win_yes(o:u64,what:str,a:u64=0,b:u64=0,c:u64=0) -> bool needs { Sys } { Sys.msg_yes(o,win_sel(what),a,b,c) }
+fn win_number(o:u64,what:str,a:u64=0) -> f64 needs { Sys } { Sys.msg_number(o,win_sel(what),a) }
+fn win_with(o:u64,what:str,x:f64) -> u64 needs { Sys } { Sys.msg_with_number(o,win_sel(what),x) }
+// A new object. It has to be freed with win_free.
+fn win_new(class:str) -> u64 needs { Sys } { win_call(win_class(class),"new") }
+fn win_keep(o:u64) -> u64 needs { Sys } { Sys.retain(o) }
+fn win_free(o:u64) needs { Sys } { Sys.release(o) }
+// An NSString. It is autoreleased: keep it with win_keep if it has to live on.
+fn win_string(s:str) -> u64 needs { Sys } {
+    let p=raw_text(s)
+    let o=win_call(win_class("NSString"),"stringWithUTF8String:",p)
+    raw_drop(p)
+    o
+}
+fn win_text(s:u64) -> str needs { Sys } { text_at(win_call(s,"UTF8String")) }
+// A constant that a framework keeps, for example NSPasteboardTypeString.
+fn win_constant(name:str) -> u64 needs { Sys } {
+    let at=win_symbol(name)
+    if at==0 {0} else {get64(at)}
+}
+fn win_symbol(name:str) -> u64 needs { Sys } {
+    let p=raw_text(name)
+    let at=Sys.symbol(-2,p)
+    raw_drop(p)
+    at
+}
+// Gives a class a method. `types` tells how it is called: v nothing, @ object,
+// : selector, B yes or no, q whole number, d number. The answer comes first,
+// then always @: for the object and the selector.
+fn win_method(k:u64,name:str,types:str,code:u64) needs { Sys } {
+    let p=raw_text(types)
+    let _=Sys.class_method(k,win_sel(name),code,p)
+    raw_drop(p)
+}
+// A new class, or 0 if it exists already. Call Sys.class_ready(k) when the
+// methods are in place.
+fn win_make_class(name:str,parent:str) -> u64 needs { Sys } {
+    let p=raw_text(name)
+    let k=Sys.class_new(win_class(parent),p,64)
+    raw_drop(p)
+    k
+}
+// A block for "completion handlers": code(block, arguments...). It carries two
+// words, get64(block+32) and get64(block+40). Free it with win_free after the
+// message; whoever still needs it has made a copy.
+fn win_block(code:u64,a:u64=0,b:u64=0) -> u64 needs { Sys } {
+    let p=raw_new(48)
+    put64(p,win_symbol("_NSConcreteStackBlock"))
+    put64(p+16,code)
+    put64(p+24,Sys.class_room(win_class("VyreCore"))+16)
+    put64(p+32,a)
+    put64(p+40,b)
+    let block=Sys.block_copy(p)
+    raw_drop(p)
+    block
+}
+
+// The core block hangs on a class of its own, so that it can be found from
+// anywhere. After it come the size and shape of our blocks.
+fn root() -> u64 needs { Sys } {
+    let k=win_class("VyreCore")
+    if k==0 {0} else {get64(Sys.class_room(k))}
+}
+fn win_core() -> u64 needs { Sys } {
+    let c=raw_new(CORE_SIZE)
+    let k=win_make_class("VyreCore","NSObject")
+    if c==0 || k==0 { return 0 }
+    Sys.class_ready(k)
+    let room=Sys.class_room(k)
+    put64(room,c)
+    put64(room+24,48)
+    put32(c+BUSY,1)
+    c
+}
+
+// What window and pen keep in the core block.
+const PAGES: u64 = KIT        // the view that holds the web pages
+const WINDOW: u64 = KIT+8     // the NSWindow; HWND is the view that fills it
+const HELPER: u64 = KIT+16    // answers for the program, the window and the address field
+const FONT_LIST: u64 = KIT+24
+const POOL: u64 = KIT+32
+const POINTER: u64 = KIT+40   // the view that the pointer is over: HWND, PANEL or 0
+const CURSOR_NOW: u64 = KIT+48
+const KEY_NOW: u64 = KIT+56   // the key that is being written on the start page
+const KEY_LAST: u64 = KIT+64  // when the last key was pressed
+const TURNED_AT: u64 = KIT+72
+const TURNING: u64 = KIT+80   // on the way in or out of full screen: 1 VYRE asked for it, 2 the user did
+const SPEAKS: u64 = KIT+84    // the language, as a place in MAC_WORDS
+const SCROLLED: u64 = KIT+88  // what is left of a scroll, in hundredths
+const RIGHT_CLICK: u64 = KIT+92
+const GOING: u64 = KIT+96     // VYRE has put its window away and is about to end
+const TAKES_KEYS: u64 = KIT+100
+const SPOT: u64 = KIT+104     // left, top, right and bottom before full screen
+
+// Texts that only macOS needs, in the same order as in words.blood.
+const MAC_WORDS: str = r#"Om VYRE|About VYRE|关于 VYRE|Tentang VYRE
+Inställningar…|Settings…|设置…|Setelan…
+Göm VYRE|Hide VYRE|隐藏 VYRE|Sembunyikan VYRE
+Göm övriga|Hide Others|隐藏其他|Sembunyikan Lainnya
+Visa alla|Show All|全部显示|Tampilkan Semua
+Avsluta VYRE|Quit VYRE|退出 VYRE|Keluar dari VYRE
+Redigera|Edit|编辑|Edit
+Ångra|Undo|撤销|Urungkan
+Gör om|Redo|重做|Ulangi
+Klipp ut|Cut|剪切|Potong
+Kopiera|Copy|拷贝|Salin
+Klistra in|Paste|粘贴|Tempel
+Markera allt|Select All|全选|Pilih Semua
+Fönster|Window|窗口|Jendela
+Minimera|Minimize|最小化|Kecilkan
+Zooma|Zoom|缩放|Zoom
+Helskärm|Full Screen|全屏幕|Layar Penuh
+Ja|Yes|是|Ya
+Nej|No|否|Tidak
+VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetskontroll och försök igen.|VYRE is already open but isn't responding. Wait a moment, or end it in Activity Monitor and try again.|VYRE 已打开但没有响应。请稍候，或在“活动监视器”中结束它后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau akhiri di Monitor Aktivitas lalu coba lagi."#
+fn win_word(language:i32,s:str) -> str {
+    for line in MAC_WORDS.lines() {
+        let p=line.split("|")
+        if p[0]==s && p.len()==4 { return p[std.num.clamp(language,0,3).to_u64()].clone() }
+    }
+    s.clone()
+}
+fn win_language(chosen:str) -> i32 needs { Sys } {
+    let now=language_of(chosen,(Sys.ui_language()%65536).to_u64())
+    let all=languages()
+    for i in 0..all.len() { if all[i]==now { return i.to_i32() } }
+    1
+}
+
+// ------------------------------------------------------------- Start
+fn system_start() -> u64 needs { Sys } {
+    let c=win_core()
+    if c==0 { return 0 }
+    // The main loop empties a pool of its own for each event. This one is for
+    // what happens before it runs.
+    put64(c+POOL,Sys.pool_open())
+    let app=win_app()
+    if app==0 { return 0 }
+    // A program without a bundle gets a menu and a place in the Dock too.
+    let _=win_call(app,"setActivationPolicy:",0)
+    let _=win_call(win_class("NSWindow"),"setAllowsAutomaticWindowTabbing:",0)
+    // The addresses on the command line have been read already. The system would
+    // open them once more, as files.
+    let likes=win_call(win_class("NSUserDefaults"),"standardUserDefaults")
+    let _=win_call(likes,"setObject:forKey:",win_string("NO"),win_string("NSTreatUnknownArgumentsAsOpen"))
+    // The system catches an exception and goes on, but the logic would be left
+    // in the middle of something. Then it is better to stop and say why.
+    let _=win_call(likes,"registerDefaults:",win_call(win_class("NSDictionary"),"dictionaryWithObject:forKey:",win_constant("kCFBooleanTrue"),win_string("NSApplicationCrashOnExceptions")))
+    win_view_classes()
+    win_helper_class()
+    let helper=win_new("VyreHelper")
+    put64(c+HELPER,helper)
+    let _=win_call(app,"setDelegate:",helper)
+    // The window has the colours of VYRE's theme, so only the program itself
+    // tells when the colours of the system change.
+    let _=win_call(app,"addObserver:forKeyPath:options:context:",helper,win_string("effectiveAppearance"),0,0)
+    c
+}
+fn win_app() -> u64 needs { Sys } { win_call(win_class("NSApplication"),"sharedApplication") }
+
+fn win_view_classes() needs { Sys } {
+    let yes=Sys.yes_entry().raw()
+    let view=win_make_class("VyreView","NSView")
+    win_method(view,"isFlipped","B@:",yes)
+    win_method(view,"acceptsFirstMouse:","B@:@",yes)
+    win_method(view,"acceptsFirstResponder","B@:",Sys.takes_keys_entry().raw())
+    win_method(view,"mouseDownCanMoveWindow","B@:",Sys.no_entry().raw())
+    win_method(view,"drawRect:","v@:{CGRect={CGPoint=dd}{CGSize=dd}}",Sys.draw_entry().raw())
+    for name in ["mouseDown:","mouseDragged:","mouseUp:","mouseExited:","rightMouseDown:","rightMouseUp:","otherMouseDown:","otherMouseUp:","scrollWheel:","keyDown:"] {
+        win_method(view,name,"v@:@",Sys.mouse_entry().raw())
+    }
+    Sys.class_ready(view)
+    let pages=win_make_class("VyrePages","NSView")
+    win_method(pages,"isFlipped","B@:",yes)
+    win_method(pages,"hitTest:","@@:{CGPoint=dd}",Sys.under_entry().raw())
+    // It lies over the tabs too, and they must not drag the window with them.
+    win_method(pages,"mouseDownCanMoveWindow","B@:",Sys.no_entry().raw())
+    Sys.class_ready(pages)
+}
+fn win_helper_class() needs { Sys } {
+    let k=win_make_class("VyreHelper","NSObject")
+    for name in [
+        "windowDidResize:","windowDidMove:","windowDidBecomeKey:","windowDidResignKey:","windowDidMiniaturize:","windowDidDeminiaturize:","windowDidChangeBackingProperties:",
+        "windowWillEnterFullScreen:","windowDidEnterFullScreen:","windowWillExitFullScreen:","windowDidExitFullScreen:","windowDidFailToEnterFullScreen:","windowDidFailToExitFullScreen:",
+        "controlTextDidChange:","controlTextDidEndEditing:","vyreSize:","vyreFollow:","vyreLeft:","vyreTyped:","vyreTheme:","vyreOpen:","vyreDraw:","vyreStop:","menuSetup:","menuFull:"
+    ] { win_method(k,name,"v@:@",Sys.notice_entry().raw()) }
+    win_method(k,"observeValueForKeyPath:ofObject:change:context:","v@:@@@^v",Sys.notice_entry().raw())
+    let question=Sys.question_entry().raw()
+    win_method(k,"windowShouldClose:","B@:@",question)
+    win_method(k,"applicationShouldHandleReopen:hasVisibleWindows:","B@:@B",question)
+    win_method(k,"applicationSupportsSecureRestorableState:","B@:@",question)
+    win_method(k,"control:textView:doCommandBySelector:","B@:@@:",question)
+    win_method(k,"applicationShouldTerminate:","Q@:@",Sys.ending_entry().raw())
+    win_method(k,"application:openURLs:","v@:@@",Sys.links_entry().raw())
+    Sys.class_ready(k)
+}
+
+// Only one VYRE at a time may use a profile. The first one gets a port with
+// the name of the window, and the system never gives the same name to two. The
+// others send their addresses there.
+fn hand_over(name:str,text:str) -> bool needs { Sys } {
+    let pool=Sys.pool_open()
+    let taken=win_send_letter("se.cfdigital.vyre.$name",text)
+    Sys.pool_shut(pool)
+    taken
+}
+fn win_send_letter(name:str,text:str) -> bool needs { Sys } {
+    let title=win_string(name)
+    let about=raw_new(40)
+    let silent:u64=0
+    for _ in 0..20 {
+        let kept:u64=0
+        let own=Sys.cf_port(0,title,Sys.letter_entry().raw(),about,mut kept)
+        if own!=0 {
+            Sys.cf_source_add(Sys.cf_loop(),Sys.cf_port_source(0,own,0),win_constant("kCFRunLoopCommonModes"))
+            raw_drop(about)
+            return false
+        }
+        let other=Sys.cf_port_of(0,title)
+        if other==0 { let _=Sys.pause(50000); continue }
+        let p=raw_text(text)
+        let data=Sys.cf_data(0,p,Sys.text_length(p).to_i64()+1)
+        raw_drop(p)
+        let reply:u64=0
+        let result=Sys.cf_port_send(other,1,data,2.0,3.0,win_constant("kCFRunLoopDefaultMode"),mut reply)
+        Sys.cf_drop(data)
+        Sys.cf_drop(other)
+        if reply!=0 { Sys.cf_drop(reply) }
+        if result==0 { raw_drop(about); return true }
+        silent=silent+1
+        if silent==3 { break }
+    }
+    raw_drop(about)
+    // Without ports there is nobody to ask, and then VYRE starts anyway.
+    if silent==0 { return false }
+    // Two programs must not write to the same profile.
+    let _=win_call(win_app(),"setActivationPolicy:",0)
+    let _=win_call(win_app(),"activateIgnoringOtherApps:",1)
+    let language=win_language("auto")
+    let _=win_alert(language,win_word(language,"VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetskontroll och försök igen."),"VYRE",0x30)
+    true
+}
+@c_fn("vyre_letter")
+pub fn vyre_letter(_port:u64,_id:i32,data:u64,_about:u64) -> u64 {
+    provide { Sys } {
+        let pool=Sys.pool_open()
+        let c=root()
+        let n=if data==0 {0} else {Sys.cf_data_length(data).to_u64()}
+        if c!=0 && n>0 && n<=65536 {
+            let v:Vec<u8> = Vec.filled(n,0)
+            let _=Sys.load8(mut v,Sys.cf_data_bytes(data),n)
+            let _=v.pop() ?? 0
+            win_later(c,"vyreOpen:",win_string(std.text.from_utf8(v) ?? ""),0.0)
+        }
+        Sys.pool_shut(pool)
+        0
+    }
+}
+
+// ------------------------------------------------------------- The window
+fn make_windows(mut b:Browser,_name:str) needs { Sys } {
+    let c=b.core
+    let seen=Sys.msg_rect(win_call(win_class("NSScreen"),"mainScreen"),win_sel("visibleFrame"),0)
+    let w=if seen.w<400.0 {1280.0} else {std.num.min(1360.0,seen.w*0.9)}
+    let h=if seen.h<300.0 {800.0} else {std.num.min(880.0,seen.h*0.9)}
+    // Title bar, close, minimize, resize, and contents under the title bar.
+    let window=Sys.msg_with_rect(win_call(win_class("NSWindow"),"alloc"),win_sel("initWithContentRect:styleMask:backing:defer:"),NSRect { x:seen.x+(seen.w-w)/2.0, y:seen.y+(seen.h-h)/2.0, w, h },0x800f,2,0)
+    put64(c+WINDOW,window)
+    for what in ["setReleasedWhenClosed:","setRestorable:"] { let _=win_call(window,what,0) }
+    for what in ["setTitlebarAppearsTransparent:","setTitleVisibility:","setTitlebarSeparatorStyle:","setAcceptsMouseMovedEvents:"] { let _=win_call(window,what,1) }
+    let _=win_call(window,"setCollectionBehavior:",0x80)
+    let _=win_call(window,"setTitle:",win_string("VYRE"))
+    let _=Sys.msg_with_point(window,win_sel("setMinSize:"),NSPoint { x:480.0, y:320.0 },0)
+    let area=NSRect { x:0.0, y:0.0, w, h }
+    let view=win_make_view("VyreView",area)
+    let _=win_call(window,"setContentView:",view)
+    let pages=win_make_view("VyrePages",area)
+    // It follows the size of the window.
+    let _=win_call(pages,"setAutoresizingMask:",18)
+    let _=win_call(view,"addSubview:",pages)
+    let edit=win_make_edit(c)
+    let _=win_call(view,"addSubview:",edit)
+    let panel=win_make_view("VyreView",NSRect { x:0.0, y:0.0, w:10.0, h:10.0 })
+    let _=win_call(panel,"setHidden:",1)
+    let _=win_call(panel,"setWantsLayer:",1)
+    win_shadow(panel)
+    let _=win_call(view,"addSubview:",panel)
+    put64(c+PAGES,pages)
+    put64(c+HWND,view)
+    put64(c+EDIT,edit)
+    put64(c+PANEL,panel)
+    b.hwnd=view
+    b.edit=edit
+    b.panel_window=panel
+    let _=win_call(window,"setDelegate:",get64(c+HELPER))
+    // The view wants to know where the pointer is, and when it leaves.
+    let track=Sys.msg_with_rect(win_call(win_class("NSTrackingArea"),"alloc"),win_sel("initWithRect:options:owner:userInfo:"),area,0x223,view,0)
+    let _=win_call(view,"addTrackingArea:",track)
+    win_free(track)
+    // Keys and the pointer are looked at before anybody else gets them.
+    let block=win_block(Sys.seen_entry().raw())
+    let _=win_call(win_class("NSEvent"),"addLocalMonitorForEventsMatchingMask:handler:",0x40014fe,block)
+    win_free(block)
+    put32(c+SPEAKS,win_language(b.settings.language))
+    win_menu(c)
+    make_fonts(mut b)
+}
+fn win_make_view(class:str,area:NSRect) -> u64 needs { Sys } { Sys.msg_with_rect(win_call(win_class(class),"alloc"),win_sel("initWithFrame:"),area,0,0,0) }
+fn win_make_edit(c:u64) -> u64 needs { Sys } {
+    let edit=win_make_view("NSTextField",NSRect { x:0.0, y:0.0, w:10.0, h:20.0 })
+    for what in ["setBordered:","setBezeled:","setDrawsBackground:"] { let _=win_call(edit,what,0) }
+    // 1 is no ring around it.
+    for what in ["setEditable:","setSelectable:","setHidden:","setFocusRingType:"] { let _=win_call(edit,what,1) }
+    let cell=win_call(edit,"cell")
+    let _=win_call(cell,"setLineBreakMode:",2)
+    for what in ["setUsesSingleLineMode:","setScrollable:"] { let _=win_call(cell,what,1) }
+    let _=win_call(edit,"setDelegate:",get64(c+HELPER))
+    edit
+}
+fn win_shadow(panel:u64) needs { Sys } {
+    let shadow=win_new("NSShadow")
+    let _=win_call(shadow,"setShadowColor:",win_color(0,0.32))
+    let _=Sys.msg_with_point(shadow,win_sel("setShadowOffset:"),NSPoint { x:0.0, y:-5.0 },0)
+    let _=win_with(shadow,"setShadowBlurRadius:",16.0)
+    let _=win_call(panel,"setShadow:",shadow)
+    win_free(shadow)
+}
+fn win_part(n:u32) -> f64 { (n%256).to_f64()/255.0 }
+// Four numbers travel in the same way as a rectangle.
+fn win_color(c:u32,strength:f64) -> u64 needs { Sys } {
+    Sys.msg_with_rect(win_class("NSColor"),win_sel("colorWithSRGBRed:green:blue:alpha:"),NSRect { x:win_part(c/65536), y:win_part(c/256), w:win_part(c), h:strength },0,0,0)
+}
+
+// The three round buttons stand in the middle of VYRE's own row. The system
+// puts them back when the window changes, so this is done again then.
+fn win_lights(c:u64) needs { Sys } {
+    let window=get64(c+WINDOW)
+    let high=get32(c+TAB_BAR).to_f64()
+    if high<20.0 || win_turning(c) || win_is_full(c) { return }
+    let first=win_call(window,"standardWindowButton:",0)
+    let second=win_call(window,"standardWindowButton:",1)
+    let bar=win_call(win_call(first,"superview"),"superview")
+    if bar==0 || second==0 || bar==win_call(get64(c+HWND),"superview") { return }
+    let whole=win_rect(window,"frame")
+    let was=win_rect(bar,"frame")
+    let _=Sys.msg_with_rect(bar,win_sel("setFrame:"),NSRect { x:was.x, y:whole.h-high, w:was.w, h:high },0,0,0)
+    let size=win_rect(first,"frame")
+    let step=win_rect(second,"frame").x-size.x
+    let left=std.num.max(8.0,((INSET+8).to_f64()-step*2.0-size.w)/2.0).to_i32().to_f64()
+    let up=((high-size.h)/2.0).to_i32().to_f64()
+    for i in 0..3 { let _=Sys.msg_with_point(win_call(window,"standardWindowButton:",i),win_sel("setFrameOrigin:"),NSPoint { x:left+step*i.to_f64(), y:up },0) }
+}
+fn win_rect(o:u64,what:str) -> NSRect needs { Sys } { Sys.msg_rect(o,win_sel(what),0) }
+
+// The place of the window is written like on Windows: from the top left
+// corner of the first screen, and downwards.
+fn win_top() -> f64 needs { Sys } {
+    let first=win_call(win_call(win_class("NSScreen"),"screens"),"firstObject")
+    if first==0 {0.0} else {win_rect(first,"frame").h}
+}
+fn win_note_spot(c:u64) needs { Sys } {
+    let r=win_rect(get64(c+WINDOW),"frame")
+    let top=win_top()-r.y-r.h
+    put32(c+SPOT,r.x.to_i32())
+    put32(c+SPOT+4,top.to_i32())
+    put32(c+SPOT+8,(r.x+r.w).to_i32())
+    put32(c+SPOT+12,(top+r.h).to_i32())
+}
+fn spot_of(_hwnd:u64) -> [u32;11] needs { Sys } {
+    let c=root()
+    if !win_turning(c) && !win_is_full(c) { win_note_spot(c) }
+    let p:[u32;11]=[44,0,1,0,0,0,0,0,0,0,0]
+    for i in 0..4 { p[7+i]=get32(c+SPOT+i*4).to_u32() }
+    p
+}
+fn place_window(b:Browser,text:str) needs { Sys } {
+    let window=get64(b.core+WINDOW)
+    if read_place(text) is .Some(p) {
+        let left=p[7].to_i32().to_f64()
+        let top=p[8].to_i32().to_f64()
+        let w=p[9].to_i32().to_f64()-left
+        let h=p[10].to_i32().to_f64()-top
+        let r=NSRect { x:left, y:win_top()-top-h, w, h }
+        if win_on_screen(r) { let _=Sys.msg_with_rect(window,win_sel("setFrame:display:"),r,1,0,0) }
+    }
+    let _=Sys.show(b.hwnd,1)
+    let _=win_call(win_app(),"activateIgnoringOtherApps:",1)
+}
+// The screen that the window was on may be gone.
+fn win_on_screen(r:NSRect) -> bool needs { Sys } {
+    let all=win_call(win_class("NSScreen"),"screens")
+    for i in 0..win_call(all,"count") {
+        let s=win_rect(win_call(all,"objectAtIndex:",i),"visibleFrame")
+        let w=std.num.min(r.x+r.w,s.x+s.w)-std.num.max(r.x,s.x)
+        let h=std.num.min(r.y+r.h,s.y+s.h)-std.num.max(r.y,s.y)
+        if w>=100.0 && h>=100.0 { return true }
+    }
+    false
+}
+
+// ------------------------------------------------------------- Full screen
+// The system takes a second to move the window to a screen of its own. The
+// logic does not wait for that. When it is done, the two are compared.
+fn win_is_full(c:u64) -> bool needs { Sys } { win_call(get64(c+WINDOW),"styleMask")&0x4000!=0 }
+fn win_turning(c:u64) -> bool needs { Sys } { get32(c+TURNING)!=0 && Sys.ticks()<get64(c+TURNED_AT)+5000 }
+fn win_turn(c:u64,who:i32) needs { Sys } {
+    put32(c+TURNING,who)
+    put64(c+TURNED_AT,Sys.ticks())
+}
+fn win_ask_full(c:u64,on:bool) needs { Sys } {
+    if win_turning(c) || win_is_full(c)==on { return }
+    if on { win_note_spot(c) }
+    win_turn(c,1)
+    let _=win_call(get64(c+WINDOW),"toggleFullScreen:",0)
+}
+fn fill_screen(b:Browser) needs { Sys } {
+    // WebKit shows a film that fills the screen in a window of its own.
+    if b.page_full && !b.window_full && !b.game_mode { return }
+    win_ask_full(b.core,true)
+}
+fn leave_screen(b:Browser) needs { Sys } { win_ask_full(b.core,false) }
+// The user can fill the screen with the green button as well.
+fn win_full_begins(c:u64,on:bool) needs { Sys } {
+    if win_turning(c) { return }
+    if on { win_note_spot(c) }
+    win_turn(c,2)
+    win_follow(c,on)
+}
+fn win_full_ends(c:u64) needs { Sys } {
+    let who=get32(c+TURNING)
+    put32(c+TURNING,0)
+    win_lights(c)
+    let now=win_is_full(c)
+    // The logic changed its mind on the way.
+    if who==1 && (get32(c+FULL)!=0)!=now { win_ask_full(c,!now); return }
+    win_later(c,"vyreFollow:",0,0.0)
+}
+fn win_follow(c:u64,on:bool) needs { Sys } { if (get32(c+FULL)!=0)!=on { let _=win_key(c,get64(c+HWND),0x7a,0) } }
+
+// ------------------------------------------------------------- What happens
+fn win_busy(c:u64) -> bool needs { Sys } { get64(c+CELL)==0 || get64(c+BUSY)!=0 }
+// Says something to the helper in a moment, also while a menu is open or the
+// window is being resized.
+fn win_later(c:u64,what:str,with:u64,delay:f64) needs { Sys } { win_wait(c,what,with,delay,"kCFRunLoopCommonModes") }
+fn win_wait(c:u64,what:str,with:u64,delay:f64,mode:str) needs { Sys } {
+    let modes=win_call(win_class("NSArray"),"arrayWithObject:",win_constant(mode))
+    let _=Sys.msg_later(get64(c+HELPER),win_sel("performSelector:withObject:afterDelay:inModes:"),win_sel(what),with,delay,modes)
+}
+@c_fn("vyre_notice")
+pub fn vyre_notice(_self:u64,sel:u64,what:u64) {
+    provide { Sys } {
+        let c=root()
+        if c!=0 { win_notice(c,text_at(Sys.selector_name(sel)),what) }
+    }
+}
+fn win_notice(c:u64,name:str,what:u64) needs { Sys } {
+    let view=get64(c+HWND)
+    let edit=get64(c+EDIT)
+    if name=="vyreDraw:" { let _=win_call(what,"setNeedsDisplay:",1); return }
+    // The logic would not hear it now.
+    if name.starts_with("vyre") && win_busy(c) { win_later(c,name,what,0.1); return }
+    if name=="windowDidResize:" { win_lights(c); let _=window_event(c,view,5,0,0) }
+    else if name=="windowDidMove:" { let _=window_event(c,view,3,0,0) }
+    else if name=="windowDidBecomeKey:" { win_lights(c); let _=window_event(c,view,6,1,0) }
+    else if name=="windowDidResignKey:" { win_lights(c); let _=window_event(c,view,6,0,0) }
+    else if name=="windowDidMiniaturize:" || name=="windowDidDeminiaturize:" { win_later(c,"vyreSize:",0,0.0) }
+    else if name=="windowDidChangeBackingProperties:" { for v in [view,get64(c+PANEL)] { let _=win_call(v,"setNeedsDisplay:",1) } }
+    else if name=="windowWillEnterFullScreen:" { win_full_begins(c,true) }
+    else if name=="windowWillExitFullScreen:" { win_full_begins(c,false) }
+    else if name=="windowDidEnterFullScreen:" || name=="windowDidExitFullScreen:" { win_full_ends(c) }
+    else if name=="windowDidFailToEnterFullScreen:" || name=="windowDidFailToExitFullScreen:" { put32(c+TURNING,0); win_later(c,"vyreFollow:",0,0.0) }
+    // The field is told from here when the logic does not listen, which is while
+    // it moves the keyboard itself.
+    else if name=="controlTextDidChange:" { if win_busy(c) { win_later(c,"vyreTyped:",0,0.0) } else { let _=window_event(c,view,0x111,0x3000000,edit) } }
+    else if name=="controlTextDidEndEditing:" { win_later(c,"vyreLeft:",0,0.0) }
+    else if name=="observeValueForKeyPath:ofObject:change:context:" { win_later(c,"vyreTheme:",0,0.1) }
+    else if name=="vyreSize:" { let _=window_event(c,view,5,if win_yes(get64(c+WINDOW),"isMiniaturized") {1} else {0},0) }
+    else if name=="vyreFollow:" {
+        if !win_turning(c) { win_follow(c,win_is_full(c)) }
+        win_lights(c)
+        let _=window_event(c,view,5,0,0)
+    }
+    else if name=="vyreTyped:" { let _=window_event(c,view,0x111,0x3000000,edit) }
+    else if name=="vyreLeft:" { if win_editor(c)==0 { let _=window_event(c,view,0x111,0x2000000,edit) } }
+    else if name=="vyreTheme:" { let _=window_event(c,view,0x1a,0,0) }
+    else if name=="vyreOpen:" {
+        let p=raw_text(win_text(what))
+        let _=window_event(c,view,0x4a,0,p)
+        raw_drop(p)
+    }
+    else if name=="vyreStop:" { kit_stop(c) }
+    else if name=="menuSetup:" { let _=win_key(c,view,0xbc,2) }
+    else if name=="menuFull:" { let _=win_key(c,view,0x7a,0) }
+}
+@c_fn("vyre_question")
+pub fn vyre_question(_self:u64,sel:u64,_a:u64,_b:u64,what:u64) -> bool {
+    provide { Sys } {
+        let c=root()
+        let name=text_at(Sys.selector_name(sel))
+        if c==0 { return false }
+        if name=="windowShouldClose:" { let _=window_event(c,get64(c+HWND),0x10,0,0); return false }
+        if name=="applicationShouldHandleReopen:hasVisibleWindows:" { win_reopen(c); return false }
+        if name=="applicationSupportsSecureRestorableState:" { return true }
+        // Enter, Tab and Escape in the address field belong to the logic, which
+        // has already had them.
+        let order=text_at(Sys.selector_name(what))
+        order=="insertNewline:" || order=="insertTab:" || order=="insertBacktab:" || order=="cancelOperation:" || order=="complete:"
+    }
+}
+fn win_reopen(c:u64) needs { Sys } {
+    let view=get64(c+HWND)
+    if win_yes(get64(c+WINDOW),"isMiniaturized") { let _=Sys.show(view,9) }
+    let _=Sys.to_front(view)
+}
+// The logic ends VYRE by itself when everything is saved, so the answer is no.
+// If the computer is shutting down, a no would stop that too. What matters has
+// been saved by then.
+@c_fn("vyre_ending")
+pub fn vyre_ending(_self:u64,_sel:u64,_app:u64) -> u64 {
+    provide { Sys } {
+        let c=root()
+        if c==0 { return 1 }
+        let _=window_event(c,get64(c+HWND),0x10,0,0)
+        let order=win_call(win_call(win_class("NSAppleEventManager"),"sharedAppleEventManager"),"currentAppleEvent")
+        // The attribute is called 'why?', and only a shutdown or a logout has it.
+        if get32(c+GOING)!=0 && win_call(order,"attributeDescriptorForKeyword:",0x7768793f)!=0 {1} else {0}
+    }
+}
+// Links from other programs.
+@c_fn("vyre_links")
+pub fn vyre_links(_self:u64,_sel:u64,_app:u64,urls:u64) {
+    provide { Sys } {
+        let c=root()
+        let text=""
+        for i in 0..std.num.min(win_call(urls,"count"),50) {
+            text.push(win_text(win_call(win_call(urls,"objectAtIndex:",i),"absoluteString")))
+            text.push("\n")
+        }
+        if c!=0 { win_later(c,"vyreOpen:",win_string(text),0.0) }
+    }
+}
+@c_fn("vyre_yes")
+pub fn vyre_yes(_self:u64,_sel:u64) -> bool { true }
+@c_fn("vyre_no")
+pub fn vyre_no(_self:u64,_sel:u64) -> bool { false }
+
+// ------------------------------------------------------------- Drawing
+@c_fn("vyre_draw")
+pub fn vyre_draw(view:u64,_sel:u64) {
+    provide { Sys } {
+        let c=root()
+        if c!=0 { win_draw(c,view) }
+    }
+}
+fn win_draw(c:u64,view:u64) needs { Sys } {
+    let size=win_rect(view,"bounds")
+    let w=size.w.to_i32()
+    let h=size.h.to_i32()
+    if w<1 || h<1 { return }
+    let pad=pad_of(c,view)
+    if !pad_fits(pad,w,h,win_density(c)) { pad_dirty(pad,0,0,w,h) }
+    if pad_is_dirty(pad) { let _=window_event(c,view,0x0f,0,0) }
+    pad_show(win_call(win_call(win_class("NSGraphicsContext"),"currentContext"),"CGContext"),pad,view==get64(c+PANEL))
+    // The logic was busy, or something changed meanwhile.
+    if pad_is_dirty(pad) { win_wait(c,"vyreDraw:",view,0.05,"kCFRunLoopDefaultMode") }
+}
+// How many real pixels there are to each logical one, in hundredths.
+fn win_density(c:u64) -> u64 needs { Sys } { std.num.max(100,(win_number(get64(c+WINDOW),"backingScaleFactor")*100.0).to_u64()) }
+
+// ------------------------------------------------------------- The mouse
+fn win_point(c:u64,event:u64) -> [i32;2] needs { Sys } {
+    let at=Sys.msg_point(event,win_sel("locationInWindow"),0)
+    let p=Sys.msg_point_from(get64(c+HWND),win_sel("convertPoint:fromView:"),at,0)
+    [(p.x+10000.0).to_i32()-10000,(p.y+10000.0).to_i32()-10000]
+}
+// The same place counted from the corner of the panel.
+fn win_in_panel(c:u64,p:[i32]) -> [i32;2] needs { Sys } {
+    let r=win_rect(get64(c+PANEL),"frame")
+    [p[0]-r.x.to_i32(),p[1]-r.y.to_i32()]
+}
+// The view with the web pages lies over everything, but only the pages in it
+// are to be hit.
+@c_fn("vyre_under")
+pub fn vyre_under(view:u64,sel:u64,x:f64,y:f64) -> u64 {
+    provide { Sys } {
+        let who=raw_new(16)
+        put64(who,view)
+        put64(who+8,win_class("NSView"))
+        let hit=Sys.msg_super(who,sel,NSPoint { x, y })
+        raw_drop(who)
+        if hit==view {0} else {hit}
+    }
+}
+fn win_over(c:u64,event:u64,p:[i32]) -> u64 needs { Sys } {
+    let view=get64(c+HWND)
+    let panel=get64(c+PANEL)
+    if !win_yes(panel,"isHidden") {
+        let r=win_rect(panel,"frame")
+        let q=win_in_panel(c,p)
+        if q[0]>=0 && q[1]>=0 && q[0]<r.w.to_i32() && q[1]<r.h.to_i32() { return panel }
+    }
+    if win_hit(c,event)==view {view} else {0}
+}
+fn win_hit(c:u64,event:u64) -> u64 needs { Sys } {
+    let view=get64(c+HWND)
+    let at=Sys.msg_point(event,win_sel("locationInWindow"),0)
+    Sys.msg_with_point(view,win_sel("hitTest:"),Sys.msg_point_from(win_call(view,"superview"),win_sel("convertPoint:fromView:"),at,0),0)
+}
+fn win_left(c:u64) needs { Sys } {
+    let was=get64(c+POINTER)
+    put64(c+POINTER,0)
+    if was!=0 { let _=window_event(c,was,0x2a3,0,0) }
+}
+// The page under an open menu must not notice the pointer, so what is over the
+// menu goes no further.
+fn win_moved(c:u64,event:u64) -> bool needs { Sys } {
+    let p=win_point(c,event)
+    let over=win_over(c,event,p)
+    if over!=get64(c+POINTER) { win_left(c); put64(c+POINTER,over) }
+    if over==0 { return false }
+    let panel=over==get64(c+PANEL)
+    let q=if panel {win_in_panel(c,p)} else {p}
+    put64(c+CURSOR_NOW,0)
+    let _=window_event(c,over,0x200,0,pair(q[0],q[1]))
+    let shape=get64(c+CURSOR_NOW)
+    let _=win_call(win_call(win_class("NSCursor"),if shape==32644 {"resizeLeftRightCursor"} else if shape==32649 {"pointingHandCursor"} else {"arrowCursor"}),"set")
+    panel
+}
+@c_fn("vyre_mouse")
+pub fn vyre_mouse(view:u64,sel:u64,event:u64) {
+    provide { Sys } {
+        let c=root()
+        if c!=0 { win_mouse(c,view,text_at(Sys.selector_name(sel)),event) }
+    }
+}
+fn win_mouse(c:u64,view:u64,name:str,event:u64) needs { Sys } {
+    if name=="mouseExited:" { win_left(c); return }
+    if name=="keyDown:" { win_written(c,view,event); return }
+    let p=win_point(c,event)
+    let at=pair(p[0],p[1])
+    if name=="scrollWheel:" { win_wheel(c,event,at); return }
+    if view==get64(c+PANEL) {
+        let q=win_in_panel(c,p)
+        if name=="mouseUp:" { let _=window_event(c,view,0x202,0,pair(q[0],q[1])) }
+        else if name=="mouseDragged:" { let _=window_event(c,view,0x200,0,pair(q[0],q[1])) }
+        return
+    }
+    if name=="mouseDown:" {
+        // Control and a click is a right click.
+        put32(c+RIGHT_CLICK,if win_call(event,"modifierFlags")&0x40000!=0 {1} else {0})
+        if get32(c+RIGHT_CLICK)!=0 { return }
+        let r=win_rect(view,"bounds")
+        // Around the round buttons the window can be dragged too.
+        let beside_=p[0]<INSET && p[1]<get32(c+TAB_BAR)
+        if beside_ || window_part(c,p[0],p[1],r.w.to_i32())==2 {
+            let _=window_event(c,view,0xa1,2,at)
+            if win_call(event,"clickCount")==2 { win_double(c) } else { let _=win_call(get64(c+WINDOW),"performWindowDragWithEvent:",event) }
+            return
+        }
+        let _=window_event(c,view,0x201,0,at)
+    }
+    else if name=="mouseDragged:" { if get32(c+RIGHT_CLICK)==0 { let _=window_event(c,view,0x200,0,at) } }
+    else if name=="mouseUp:" { let _=window_event(c,view,if get32(c+RIGHT_CLICK)!=0 {0x205} else {0x202},0,at) }
+    else if name=="rightMouseUp:" { let _=window_event(c,view,0x205,0,at) }
+    else if name=="otherMouseUp:" { if win_call(event,"buttonNumber")==2 { let _=window_event(c,view,0x208,0,at) } }
+}
+// What two clicks on a title bar do is a setting in macOS.
+fn win_double(c:u64) needs { Sys } {
+    let act=win_text(win_call(win_call(win_class("NSUserDefaults"),"standardUserDefaults"),"stringForKey:",win_string("AppleActionOnDoubleClick")))
+    if act=="None" { return }
+    let _=win_call(get64(c+WINDOW),if act=="Minimize" {"performMiniaturize:"} else {"performZoom:"},0)
+}
+// A trackpad sends many small steps. They are gathered to the steps of a wheel.
+fn win_wheel(c:u64,event:u64,at:u64) needs { Sys } {
+    let y=win_number(event,"scrollingDeltaY")
+    let x=win_number(event,"scrollingDeltaX")
+    let far=if x*x>y*y {x} else {y}
+    if far==0.0 { return }
+    let steps:i32=if far>0.0 {1} else {-1}
+    if win_yes(event,"hasPreciseScrollingDeltas") {
+        let sum=(far*100.0).to_i32()
+        let left=get32(c+SCROLLED)
+        // A new direction starts from the beginning.
+        if (left<0)==(sum<0) { sum=sum+left }
+        steps=sum/6000
+        put32(c+SCROLLED,sum%6000)
+    }
+    let turn=if steps>0 {120u64*65536} else {65416u64*65536}
+    for _ in 0..std.num.min(10,if steps<0 {-steps} else {steps}) { let _=window_event(c,get64(c+HWND),0x20a,turn,at) }
+}
+
+// ------------------------------------------------------------- The keyboard
+@c_fn("vyre_seen")
+pub fn vyre_seen(_block:u64,event:u64) -> u64 {
+    provide { Sys } {
+        let c=root()
+        if c!=0 && win_takes(c,event) {0} else {event}
+    }
+}
+fn win_takes(c:u64,event:u64) -> bool needs { Sys } {
+    let kind=win_call(event,"type")
+    let flags=win_call(event,"modifierFlags")
+    put32(c+HELD_KEYS,win_held(flags))
+    // A fast click is over before it is handled here, so its own button counts.
+    let now=win_call(win_class("NSEvent"),"pressedMouseButtons")&3
+    put32(c+HELD_BUTTONS,(now|(if kind==1 {1} else if kind==3 {2} else {0})).to_i32())
+    if win_call(event,"window")!=get64(c+WINDOW) { return false }
+    if kind==5 { return win_moved(c,event) }
+    // A click on the page closes an open menu and the address field, as if VYRE
+    // had lost the keyboard. A fast click is over before the page tells about it.
+    if kind==1 || kind==3 {
+        let menu=!win_yes(get64(c+PANEL),"isHidden")
+        if !menu && win_editor(c)==0 { return false }
+        let hit=win_hit(c,event)
+        if hit==0 || !win_yes(hit,"isDescendantOf:",get64(c+PAGES)) { return false }
+        if menu { let _=window_event(c,get64(c+HWND),6,0,0) }
+        let _=window_event(c,get64(c+HWND),0x111,0x2000000,get64(c+EDIT))
+        return false
+    }
+    if kind==10 { return win_pressed(c,event,flags) }
+    if kind==26 {
+        let button=win_call(event,"buttonNumber")
+        if button!=3 && button!=4 { return false }
+        let p=win_point(c,event)
+        return window_event(c,get64(c+HWND),0x20c,(button-2)*65536,pair(p[0],p[1]))
+    }
+    false
+}
+fn win_held(flags:u64) -> i32 { (if flags&0x20000!=0 {1} else {0})+(if flags&0x100000!=0 {2} else {0})+(if flags&0x80000!=0 {4} else {0}) }
+// The text view that writes in the address field, or 0 if nobody writes there.
+fn win_editor(c:u64) -> u64 needs { Sys } { win_call(get64(c+EDIT),"currentEditor") }
+
+// Tells the logic about a key, with the numbers and the held keys of Windows.
+fn win_key(c:u64,target:u64,vk:u64,held_:i32) -> bool needs { Sys } {
+    let real=get32(c+HELD_KEYS)
+    put32(c+HELD_KEYS,held_)
+    let taken=report(c,Event { source:FROM_KEY, a:target, b:if held_==4 {260} else {256}, c:vk, d:0 })
+    put32(c+HELD_KEYS,real)
+    taken
+}
+fn win_pressed(c:u64,event:u64,flags:u64) -> bool needs { Sys } {
+    let window=get64(c+WINDOW)
+    let view=get64(c+HWND)
+    let first=win_call(window,"firstResponder")
+    // Nobody has the keyboard after a page has been taken away.
+    if first==window { let _=Sys.focus(view); first=view }
+    let editor=win_editor(c)
+    let writes=editor!=0 && first==editor
+    let target=if writes {get64(c+EDIT)} else {first}
+    let shift_:i32=if flags&0x20000!=0 {1} else {0}
+    let control=flags&0x40000!=0
+    let option=flags&0x80000!=0
+    let command_=flags&0x100000!=0
+    let code=win_call(event,"keyCode")&65535
+    // A page gives back the keys that it has no use for, and they come here
+    // once more.
+    let at=(win_number(event,"timestamp")*1000000.0).to_u64()
+    let again=at!=0 && at==get64(c+KEY_LAST)
+    put64(c+KEY_LAST,at)
+    // The arrows move in a text. Elsewhere they go back and forward.
+    if command_ && !control && !option && shift_==0 && (code==123 || code==124) && (again || first==view) { return win_key(c,target,if code==123 {0x25} else {0x27},4) }
+    if again { return false }
+    // Chinese is written in several steps, and Enter and the arrows choose
+    // between them.
+    if writes && !command_ && win_yes(editor,"hasMarkedText") { return false }
+    let vk=win_vk(event,code,command_)
+    if vk==0 { return false }
+    if command_ && control { return vk==0x46 && win_key(c,target,0x7a,0) }
+    if command_ && option {
+        if vk==0x49 { return win_key(c,target,0x7b,0) }
+        if vk==0x25 || vk==0x27 { return win_key(c,target,if vk==0x25 {0x21} else {0x22},2) }
+        return false
+    }
+    if command_ {
+        // These belong to the menu: hide, minimize and quit.
+        if vk==0x48 || vk==0x4d || vk==0x51 { return false }
+        if vk==0x59 && shift_==0 { vk=0x48 }
+        if vk==0xdb || vk==0xdd {
+            if shift_!=0 { return win_key(c,target,if vk==0xdb {0x21} else {0x22},2) }
+            return win_key(c,target,if vk==0xdb {0x25} else {0x27},4)
+        }
+        if vk==0x0d { return writes && win_key(c,target,vk,4) }
+        // Only VYRE's own combinations. The arrows and the like move in a text.
+        if vk<0x30 && vk!=0x21 && vk!=0x22 { return false }
+        return win_key(c,target,vk,2+shift_)
+    }
+    if control { return (vk==0x09 || vk==0x21 || vk==0x22) && win_key(c,target,vk,2+shift_) }
+    // Option writes characters. Only Enter means something else with it.
+    if option { return writes && vk==0x0d && win_key(c,target,vk,4) }
+    win_key(c,target,vk,shift_)
+}
+// The number that a key has in Windows, or 0. Letters are only needed together
+// with Command, and are then the ones that the keyboard layout has for that.
+fn win_vk(event:u64,code:u64,command_:bool) -> u64 needs { Sys } {
+    let known:[u64]=[36,0x0d,76,0x0d,48,0x09,49,0x20,51,0x2e,117,0x2e,53,0x1b,115,0x24,119,0x23,116,0x21,121,0x22,123,0x25,124,0x27,125,0x28,126,0x26,96,0x74,97,0x75,103,0x7a,111,0x7b]
+    for i in 0..known.len()/2 { if known[i*2]==code { return known[i*2+1] } }
+    if !command_ { return 0 }
+    let n=win_letter_vk(win_first(win_text(win_call(event,"charactersByApplyingModifiers:",0x100000))))
+    if n!=0 { return n }
+    // A layout without Latin letters: the place of the key decides.
+    let places="asdfhgzxcv bqweryt123465 97 80 ou ip lj k    nm"
+    if code<places.len() {win_letter_vk(places.byte(code).to_u32())} else {0}
+}
+fn win_first(s:str) -> u32 {
+    for c in s.chars() { return c }
+    0
+}
+fn win_letter_vk(c:u32) -> u64 {
+    if c>=97 && c<=122 { return (c-32).to_u64() }
+    if c>=65 && c<=90 || c>=48 && c<=57 { return c.to_u64() }
+    if c==43 || c==61 { return 0xbb }
+    if c==45 { return 0xbd }
+    if c==44 { return 0xbc }
+    if c==91 { return 0xdb }
+    if c==93 { return 0xdd }
+    0
+}
+// Somebody writes on one of VYRE's own pages. The start page then opens its
+// field and passes the key on to it, see 258 in vyre_send.
+fn win_written(c:u64,view:u64,event:u64) needs { Sys } {
+    // What a page has no use for comes here too, but it was not meant for VYRE.
+    if view!=get64(c+HWND) || win_call(get64(c+WINDOW),"firstResponder")!=view || win_call(event,"modifierFlags")&0x140000!=0 { return }
+    // An accent that waits for its letter has no character yet.
+    let n=win_first(win_text(win_call(event,"characters")))
+    if n==0 { n=0xb4 }
+    if n==127 || n>=0xf700 && n<=0xf8ff { return }
+    put64(c+KEY_NOW,event)
+    let _=report(c,Event { source:FROM_KEY, a:view, b:258, c:n.to_u64(), d:0 })
+    put64(c+KEY_NOW,0)
+}
+@c_fn("vyre_takes_keys")
+pub fn vyre_takes_keys(view:u64,_sel:u64) -> bool {
+    provide { Sys } {
+        // A click on a button must not take the keyboard from the page.
+        let c=root()
+        c!=0 && view==get64(c+HWND) && get32(c+TAKES_KEYS)!=0
+    }
+}
+
+// ------------------------------------------------------------- What the logic asks for
+@export("vyre_client")
+pub fn vyre_client(window:u64,out:u64) -> i32 {
+    provide { Sys } {
+        let r=win_rect(window,"bounds")
+        put64(out,0)
+        put32(out+8,r.w.to_i32())
+        put32(out+12,r.h.to_i32())
+        1
+    }
+}
+@export("vyre_invalidate")
+pub fn vyre_invalidate(window:u64,_part:u64,_erase:i32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        pad_dirty(pad_of(c,window),0,0,100000,100000)
+        let _=win_call(window,"setNeedsDisplay:",1)
+        // The row that the round buttons stand in may have another height.
+        if window==get64(c+HWND) { win_lights(c) }
+        1
+    }
+}
+@export("vyre_invalidate_part")
+pub fn vyre_invalidate_part(window:u64,part:u64,_erase:i32) -> i32 {
+    provide { Sys } {
+        let x=get32(part)
+        let y=get32(part+4)
+        let u=get32(part+8)
+        let v=get32(part+12)
+        if u<=x || v<=y { return 1 }
+        pad_dirty(pad_of(root(),window),x,y,u,v)
+        let _=Sys.msg_with_rect(window,win_sel("setNeedsDisplayInRect:"),NSRect { x:x.to_f64(), y:y.to_f64(), w:(u-x).to_f64(), h:(v-y).to_f64() },0,0,0)
+        1
+    }
+}
+@export("vyre_show")
+pub fn vyre_show(what:u64,how:i32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let window=get64(c+WINDOW)
+        if what!=get64(c+HWND) {
+            // A hidden field must not keep the keyboard.
+            if how==0 && what==get64(c+EDIT) && win_editor(c)!=0 { let _=Sys.focus(get64(c+HWND)) }
+            let _=win_call(what,"setHidden:",if how==0 {1} else {0})
+            if how==0 && what==get64(c+PANEL) { pad_free(c+PANEL_PAD) }
+        }
+        else if how==0 { put32(c+GOING,1); let _=win_call(window,"orderOut:",0) }
+        else if how==6 { let _=win_call(window,"miniaturize:",0) }
+        else if how==9 && win_yes(window,"isMiniaturized") { let _=win_call(window,"deminiaturize:",0) }
+        else if how==9 || how==3 { if win_yes(window,"isZoomed")==(how==9) { let _=win_call(window,"zoom:",0) } }
+        else { let _=win_call(window,"makeKeyAndOrderFront:",0) }
+        1
+    }
+}
+@export("vyre_place")
+pub fn vyre_place(what:u64,_after:u64,x:i32,y:i32,w:i32,h:i32,flags:u32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let r=NSRect { x:x.to_f64(), y:y.to_f64(), w:w.to_f64(), h:h.to_f64() }
+        if what==get64(c+EDIT) {
+            // A text field writes at its upper edge and two points from the
+            // left. It gets the height of its text, in the middle of the room.
+            let own=Sys.msg_point(what,win_sel("intrinsicContentSize"),0).y
+            if own>1.0 { r.y=r.y+((r.h-own)/2.0).to_i32().to_f64(); r.h=own }
+            r.x=r.x-2.0
+            r.w=r.w+4.0
+        }
+        else if what==get64(c+PANEL) {
+            put32(c+PANEL_PAD+32,w)
+            put32(c+PANEL_PAD+36,h)
+            pad_dirty(c+PANEL_PAD,0,0,w,h)
+        }
+        else { return 1 }
+        let _=Sys.msg_with_rect(what,win_sel("setFrame:"),r,0,0,0)
+        if flags&0x40!=0 { let _=win_call(what,"setHidden:",0) }
+        let _=win_call(what,"setNeedsDisplay:",1)
+        1
+    }
+}
+@export("vyre_focus")
+pub fn vyre_focus(what:u64) -> u64 {
+    provide { Sys } {
+        let c=root()
+        let editor=win_editor(c)
+        if what==get64(c+EDIT) {
+            if editor!=0 { return 0 }
+            let _=win_call(get64(c+WINDOW),"makeFirstResponder:",what)
+            // An address is not a sentence. Nothing in it is to be corrected or guessed.
+            editor=win_editor(c)
+            let _=win_call(editor,"setInlinePredictionType:",1)
+            for off in ["setAutomaticQuoteSubstitutionEnabled:","setAutomaticDashSubstitutionEnabled:","setAutomaticTextReplacementEnabled:","setAutomaticSpellingCorrectionEnabled:","setContinuousSpellCheckingEnabled:","setGrammarCheckingEnabled:"] { let _=win_call(editor,off,0) }
+            return 0
+        }
+        put32(c+TAKES_KEYS,1)
+        let _=win_call(get64(c+WINDOW),"makeFirstResponder:",get64(c+HWND))
+        put32(c+TAKES_KEYS,0)
+        0
+    }
+}
+// The three messages to the address field: its font, everything selected, and
+// a character that was written somewhere else.
+@export("vyre_send")
+pub fn vyre_send(what:u64,m:u32,wp:u64,_lp:u64) -> i64 {
+    provide { Sys } {
+        let c=root()
+        if what!=get64(c+EDIT) { return 0 }
+        let editor=win_editor(c)
+        if m==0x30 { if win_call(what,"font")!=wp { let _=win_call(what,"setFont:",wp) } }
+        else if m==0xb1 { let _=win_call(editor,"selectAll:",0) }
+        else if m==258 && editor!=0 {
+            let key=get64(c+KEY_NOW)
+            if key!=0 { let _=win_call(editor,"keyDown:",key) }
+            else { let _=win_call(editor,"insertText:replacementRange:",win_string(std.text.from_scalar(wp.to_u32())),0x7fffffffffffffff,0) }
+        }
+        0
+    }
+}
+@export("vyre_set_text")
+pub fn vyre_set_text(what:u64,p:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let s=win_string(wide_at(p))
+        let editor=win_editor(c)
+        if what==get64(c+HWND) { let _=win_call(get64(c+WINDOW),"setTitle:",s); win_lights(c) }
+        else if editor!=0 { let _=win_call(editor,"setString:",s) }
+        else { let _=win_call(what,"setStringValue:",s) }
+        1
+    }
+}
+// A pasted address may have been broken into lines.
+fn win_typed(edit:u64) -> Vec<u16> needs { Sys } { wide(win_text(win_call(edit,"stringValue")).replace("\r","").replace("\n","")) }
+@export("vyre_text_len")
+pub fn vyre_text_len(what:u64) -> i32 { provide { Sys } { win_typed(what).len().to_i32()-1 } }
+@export("vyre_get_text")
+pub fn vyre_get_text(what:u64,out:u64,n:i32) -> i32 {
+    provide { Sys } {
+        let v=win_typed(what)
+        let most=std.num.min(v.len(),std.num.max(n,0).to_u64())
+        if most==0 { return 0 }
+        v[most-1]=0
+        let _=Sys.store16(out,v,most*2)
+        most.to_i32()-1
+    }
+}
+@export("vyre_zoomed")
+pub fn vyre_zoomed(_window:u64) -> i32 { provide { Sys } { if win_yes(get64(root()+WINDOW),"isZoomed") {1} else {0} } }
+@export("vyre_iconic")
+pub fn vyre_iconic(_window:u64) -> i32 { provide { Sys } { if win_yes(get64(root()+WINDOW),"isMiniaturized") {1} else {0} } }
+@export("vyre_to_front")
+pub fn vyre_to_front(_window:u64) -> i32 {
+    provide { Sys } {
+        let app=win_app()
+        let _=win_call(app,"unhide:",0)
+        let _=win_call(app,"activateIgnoringOtherApps:",1)
+        let _=win_call(get64(root()+WINDOW),"makeKeyAndOrderFront:",0)
+        1
+    }
+}
+@export("vyre_set_cursor")
+pub fn vyre_set_cursor(shape:u64) -> u64 { provide { Sys } { put64(root()+CURSOR_NOW,shape); 0 } }
+
+// Timers ring while a menu is open and while the window is dragged as well.
+@export("vyre_timer")
+pub fn vyre_timer(window:u64,id:u64,ms:u32,_f:u64) -> u64 {
+    provide { Sys } {
+        if id>=8 { return 0 }
+        let _=Sys.untimer(window,id)
+        let every=std.num.max(ms,1).to_f64()/1000.0
+        // Its number is all that a timer has to know.
+        let about=raw_new(40)
+        put64(about+8,id)
+        let timer=Sys.cf_timer(0,Sys.cf_now()+every,every,0,0,Sys.rang_entry().raw(),about)
+        raw_drop(about)
+        // The system may wait a little to save power.
+        Sys.cf_timer_slack(timer,every/10.0)
+        Sys.cf_timer_add(Sys.cf_loop(),timer,win_constant("kCFRunLoopCommonModes"))
+        put64(root()+TIMERS+id*24,timer)
+        id
+    }
+}
+@export("vyre_untimer")
+pub fn vyre_untimer(_window:u64,id:u64) -> i32 {
+    provide { Sys } {
+        if id>=8 { return 0 }
+        let at=root()+TIMERS+id*24
+        let timer=get64(at)
+        put64(at,0)
+        if timer!=0 { Sys.cf_timer_end(timer); Sys.cf_drop(timer) }
+        1
+    }
+}
+@c_fn("vyre_rang")
+pub fn vyre_rang(_timer:u64,id:u64) {
+    provide { Sys } {
+        let pool=Sys.pool_open()
+        let c=root()
+        if c!=0 { on_timer(c,id) }
+        Sys.pool_shut(pool)
+    }
+}
+
+// ------------------------------------------------------------- Questions
+@export("vyre_message")
+pub fn vyre_message(_window:u64,text:u64,title:u64,kind:u32) -> i32 { provide { Sys } { win_alert(get32(root()+SPEAKS),wide_at(text),wide_at(title),kind) } }
+// 6 is yes and 7 is no, as on Windows. 0x100 means that Enter answers no.
+fn win_alert(language:i32,text:str,title:str,kind:u32) -> i32 needs { Sys } {
+    let alert=win_new("NSAlert")
+    let asks=kind&15==4
+    if title=="VYRE" { let _=win_call(alert,"setMessageText:",win_string(text)) }
+    else {
+        let _=win_call(alert,"setMessageText:",win_string(title))
+        let _=win_call(alert,"setInformativeText:",win_string(text))
+    }
+    if asks {
+        let yes=win_call(alert,"addButtonWithTitle:",win_string(win_word(language,"Ja")))
+        let no=win_call(alert,"addButtonWithTitle:",win_string(win_word(language,"Nej")))
+        if kind&0x100!=0 { let _=win_call(yes,"setKeyEquivalent:",win_string("")) }
+        let _=win_call(no,"setKeyEquivalent:",win_string(if kind&0x100!=0 {"\r"} else {"\u{1B}"}))
+    }
+    let answer_=win_call(alert,"runModal")
+    win_free(alert)
+    if !asks {1} else if answer_==1000 {6} else {7}
+}
+fn choose_folder(b:Browser,title:str) -> str needs { Sys } {
+    if b.testing { let f=b.folder.clone(); return read_file("$f/prov-mapp.txt").trim().clone() }
+    let panel=win_call(win_class("NSOpenPanel"),"openPanel")
+    let _=win_call(panel,"setCanChooseFiles:",0)
+    for what in ["setCanChooseDirectories:","setCanCreateDirectories:"] { let _=win_call(panel,what,1) }
+    let _=win_call(panel,"setMessage:",win_string(title))
+    if win_call(panel,"runModal")==1 {win_text(win_call(win_call(panel,"URL"),"path"))} else {""}
+}
+
+// ------------------------------------------------------------- The menu bar
+fn win_menu(c:u64) needs { Sys } {
+    let bar=win_make_menu("")
+    let l=get32(c+SPEAKS)
+    let app=win_sub_menu(bar,"VYRE")
+    win_item(c,app,win_word(l,"Om VYRE"),"orderFrontStandardAboutPanel:","",0)
+    win_rule(app)
+    win_item(c,app,win_word(l,"Inställningar…"),"menuSetup:",",",0x100000)
+    win_rule(app)
+    win_item(c,app,win_word(l,"Göm VYRE"),"hide:","h",0x100000)
+    win_item(c,app,win_word(l,"Göm övriga"),"hideOtherApplications:","h",0x180000)
+    win_item(c,app,win_word(l,"Visa alla"),"unhideAllApplications:","",0)
+    win_rule(app)
+    win_item(c,app,win_word(l,"Avsluta VYRE"),"terminate:","q",0x100000)
+    // What these do is up to the page or the field that has the keyboard.
+    let edit=win_sub_menu(bar,win_word(l,"Redigera"))
+    win_item(c,edit,win_word(l,"Ångra"),"undo:","z",0x100000)
+    win_item(c,edit,win_word(l,"Gör om"),"redo:","z",0x120000)
+    win_rule(edit)
+    win_item(c,edit,win_word(l,"Klipp ut"),"cut:","x",0x100000)
+    win_item(c,edit,win_word(l,"Kopiera"),"copy:","c",0x100000)
+    win_item(c,edit,win_word(l,"Klistra in"),"paste:","v",0x100000)
+    win_item(c,edit,win_word(l,"Markera allt"),"selectAll:","a",0x100000)
+    let windows=win_sub_menu(bar,win_word(l,"Fönster"))
+    win_item(c,windows,win_word(l,"Minimera"),"performMiniaturize:","m",0x100000)
+    win_item(c,windows,win_word(l,"Zooma"),"performZoom:","",0)
+    win_item(c,windows,win_word(l,"Helskärm"),"menuFull:","f",0x140000)
+    let _=win_call(win_app(),"setMainMenu:",bar)
+    let _=win_call(win_app(),"setWindowsMenu:",windows)
+    win_free(bar)
+}
+fn win_make_menu(title:str) -> u64 needs { Sys } { win_call(win_call(win_class("NSMenu"),"alloc"),"initWithTitle:",win_string(title)) }
+fn win_sub_menu(bar:u64,title:str) -> u64 needs { Sys } {
+    let item=win_call(bar,"addItemWithTitle:action:keyEquivalent:",win_string(title),0,win_string(""))
+    let menu=win_make_menu(title)
+    let _=win_call(item,"setSubmenu:",menu)
+    win_free(menu)
+    menu
+}
+fn win_rule(menu:u64) needs { Sys } { let _=win_call(menu,"addItem:",win_call(win_class("NSMenuItem"),"separatorItem")) }
+fn win_item(c:u64,menu:u64,title:str,act:str,key:str,held_:u64) needs { Sys } {
+    let item=win_call(menu,"addItemWithTitle:action:keyEquivalent:",win_string(title),win_sel(act),win_string(key))
+    let _=win_call(item,"setKeyEquivalentModifierMask:",held_)
+    if act.starts_with("menu") { let _=win_call(item,"setTarget:",get64(c+HELPER)) }
+}
+// Mac users know shortcuts by their signs. History is Command and Y here,
+// since Command and H hides a program.
+fn key_note(s:str) -> str {
+    if s=="F12" { return "⌥⌘I" }
+    if s=="F5" { return "⌘R" }
+    if s=="Ctrl+H" { return "⌘Y" }
+    s.replace("Ctrl+Skift+","⇧⌘").replace("Ctrl+Shift+","⇧⌘").replace("Ctrl+","⌘")
+}
+
+// ------------------------------------------------------------- Settings
+fn system_dark() -> bool needs { Sys } {
+    let names=win_new("NSMutableArray")
+    let dark=win_constant("NSAppearanceNameDarkAqua")
+    for name in [win_constant("NSAppearanceNameAqua"),dark] { let _=win_call(names,"addObject:",name) }
+    let best=win_call(win_call(win_app(),"effectiveAppearance"),"bestMatchFromAppearancesWithNames:",names)
+    win_free(names)
+    best!=0 && win_yes(best,"isEqualToString:",dark)
+}
+fn tint_windows(b:Browser) needs { Sys } {
+    let look_=win_call(win_class("NSAppearance"),"appearanceNamed:",win_constant(if b.dark {"NSAppearanceNameDarkAqua"} else {"NSAppearanceNameAqua"}))
+    let _=win_call(get64(b.core+WINDOW),"setAppearance:",look_)
+}
+fn dress_edit(b:Browser) needs { Sys } {
+    let c=b.core
+    let _=win_call(b.edit,"setTextColor:",win_color(paper(b.dark).text,1.0))
+    // The menu bar follows when the language has been changed.
+    let l=win_language(b.settings.language)
+    if l!=get32(c+SPEAKS) { put32(c+SPEAKS,l); win_menu(c) }
+}
+fn open_private(b:Browser) needs { Sys } {
+    let args=win_new("NSMutableArray")
+    let folder=b.folder.clone()
+    let _=win_call(args,"addObject:",win_string("--privat"))
+    if b.testing { for a in ["--profil",folder] { let _=win_call(args,"addObject:",win_string(a)) } }
+    let task=win_new("NSTask")
+    let _=win_call(task,"setExecutableURL:",win_call(win_call(win_class("NSBundle"),"mainBundle"),"executableURL"))
+    let _=win_call(task,"setArguments:",args)
+    let _=win_yes(task,"launchAndReturnError:",0)
+    win_free(task)
+    win_free(args)
+}
+fn system_language() -> str needs { Sys } {
+    let s=win_text(win_call(win_call(win_class("NSLocale"),"preferredLanguages"),"firstObject"))
+    if s.is_empty() {"en"} else {s}
+}
+fn win_folder(which:u64) -> str needs { Sys } { win_text(win_call(Sys.search_path(which,1,true),"firstObject")) }
+fn system_downloads() -> str needs { Sys } { win_folder(15) }
+// The first thing that is asked, before there is a pool.
+fn home_folder() -> str needs { Sys } {
+    let pool=Sys.pool_open()
+    let s=win_folder(14)
+    Sys.pool_shut(pool)
+    "$s/VYRE"
+}
+fn show_folder(path:str) -> bool needs { Sys } {
+    let url=win_call(win_class("NSURL"),"fileURLWithPath:",win_string(disk_path(path)))
+    win_yes(win_call(win_class("NSWorkspace"),"sharedWorkspace"),"openURL:",url)
+}
+
+// ------------------------------------------------------------- The main loop
+fn kit_run(c:u64) needs { Sys } {
+    Sys.pool_shut(get64(c+POOL))
+    let _=win_call(win_app(),"run")
+    put64(c+POOL,Sys.pool_open())
+}
+// The loop only looks whether it is to stop after an event, so it gets one.
+fn kit_stop(c:u64) needs { Sys } {
+    let app=win_app()
+    // While a page asks something, this only ends the question.
+    if win_call(app,"modalWindow")!=0 { win_later(c,"vyreStop:",0,0.1) }
+    let _=win_call(app,"stop:",0)
+    let event=Sys.msg_event(win_class("NSEvent"),win_sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),15,NSPoint { x:0.0, y:0.0 },0,0.0,0,0,0,0,0)
+    let _=win_call(app,"postEvent:atStart:",event,1)
+}
+fn kit_free(p:u64) needs { Sys } { raw_drop(p) }

@@ -1,27 +1,178 @@
 namespace vyre
 
-// STUB. pen: every path starts with pen_start. Coordinates are logical pixels with y downwards.
-fn pen_start(_k:Ink) needs { Sys } {}
-// Moves to a point (first) or draws a line to it.
-fn pen_to(_k:Ink,_x:f64,_y:f64,_first:bool) needs { Sys } {}
-// Adds an arc around (x,y), clockwise on the screen, from one angle to another in radians. A line joins it to the point before.
-fn pen_arc(_k:Ink,_x:f64,_y:f64,_r:f64,_from:f64,_to:f64) needs { Sys } {}
-fn pen_shut(_k:Ink) needs { Sys } {}
-fn pen_fill(_k:Ink,_argb:u32) needs { Sys } {}
-// Round ends and round corners.
-fn pen_draw(_k:Ink,_argb:u32,_thick:f64) needs { Sys } {}
-// One line, in the middle of the height, cut with an ellipsis when it is too long. mode is LEFT, CENTER or RIGHT.
-fn pen_text(_k:Ink,_s:str,_font:u64,_argb:u32,_x:i32,_y:i32,_w:i32,_h:i32,_mode:u32) needs { Sys } {}
-fn width_of(_k:Ink,_s:str,_font:u64) -> i32 needs { Sys } { 0 }
-// The same size and weight give the same font. make_fonts is called more than once, so they are kept. size is in pixels.
-fn typeface(_core:u64,_size:i32,_weight:i32) -> u64 needs { Sys } { 0 }
-fn font_size(_font:u64) -> f64 needs { Sys } { 14.0 }
-fn picture(_k:Ink,_image:u64,_x:i32,_y:i32,_s:i32) needs { Sys } {}
-fn drop_picture(_image:u64) needs { Sys } {}
-// Moves everything that is drawn after this to the right.
-fn shift(_k:Ink,_x:i32) needs { Sys } {}
-// Makes a small picture (at most 32 logical pixels, sharp on a dense screen) of what ON_ICON_DATA carried in `c`. 0 if it cannot.
-fn icon_from(_data:u64) -> u64 needs { Sys } { 0 }
-// Opens the pad of a window for drawing: (re)creates its surface when the size or the scale has changed (then everything is dirty), clips to the dirty part. dc 0 means nothing to draw.
-fn pad_open(b:Browser,_hwnd:u64,_pad:u64,_w:i32,_h:i32) -> Ink needs { Sys } { Ink { dc:0, core:b.core, dpi:b.dpi, dark:b.dark } }
-fn pad_close(_k:Ink) needs { Sys } {}
+// Drawing on Linux: Cairo for shapes and pictures, Pango for text.
+const PEN_FONTS: u64 = KIT+216     // the fonts that have been made
+const PEN_CONTEXT: u64 = KIT+224   // what Pango knows about the screen
+const PEN_FAMILY: u64 = KIT+232    // the names of the typefaces
+
+fn pen_start(k:Ink) needs { Sys } { Sys.ink_path(k.dc) }
+fn pen_to(k:Ink,x:f64,y:f64,first:bool) needs { Sys } { if first { Sys.ink_move(k.dc,x,y) } else { Sys.ink_line(k.dc,x,y) } }
+fn pen_arc(k:Ink,x:f64,y:f64,r:f64,from:f64,to:f64) needs { Sys } { if to<from { Sys.ink_arc_back(k.dc,x,y,r,from,to) } else { Sys.ink_arc(k.dc,x,y,r,from,to) } }
+fn pen_shut(k:Ink) needs { Sys } { Sys.ink_shut(k.dc) }
+fn pen_color(k:Ink,argb:u32) needs { Sys } {
+    let part=[argb/65536%256,argb/256%256,argb%256,argb/16777216]
+    Sys.ink_color(k.dc,part[0].to_f64()/255.0,part[1].to_f64()/255.0,part[2].to_f64()/255.0,part[3].to_f64()/255.0)
+}
+fn pen_fill(k:Ink,argb:u32) needs { Sys } {
+    pen_color(k,argb)
+    Sys.ink_fill(k.dc)
+}
+fn pen_draw(k:Ink,argb:u32,thick:f64) needs { Sys } {
+    pen_color(k,argb)
+    Sys.ink_thick(k.dc,thick)
+    Sys.ink_ends(k.dc,1)
+    Sys.ink_joins(k.dc,1)
+    Sys.ink_stroke(k.dc)
+}
+
+// ------------------------------------------------------------- Text
+// The typeface of the desktop comes first, and the others are for systems
+// where nothing has been chosen. What a typeface lacks, such as Chinese,
+// Pango takes from the other ones on the computer.
+fn pen_family(c:u64) -> str needs { Sys } {
+    if get64(c+PEN_FAMILY)==0 {
+        let list="Cantarell,Ubuntu,Noto Sans,DejaVu Sans,sans-serif"
+        let chosen:u64=0
+        Sys.get_word(Sys.gtk_settings(),"gtk-font-name\0",mut chosen,0)
+        if chosen!=0 {
+            let look=Sys.font_read(chosen)
+            let name=text_at(Sys.font_family(look))
+            if !name.is_empty() && name!="Sans" && !name.contains("\"") && !name.contains("\\") { list="$name,$list" }
+            Sys.font_drop(look)
+            kit_free(chosen)
+        }
+        put64(c+PEN_FAMILY,raw_text(list))
+    }
+    text_at(get64(c+PEN_FAMILY))
+}
+// A font is a small block: the next one, size, weight, a line of text that is
+// used over and over, and how far the letters reach up and down.
+fn typeface(core:u64,size:i32,weight:i32) -> u64 needs { Sys } {
+    let f=get64(core+PEN_FONTS)
+    while f!=0 {
+        if get32(f+8)==size && get32(f+12)==weight { return f }
+        f=get64(f)
+    }
+    if get64(core+PEN_CONTEXT)==0 { put64(core+PEN_CONTEXT,Sys.text_context(get64(core+PAGES))) }
+    let context=get64(core+PEN_CONTEXT)
+    let family=pen_family(core)
+    let look=Sys.font_new()
+    Sys.font_set_family(look,"$family\0")
+    Sys.font_set_weight(look,weight)
+    Sys.font_set_size(look,(size*1024).to_f64())
+    let line=Sys.text_new(context)
+    Sys.text_font(line,look)
+    Sys.text_cut(line,3)
+    Sys.text_single(line,1)
+    // A title in Hebrew or Arabic still begins next to its icon.
+    Sys.text_auto(line,0)
+    let reach=Sys.font_metrics(context,look,0)
+    f=raw_new(40)
+    put64(f,get64(core+PEN_FONTS))
+    put32(f+8,size)
+    put32(f+12,weight)
+    put64(f+16,line)
+    put32(f+24,Sys.metrics_up(reach))
+    put32(f+28,Sys.metrics_down(reach))
+    put64(core+PEN_FONTS,f)
+    Sys.metrics_drop(reach)
+    Sys.font_drop(look)
+    f
+}
+fn font_size(font:u64) -> f64 needs { Sys } { if font==0 {14.0} else {get32(font+8).to_f64()} }
+// The same font for the address field, which GTK draws.
+fn pen_style(c:u64,font:u64) -> str needs { Sys } {
+    let names=""
+    for n in pen_family(c).split(",") {
+        let name=n.trim().clone()
+        if !names.is_empty() { names.push(",") }
+        names.push(if name=="sans-serif" {name} else {"\"$name\""})
+    }
+    let size=get32(font+8)
+    let weight=get32(font+12)
+    "font-family:$names;font-size:${size}px;font-weight:$weight"
+}
+fn pen_line(font:u64,s:str,w:i32,side:i32) -> u64 needs { Sys } {
+    let line=get64(font+16)
+    let bytes:[u8]=s
+    Sys.text_set(line,bytes,bytes.len().to_i32())
+    Sys.text_width(line,w)
+    Sys.text_side(line,side)
+    line
+}
+// The letters of the font decide where the line stands, and not what is
+// written, so that names next to each other stand on the same line.
+fn pen_text(k:Ink,s:str,font:u64,argb:u32,x:i32,y:i32,w:i32,h:i32,mode:u32) needs { Sys } {
+    if w<1 || s.is_empty() || font==0 { return }
+    let line=pen_line(font,s,w*1024,(mode-LEFT).to_i32())
+    Sys.text_fit(k.dc,line)
+    let base=((h*1024+get32(font+24)-get32(font+28))/2+512)/1024
+    pen_color(k,argb)
+    Sys.ink_move(k.dc,x.to_f64(),(y+base).to_f64()-Sys.text_base(line).to_f64()/1024.0)
+    Sys.text_draw(k.dc,line)
+}
+fn width_of(_k:Ink,s:str,font:u64) -> i32 needs { Sys } {
+    if s.is_empty() || font==0 { return 0 }
+    let w:i32=0
+    let h:i32=0
+    Sys.text_measure(pen_line(font,s,-1,0),mut w,mut h)
+    (w+1023)/1024
+}
+
+// ------------------------------------------------------------- Pictures
+fn pen_copy(dc:u64,image:u64,x:f64,y:f64,s:f64) needs { Sys } {
+    let w=Sys.image_width(image)
+    let h=Sys.image_height(image)
+    let most=std.num.max(w,h).to_f64()
+    if most<1.0 { return }
+    Sys.ink_save(dc)
+    Sys.ink_shift(dc,x,y)
+    Sys.ink_scale(dc,s/most,s/most)
+    Sys.ink_from(dc,image,(most-w.to_f64())/2.0,(most-h.to_f64())/2.0)
+    Sys.ink_filter(Sys.ink_source(dc),2)
+    Sys.ink_paint(dc)
+    Sys.ink_restore(dc)
+}
+fn picture(k:Ink,image:u64,x:i32,y:i32,s:i32) needs { Sys } { if image!=0 { pen_copy(k.dc,image,x.to_f64(),y.to_f64(),s.to_f64()) } }
+fn drop_picture(image:u64) needs { Sys } { if image!=0 { Sys.image_drop(image) } }
+fn shift(k:Ink,x:i32) needs { Sys } { Sys.ink_shift(k.dc,x.to_f64(),0.0) }
+// `data` is a Cairo surface that belongs to somebody else. The copy is small
+// however large the picture of the page is, and sharp on a dense screen.
+fn icon_from(data:u64) -> u64 needs { Sys } {
+    if data==0 { return 0 }
+    let most=std.num.max(Sys.image_width(data),Sys.image_height(data))
+    if most<1 { return 0 }
+    let s=std.num.min(64,most)
+    let small=Sys.image_new(0,s,s)
+    let dc=Sys.ink_new(small)
+    pen_copy(dc,data,0.0,0.0,s.to_f64())
+    Sys.ink_drop(dc)
+    small
+}
+
+// ------------------------------------------------------------- Pads
+// The size and the scale that a pad has been made for.
+fn pen_form(w:i32,h:i32,scale_:i32) -> u64 { (w.to_u64()*65536+h.to_u64())*65536+scale_.to_u64() }
+fn pad_open(b:Browser,hwnd:u64,pad:u64,w:i32,h:i32) -> Ink needs { Sys } {
+    let k=Ink { dc:0, core:b.core, dpi:b.dpi, dark:b.dark }
+    let widget=if hwnd==b.panel_window {hwnd} else {get64(b.core+PAGES)}
+    let window=Sys.widget_window(widget)
+    if window==0 { return k }
+    let form=pen_form(w,h,Sys.widget_scale(widget))
+    if get64(pad)==0 || get64(pad+8)!=form {
+        if get64(pad)!=0 { Sys.image_drop(get64(pad)) }
+        put64(pad,Sys.window_pad(window,0x1000,w,h))
+        put64(pad+8,form)
+        put32(pad+32,w)
+        put32(pad+36,h)
+        pad_dirty(pad,0,0,w,h)
+    }
+    if !pad_is_dirty(pad) { return k }
+    k.dc=Sys.ink_new(get64(pad))
+    let x=get32(pad+16)
+    let y=get32(pad+20)
+    Sys.ink_box(k.dc,x.to_f64(),y.to_f64(),(get32(pad+24)-x).to_f64(),(get32(pad+28)-y).to_f64())
+    Sys.ink_clip(k.dc)
+    k
+}
+fn pad_close(k:Ink) needs { Sys } { Sys.ink_drop(k.dc) }

@@ -1,25 +1,1064 @@
 namespace vyre
 
-// STUB.
-// The one core block, from anywhere (exports and callbacks have no other way to it).
-fn root() -> u64 needs { Sys } { 0 }
-fn system_start() -> u64 needs { Sys } { 0 }
-fn hand_over(_name:str,_text:str) -> bool needs { Sys } { false }
-fn make_windows(mut _b:Browser,_name:str) needs { Sys } {}
-fn spot_of(_hwnd:u64) -> [u32;11] needs { Sys } { [44,0,1,0,0,0,0,0,0,1000,700] }
-fn place_window(_b:Browser,_text:str) needs { Sys } {}
-fn fill_screen(_b:Browser) needs { Sys } {}
-fn leave_screen(_b:Browser) needs { Sys } {}
-fn system_dark() -> bool needs { Sys } { false }
-fn tint_windows(_b:Browser) needs { Sys } {}
-fn dress_edit(_b:Browser) needs { Sys } {}
-fn open_private(_b:Browser) needs { Sys } {}
+// The windows of VYRE on Linux, and everything about them that other systems
+// do in another way. GTK has the window: a surface that everything of our own
+// is drawn on and where the web pages lie, and above it the address field and
+// the panel for menus.
+const PAGES: u64 = KIT            // the GtkLayout with the web pages
+const WIN_BACK: u64 = KIT+8       // what lays the field and the panel over it
+const WIN_W: u64 = KIT+16         // the size of the content
+const WIN_H: u64 = KIT+20
+const WIN_STATE: u64 = KIT+24     // see the WIN_IS numbers
+const WIN_POPUP: u64 = KIT+28     // the address field shows its own menu
+const WIN_LEAVING: u64 = KIT+32   // the window is hidden for good
+const WIN_PASS: u64 = KIT+36      // the key that is handled belongs to the field
+const WIN_PRESS: u64 = KIT+40     // pressed where the window can be dragged
+const WIN_PRESS_AT: u64 = KIT+44  // four numbers: in the window, on the screen
+const WIN_SPOT: u64 = KIT+60      // x, y, width and height when not maximized
+const WIN_SEEN: u64 = KIT+76      // where the window was last
+const WIN_WAIT: u64 = KIT+84      // the place is noted in a moment
+const WIN_WISH: u64 = KIT+88      // the pointer that is wanted, and the one that shows
+const WIN_POINTER: u64 = KIT+92
+const WIN_WHEEL: u64 = KIT+96     // a part of a step
+const WIN_AGAIN: u64 = KIT+100    // will be drawn again in a moment
+const WIN_ARRANGE: u64 = KIT+104  // the pages will be placed again in a moment
+const WIN_HINT: u64 = KIT+108     // the desktop asked for dark windows from the start
+const WIN_DARK: u64 = KIT+112
+const WIN_DEAF: u64 = KIT+116     // the desktop does not answer about dark or light
+const WIN_FIELD: u64 = KIT+120    // x, y, width and height of the address field
+const WIN_PANEL: u64 = KIT+136    // x and y of the panel
+const WIN_FONT: u64 = KIT+144
+const WIN_CSS: u64 = KIT+152
+const WIN_LOOK: u64 = KIT+160     // the text of the style that is used now
+
+const WIN_IS_SMALL: i32 = 2
+const WIN_IS_BIG: i32 = 4
+const WIN_IS_FULL: i32 = 16
+// Movement, buttons, coming and going, and both kinds of wheel.
+const WIN_EVENTS: i32 = 0xa03304
+const WIN_KEY: u64 = 0x56595245
+
+// The one core block, from anywhere. GLib keeps it and the connection to the
+// message bus, since callbacks bring nothing else.
+fn root() -> u64 needs { Sys } { Sys.kept(WIN_KEY,1) }
+
+fn win_real(p:u64) -> f64 needs { Sys } {
+    let v:f64=0.0
+    let _=Sys.read_real(mut v,p,8)
+    v
+}
+fn win_whole(p:u64) -> i32 needs { Sys } { win_real(p).floor().to_i32() }
+fn win_on(o:u64,signal:str,f:u64) needs { Sys } { let _=Sys.listen(o,"$signal\0",f,0,0,0) }
+
+// ------------------------------------------------------------- Another copy of VYRE
+// The message bus is where programs on Linux find each other. 0 without one.
+fn win_bus() -> u64 needs { Sys } {
+    let bus=Sys.kept(WIN_KEY,2)
+    if bus!=0 { return bus }
+    bus=Sys.bus(2,0,0)
+    if bus!=0 {
+        // The browser lives on if the bus goes away.
+        Sys.bus_stay(bus,0)
+        Sys.keep(WIN_KEY,2,bus,0)
+    }
+    bus
+}
+// The first text in an answer or a question, copied to a block.
+fn win_word(v:u64,i:u64) -> u64 needs { Sys } {
+    let part=Sys.v_part(v,i)
+    let p=raw_text(text_at(Sys.v_get_text(part,0)))
+    Sys.v_drop(part)
+    p
+}
+// Lets other copies hand over their addresses here.
+fn win_open_door(bus:u64) needs { Sys } {
+    let node=Sys.bus_describe("<node><interface name='vyre.Window'><method name='Open'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='b' direction='out'/></method></interface></node>\0",0)
+    if node==0 { return }
+    let table=raw_new(88)
+    put64(table,Sys.opened_entry().raw())
+    let _=Sys.bus_serve(bus,"/vyre\0",Sys.bus_face(node,"vyre.Window\0"),table,0,0,0)
+    raw_drop(table)
+    Sys.bus_forget(node)
+}
+// True when the name is ours, or when nobody can tell.
+fn win_take_name(bus:u64,name:str) -> bool needs { Sys } {
+    let v=Sys.bus_call(bus,"org.freedesktop.DBus\0","/org/freedesktop/DBus\0","org.freedesktop.DBus\0","RequestName\0",Sys.v_tuple([Sys.v_text("$name\0"),Sys.v_number(4)],2),0,0,3000,0,0)
+    if v==0 { return true }
+    let part=Sys.v_part(v,0)
+    let said=Sys.v_get_number(part)
+    Sys.v_drop(part)
+    Sys.v_drop(v)
+    said!=3
+}
+fn win_tell(bus:u64,name:str,text:str,ms:i32) -> bool needs { Sys } {
+    // Whoever started us gave us a ticket for coming to the front.
+    let ticket=from_system("XDG_ACTIVATION_TOKEN")
+    if ticket.is_empty() { ticket=from_system("DESKTOP_STARTUP_ID") }
+    let v=Sys.bus_call(bus,"$name\0","/vyre\0","vyre.Window\0","Open\0",Sys.v_tuple([Sys.v_text("$ticket\0"),Sys.v_text("$text\0")],2),0,0,ms,0,0)
+    if v==0 { return false }
+    let part=Sys.v_part(v,0)
+    let taken=Sys.v_get_yes(part)!=0
+    Sys.v_drop(part)
+    Sys.v_drop(v)
+    taken
+}
+// Two programs must not write to the same profile, whatever the bus says. The
+// file stays open, and the system lets go of it however the program ends.
+fn win_lock(name:str) -> bool needs { Sys } {
+    let path="${text_at(Sys.run_dir())}/vyre-$name.las"
+    if name=="Main" {
+        let folder=home_folder()
+        make_folder(folder)
+        path="$folder/las"
+    }
+    let f=disk_open(path,"abe")
+    if f==0 { return true }
+    for _ in 0..60 {
+        // 11 is that somebody else has it. A disk that knows no locks is no reason to stop.
+        if Sys.lock_file(Sys.number_of(f),6)==0 || get32(Sys.errno())!=11 { return true }
+        Sys.nap(100000)
+    }
+    false
+}
+fn win_no_answer() needs { Sys } {
+    if !win_display() { return }
+    let _=Sys.message(0,wide(say(words_for(language_of("auto",(Sys.ui_language()%65536).to_u64())),"VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.")),wide("VYRE"),0x30)
+}
+// Gives the addresses to a window that is already open.
+fn hand_over(name:str,text:str) -> bool needs { Sys } {
+    let until=Sys.ticks()+9000
+    let bus=win_bus()
+    let full_name="vyre.$name"
+    if bus!=0 {
+        win_open_door(bus)
+        while !win_take_name(bus,full_name) {
+            let now=Sys.ticks()
+            if now>=until { win_no_answer(); return true }
+            // The other one says no, or nothing at all, when it is on its way out.
+            if win_tell(bus,full_name,text,(until-now).to_i32()+500) { return true }
+            Sys.nap(50000)
+        }
+    }
+    if win_lock(name) { return false }
+    win_no_answer()
+    true
+}
+@c_fn("vyre_opened")
+pub fn vyre_opened(_bus:u64,_from:u64,_path:u64,_face:u64,_method:u64,args:u64,ask:u64,_data:u64) {
+    provide { Sys } {
+        let c=root()
+        let open=c!=0 && get32(c+WIN_LEAVING)==0
+        if open {
+            let p=raw_new(16)
+            put64(p,win_word(args,0))
+            put64(p+8,win_word(args,1))
+            let _=Sys.later(1,Sys.handed_entry().raw(),p)
+        }
+        Sys.bus_reply(ask,Sys.v_tuple([Sys.v_yes(if open {1} else {0})],1))
+    }
+}
+// The addresses wait here while the logic is in the middle of something.
+@c_fn("vyre_handed")
+pub fn vyre_handed(p:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        if get64(c+BUSY)!=0 {
+            let _=Sys.later(50,Sys.handed_entry().raw(),p)
+            return 0
+        }
+        if !text_at(get64(p)).is_empty() { Sys.window_ticket(get64(c+HWND),get64(p)) }
+        let _=window_event(c,get64(c+HWND),0x4a,0,get64(p+8))
+        raw_drop(get64(p))
+        raw_drop(get64(p+8))
+        raw_drop(p)
+        0
+    }
+}
+
+// ------------------------------------------------------------- Start
+fn win_display() -> bool needs { Sys } {
+    // The desktop finds our icon and our place in its list by this name.
+    Sys.program_name("vyre\0")
+    Sys.app_name("VYRE\0")
+    if Sys.gtk_start(0,0)!=0 { return true }
+    let said:[u8]="VYRE needs a screen, and neither Wayland nor X11 answers.\n"
+    let _=Sys.complain(2,said,said.len())
+    false
+}
+fn system_start() -> u64 needs { Sys } {
+    if !win_display() { return 0 }
+    Sys.program_class("vyre\0")
+    let c=raw_new(CORE_SIZE)
+    if c==0 { return 0 }
+    put64(c+BUSY,1)
+    Sys.keep(WIN_KEY,1,c,0)
+    let hint:i32=0
+    let desk=Sys.gtk_settings()
+    Sys.get_flag(desk,"gtk-application-prefer-dark-theme\0",mut hint,0)
+    put32(c+WIN_HINT,hint)
+    win_on(desk,"notify::gtk-theme-name",Sys.themed_entry().raw())
+    let bus=win_bus()
+    if bus!=0 { let _=Sys.bus_hear(bus,0,"org.freedesktop.portal.Settings\0","SettingChanged\0","/org/freedesktop/portal/desktop\0","org.freedesktop.appearance\0",0,Sys.preferred_entry().raw(),0,0) }
+    Sys.event_first(Sys.every_entry().raw(),0,0)
+    // Somebody who logs out or ends the program from outside loses nothing.
+    for n in [1i32,2,15] { let _=Sys.on_signal(n,Sys.ended_entry().raw(),0) }
+    c
+}
+@c_fn("vyre_ended")
+pub fn vyre_ended(_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let _=window_event(c,get64(c+HWND),0x11,0,0)
+        let _=window_event(c,get64(c+HWND),0x10,0,0)
+        1
+    }
+}
+
+fn make_windows(mut b:Browser,_name:str) needs { Sys } {
+    let c=b.core
+    let window=Sys.window_new(0)
+    let pages=Sys.layout_new(0,0)
+    let back=Sys.overlay_new()
+    let edit=Sys.entry_new()
+    let panel=Sys.area_new()
+    b.hwnd=window
+    b.edit=edit
+    b.panel_window=panel
+    b.dpi=96
+    put64(c+HWND,window)
+    put64(c+EDIT,edit)
+    put64(c+PANEL,panel)
+    put64(c+PAGES,pages)
+    put64(c+WIN_BACK,back)
+    // With a title bar of its own, even one that never shows, GTK draws no
+    // frame but keeps the shadow and the edges that change the size.
+    Sys.window_bar(window,Sys.fixed_new())
+    Sys.window_title(window,"VYRE\0")
+    Sys.widget_name(window,"vyre\0")
+    Sys.widget_name(edit,"vyre-edit\0")
+    Sys.widget_can_focus(pages,1)
+    Sys.widget_events(pages,WIN_EVENTS)
+    Sys.widget_events(panel,WIN_EVENTS)
+    Sys.widget_least(back,360,240)
+    Sys.entry_frame(edit,0)
+    Sys.entry_least(edit,0)
+    // Addresses have no use for the menu with small pictures.
+    Sys.entry_hints(edit,1024)
+    Sys.contain(back,pages)
+    Sys.lay_over(back,edit)
+    Sys.lay_over(back,panel)
+    Sys.contain(window,back)
+
+    let mouse=Sys.mouse_entry().raw()
+    for w in [pages,panel] {
+        win_on(w,"draw",Sys.draw_entry().raw())
+        for signal in ["motion-notify-event","button-press-event","button-release-event","scroll-event","leave-notify-event"] { win_on(w,signal,mouse) }
+    }
+    win_on(pages,"size-allocate",Sys.sized_entry().raw())
+    win_on(back,"get-child-position",Sys.spot_entry().raw())
+    win_on(window,"key-press-event",Sys.key_down_entry().raw())
+    win_on(window,"window-state-event",Sys.state_entry().raw())
+    win_on(window,"configure-event",Sys.moved_entry().raw())
+    win_on(window,"notify::is-active",Sys.active_entry().raw())
+    win_on(window,"delete-event",Sys.closing_entry().raw())
+    win_on(edit,"changed",Sys.typed_entry().raw())
+    win_on(edit,"focus-out-event",Sys.left_entry().raw())
+    win_on(edit,"populate-popup",Sys.popup_entry().raw())
+
+    let css=Sys.css_new()
+    put64(c+WIN_CSS,css)
+    Sys.css_use(Sys.screen(),css,600)
+    win_icons(c)
+    let r=win_room(0,0)
+    let w=std.num.min(1360,r[2]*9/10)
+    let h=std.num.min(880,r[3]*85/100)
+    win_set_size(c,r[0]+(r[2]-w)/2,r[1]+(r[3]-h)/2,w,h)
+    Sys.widget_show(pages)
+    Sys.widget_show(back)
+    make_fonts(mut b)
+}
+// The mark of VYRE in the sizes that window lists ask for.
+fn win_icons(c:u64) needs { Sys } {
+    let list:u64=0
+    for s in [16i32,32,48,64,128] {
+        let image=Sys.image_new(0,s,s)
+        let dc=Sys.ink_new(image)
+        mark(Ink { dc, core:c, dpi:96, dark:false },0,s/16,s)
+        Sys.ink_drop(dc)
+        let icon=Sys.picture_of(image,0,0,s,s)
+        Sys.image_drop(image)
+        if icon!=0 { list=Sys.list_add(list,icon) }
+    }
+    Sys.window_icons(get64(c+HWND),list)
+    let p=list
+    while p!=0 {
+        Sys.let_go(get64(p))
+        p=get64(p+8)
+    }
+    Sys.list_drop(list)
+}
+
+// ------------------------------------------------------------- Place and size
+// The part of a screen that windows may use. The nearest screen, if the point
+// is on none.
+fn win_room(x:i32,y:i32) -> [i32;4] needs { Sys } {
+    let r:[i32;4]=[0;4]
+    let screen=Sys.monitor_at(Sys.display(),x,y)
+    if screen!=0 { Sys.monitor_room(screen,mut r) }
+    if r[2]<360 || r[3]<240 { r=[0,0,1280,720] }
+    r
+}
+fn win_note_spot(c:u64,x:i32,y:i32,w:i32,h:i32) needs { Sys } {
+    put32(c+WIN_SPOT,x)
+    put32(c+WIN_SPOT+4,y)
+    put32(c+WIN_SPOT+8,w)
+    put32(c+WIN_SPOT+12,h)
+}
+// Before the window shows. Afterwards the desktop decides.
+fn win_set_size(c:u64,x:i32,y:i32,w:i32,h:i32) needs { Sys } {
+    win_note_spot(c,x,y,w,h)
+    put32(c+WIN_W,w)
+    put32(c+WIN_H,h)
+    Sys.window_size(get64(c+HWND),w,h)
+}
+// Remembers where the window is, unless it is maximized, minimized or gone.
+fn win_settle(c:u64) needs { Sys } {
+    let window=get64(c+HWND)
+    if get32(c+WIN_LEAVING)!=0 || get32(c+WIN_STATE)&(WIN_IS_SMALL|WIN_IS_BIG|WIN_IS_FULL)!=0 || Sys.widget_mapped(window)==0 { return }
+    let x:i32=0
+    let y:i32=0
+    let w:i32=0
+    let h:i32=0
+    Sys.window_where(window,mut x,mut y)
+    Sys.window_measure(window,mut w,mut h)
+    win_note_spot(c,x,y,w,h)
+}
+fn spot_of(_hwnd:u64) -> [u32;11] needs { Sys } {
+    let c=root()
+    win_settle(c)
+    let x=get32(c+WIN_SPOT)
+    let y=get32(c+WIN_SPOT+4)
+    [44,0,if get32(c+WIN_STATE)&WIN_IS_BIG!=0 {3} else {1},0,0,0,0,x.to_u32(),y.to_u32(),(x+get32(c+WIN_SPOT+8)).to_u32(),(y+get32(c+WIN_SPOT+12)).to_u32()]
+}
+fn place_window(b:Browser,text:str) needs { Sys } {
+    if read_place(text) is .Some(p) {
+        let x=p[7].to_i32()
+        let y=p[8].to_i32()
+        let w=p[9].to_i32()-x
+        let h=p[10].to_i32()-y
+        // The screen may be gone, or have become smaller.
+        let r=win_room(x+w/2,y+h/2)
+        w=std.num.min(w,r[2])
+        h=std.num.min(h,r[3])
+        x=std.num.max(r[0],std.num.min(x,r[0]+r[2]-w))
+        y=std.num.max(r[1],std.num.min(y,r[1]+r[3]-h))
+        win_set_size(b.core,x,y,w,h)
+        Sys.window_move(b.hwnd,x,y)
+        // Never start minimized.
+        if p[2]==3 { Sys.window_big(b.hwnd) }
+    }
+    Sys.widget_focus(get64(b.core+PAGES))
+    let _=Sys.show(b.hwnd,1)
+}
+// Covers the whole screen, and goes back to where it was.
+fn fill_screen(b:Browser) needs { Sys } { Sys.window_full(b.hwnd) }
+fn leave_screen(b:Browser) needs { Sys } { Sys.window_unfull(b.hwnd) }
+
+@c_fn("vyre_sized")
+pub fn vyre_sized(_widget:u64,r:u64,_data:u64) {
+    provide { Sys } {
+        let c=root()
+        let w=get32(r+8)
+        let h=get32(r+12)
+        if w==get32(c+WIN_W) && h==get32(c+WIN_H) { return }
+        put32(c+WIN_W,w)
+        put32(c+WIN_H,h)
+        let _=window_event(c,get64(c+HWND),5,if get32(c+WIN_STATE)&WIN_IS_SMALL!=0 {1} else {0},0)
+        // GTK forgets what is moved while it hands out places, so it has to
+        // look once more when it is done.
+        if get32(c+WIN_ARRANGE)==0 {
+            put32(c+WIN_ARRANGE,1)
+            let _=Sys.later(0,Sys.arrange_entry().raw(),0)
+        }
+    }
+}
+@c_fn("vyre_arrange")
+pub fn vyre_arrange(_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        put32(c+WIN_ARRANGE,0)
+        Sys.widget_resize(get64(c+PAGES))
+        Sys.widget_arrange(get64(c+WIN_BACK))
+        0
+    }
+}
+// Where the address field and the panel lie.
+@c_fn("vyre_spot")
+pub fn vyre_spot(_back:u64,widget:u64,r:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let panel=widget==get64(c+PANEL)
+        let at=c+(if panel {WIN_PANEL} else {WIN_FIELD})
+        put32(r,get32(at))
+        put32(r+4,get32(at+4))
+        put32(r+8,std.num.max(1,if panel {get32(c+PANEL_PAD+32)} else {get32(at+8)}))
+        put32(r+12,std.num.max(1,if panel {get32(c+PANEL_PAD+36)} else {get32(at+12)}))
+        1
+    }
+}
+@c_fn("vyre_state")
+pub fn vyre_state(_window:u64,e:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        if get32(c+WIN_LEAVING)!=0 { return 0 }
+        let changed=get32(e+20)
+        let now=get32(e+24)
+        put32(c+WIN_STATE,now)
+        if changed&WIN_IS_SMALL!=0 { let _=window_event(c,get64(c+HWND),5,if now&WIN_IS_SMALL!=0 {1} else {0},0) }
+        // The button in the corner looks different when the window is maximized.
+        if changed&(WIN_IS_BIG|WIN_IS_FULL)!=0 { let _=Sys.invalidate(get64(c+HWND),0,0) }
+        0
+    }
+}
+// A window that is about to be maximized first gets its new size and then the
+// message, so its place is noted when it has been still for a moment.
+@c_fn("vyre_moved")
+pub fn vyre_moved(window:u64,_e:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let x:i32=0
+        let y:i32=0
+        Sys.window_where(window,mut x,mut y)
+        if x!=get32(c+WIN_SEEN) || y!=get32(c+WIN_SEEN+4) {
+            put32(c+WIN_SEEN,x)
+            put32(c+WIN_SEEN+4,y)
+            let _=window_event(c,window,3,0,0)
+        }
+        if get32(c+WIN_WAIT)==0 {
+            put32(c+WIN_WAIT,1)
+            let _=Sys.later(700,Sys.rest_entry().raw(),0)
+        }
+        0
+    }
+}
+@c_fn("vyre_rest")
+pub fn vyre_rest(_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        put32(c+WIN_WAIT,0)
+        win_settle(c)
+        0
+    }
+}
+@c_fn("vyre_active")
+pub fn vyre_active(window:u64,_what:u64,_data:u64) {
+    provide { Sys } {
+        let c=root()
+        let on=Sys.window_active(window)!=0
+        if on || get32(c+WIN_POPUP)==0 { let _=window_event(c,window,6,if on {1} else {0},0) }
+    }
+}
+@c_fn("vyre_closing")
+pub fn vyre_closing(window:u64,_e:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        // The logic saves everything first and hides the window itself.
+        let _=window_event(root(),window,0x10,0,0)
+        1
+    }
+}
+
+// ------------------------------------------------------------- Drawing
+// A web page that covers everything that has to be drawn again. Most redraws
+// come from a page that moves, and then there is nothing for us to do.
+fn win_covered(c:u64,dc:u64) -> bool needs { Sys } {
+    let x:f64=0.0
+    let y:f64=0.0
+    let u:f64=0.0
+    let v:f64=0.0
+    Sys.ink_needed(dc,mut x,mut y,mut u,mut v)
+    let list=Sys.children(get64(c+PAGES))
+    let covered=false
+    let p=list
+    while p!=0 && !covered {
+        let page=get64(p)
+        if Sys.widget_mapped(page)!=0 {
+            let r:[i32;4]=[0;4]
+            Sys.widget_place(page,mut r)
+            covered=x>=r[0].to_f64() && y>=r[1].to_f64() && u<=(r[0]+r[2]).to_f64() && v<=(r[1]+r[3]).to_f64()
+        }
+        p=get64(p+8)
+    }
+    Sys.list_drop(list)
+    covered
+}
+@c_fn("vyre_draw")
+pub fn vyre_draw(widget:u64,dc:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let panel=widget==get64(c+PANEL)
+        if !panel && win_covered(c,dc) { return 0 }
+        let window=if panel {widget} else {get64(c+HWND)}
+        let pad=pad_of(c,window)
+        let w=get32(if panel {pad+32} else {c+WIN_W})
+        let h=get32(if panel {pad+36} else {c+WIN_H})
+        let form=pen_form(w,h,Sys.widget_scale(widget))
+        if get64(pad)==0 || get64(pad+8)!=form { pad_dirty(pad,0,0,w,h) }
+        if pad_is_dirty(pad) { let _=window_event(c,window,0x0f,0,0) }
+        if get64(pad)!=0 {
+            let k=Ink { dc, core:c, dpi:96, dark:get32(c+WIN_DARK)!=0 }
+            if panel {
+                outline_path(k,0.0,0.0,w.to_f64(),h.to_f64(),8.0)
+                Sys.ink_clip(dc)
+            }
+            Sys.ink_from(dc,get64(pad),0.0,0.0)
+            Sys.ink_paint(dc)
+            // Nothing else shows where a panel ends when it lies on a page.
+            if panel { ring(k,0,0,w,h,8,if k.dark {0x40ffffff} else {0x30000000},1.0) }
+        }
+        // The logic is busy, for example with a question to the user.
+        if pad_is_dirty(pad) && get32(c+WIN_AGAIN)==0 {
+            put32(c+WIN_AGAIN,1)
+            let _=Sys.later(250,Sys.again_entry().raw(),0)
+        }
+        0
+    }
+}
+@c_fn("vyre_again")
+pub fn vyre_again(_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        put32(c+WIN_AGAIN,0)
+        Sys.widget_redraw(get64(c+PAGES))
+        Sys.widget_redraw(get64(c+PANEL))
+        0
+    }
+}
+
+// ------------------------------------------------------------- Mouse
+// Sees everything before GTK does, wherever in the program it happens. True
+// when nobody else may have it.
+fn win_watch(c:u64,e:u64) -> bool needs { Sys } {
+    let kind=get32(e)
+    let at:u64=if kind==3 || kind==4 || kind==7 {48} else if kind==8 || kind==9 {24} else if kind==31 {40} else {0}
+    if at!=0 {
+        let state=get32(e+at)
+        let keys=state&1|(if state&4!=0 {2} else {0})|(if state&8!=0 {4} else {0})
+        // The state is how it was before this key.
+        if kind==8 { keys=keys|win_modifier(get32(e+28)) }
+        if kind==9 { keys=keys&(7-win_modifier(get32(e+28))) }
+        put32(c+HELD_KEYS,keys)
+        if kind==3 { put32(c+HELD_BUTTONS,(if state&0x100!=0 {1} else {0})|(if state&0x400!=0 {2} else {0})) }
+    }
+    if kind==4 || kind==7 {
+        let button=get32(e+52)
+        let bit=if button==1 {1} else if button==3 {2} else {0}
+        put32(c+HELD_BUTTONS,if kind==4 {get32(c+HELD_BUTTONS)|bit} else {get32(c+HELD_BUTTONS)&(3-bit)})
+        if button==8 || button==9 {
+            let widget=Sys.event_widget(e)
+            if widget==0 || Sys.widget_top(widget)!=get64(c+HWND) { return false }
+            if kind==7 { let _=window_event(c,get64(c+HWND),0x20c,(button-7).to_u64()*65536,0) }
+            return true
+        }
+    }
+    // Another window has the keyboard now, and keys are released there.
+    if kind==12 && get32(e+16).to_u32()/65536==0 { put32(c+HELD_KEYS,0) }
+    if kind==35 && get32(c+GRABBED)!=0 {
+        put32(c+GRABBED,0)
+        let _=window_event(c,get64(c+HWND),0x215,0,0)
+    }
+    false
+}
+fn win_modifier(name:i32) -> i32 { if name==0xffe1 || name==0xffe2 {1} else if name==0xffe3 || name==0xffe4 {2} else if name==0xffe9 || name==0xffea {4} else {0} }
+@c_fn("vyre_every")
+pub fn vyre_every(e:u64,_data:u64) { provide { Sys } { if !win_watch(root(),e) { Sys.gtk_event(e) } } }
+
+fn win_show_pointer(c:u64) needs { Sys } {
+    let wish=get32(c+WIN_WISH)
+    if wish==get32(c+WIN_POINTER) { return }
+    put32(c+WIN_POINTER,wish)
+    let pointer:u64=0
+    let names=if wish==32644 {["col-resize\0","ew-resize\0"]} else {["pointer\0","hand2\0"]}
+    if wish!=0 { for name in names { if pointer==0 { pointer=Sys.cursor_new(Sys.display(),name) } } }
+    Sys.window_cursor(Sys.layout_window(get64(c+PAGES)),pointer)
+    if pointer!=0 { Sys.let_go(pointer) }
+}
+// Wheels that turn smoothly give small parts of a step.
+fn win_wheel(c:u64,e:u64,lp:u64) needs { Sys } {
+    let how=get32(e+44)
+    let n=if how==0 {12000} else if how==1 {-12000} else if how==4 {std.num.clamp((win_real(e+80)*-12000.0).to_i32(),-1200000,1200000)} else {0}
+    let sum=get32(c+WIN_WHEEL)
+    if how!=4 || (n>0 && sum<0) || (n<0 && sum>0) { sum=0 }
+    sum=sum+n
+    while sum>=12000 || sum<= -12000 {
+        let step=if sum>0 {120} else {-120}
+        sum=sum-step*100
+        let _=window_event(c,get64(c+HWND),0x20a,pair(0,step),lp)
+    }
+    put32(c+WIN_WHEEL,sum)
+}
+fn win_mouse(c:u64,e:u64) needs { Sys } {
+    let window=get64(c+HWND)
+    let kind=get32(e)
+    if kind==11 {
+        // While a button is held, everything still comes here.
+        if get32(c+HELD_BUTTONS)==0 { let _=window_event(c,window,0x2a3,0,0) }
+        return
+    }
+    let x=win_whole(e+24)
+    let y=win_whole(e+32)
+    let lp=pair(x,y)
+    if kind==31 { win_wheel(c,e,lp); return }
+    let part=window_part(c,x,y,get32(c+WIN_W))
+    let button=get32(e+52)
+    if kind==3 {
+        if get32(c+WIN_PRESS)!=0 {
+            let at=c+WIN_PRESS_AT
+            if get32(c+HELD_BUTTONS)&1==0 { put32(c+WIN_PRESS,0) }
+            else if Sys.widget_far(get64(c+PAGES),get32(at),get32(at+4),x,y)!=0 {
+                // The desktop moves the window from here on, and we never
+                // hear that the button is released.
+                put32(c+WIN_PRESS,0)
+                put32(c+HELD_BUTTONS,0)
+                Sys.window_drag(window,1,get32(at+8),get32(at+12),Sys.event_time())
+            }
+            return
+        }
+        let held_down=get32(c+GRABBED)!=0 || get32(c+HELD_BUTTONS)!=0
+        if !held_down { put32(c+WIN_WISH,0) }
+        let _=if part==1 || held_down {window_event(c,window,0x200,0,lp)} else {window_event(c,window,0xa0,part.to_u64(),lp)}
+        win_show_pointer(c)
+    }
+    else if kind==4 && button==1 {
+        let _=if part==1 {window_event(c,window,0x201,0,lp)} else {window_event(c,window,0xa1,part.to_u64(),lp)}
+        if part!=2 { return }
+        let at=c+WIN_PRESS_AT
+        put32(c+WIN_PRESS,1)
+        put32(at,x)
+        put32(at+4,y)
+        put32(at+8,win_whole(e+64))
+        put32(at+12,win_whole(e+72))
+    }
+    else if kind==4 && button==3 && part==2 {
+        let _=window_event(c,window,0xa1,2,lp)
+        if Sys.window_menu(Sys.widget_window(window),e)!=0 { put32(c+HELD_BUTTONS,0) }
+    }
+    // The second press of two. GTK has told about the press itself already.
+    else if kind==5 && button==1 && part==2 {
+        put32(c+WIN_PRESS,0)
+        let _=Sys.show(window,if Sys.zoomed(window)!=0 {9} else {3})
+    }
+    else if kind==7 {
+        if button==1 {
+            put32(c+WIN_PRESS,0)
+            let _=if get32(c+GRABBED)==0 && part>=8 {window_event(c,window,0xa2,part.to_u64(),lp)} else {window_event(c,window,0x202,0,lp)}
+        }
+        else if part==1 && button<=3 { let _=window_event(c,window,if button==3 {0x205} else {0x208},0,lp) }
+    }
+}
+fn win_panel_mouse(c:u64,panel:u64,e:u64) needs { Sys } {
+    let kind=get32(e)
+    if kind==11 { let _=window_event(c,panel,0x2a3,0,0); return }
+    let x=win_whole(e+24)
+    let y=win_whole(e+32)
+    if kind==31 { win_wheel(c,e,pair(x+get32(c+WIN_PANEL),y+get32(c+WIN_PANEL+4))) }
+    else if kind==3 { let _=window_event(c,panel,0x200,0,pair(x,y)) }
+    else if kind==7 && get32(e+52)==1 { let _=window_event(c,panel,0x202,0,pair(x,y)) }
+}
+@c_fn("vyre_mouse")
+pub fn vyre_mouse(widget:u64,e:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let panel=widget==get64(c+PANEL)
+        // What a web page has no use for comes here too, counted from its own corner.
+        if get64(e+8)!=(if panel {Sys.widget_window(widget)} else {Sys.layout_window(widget)}) { return 0 }
+        if panel { win_panel_mouse(c,widget,e) } else { win_mouse(c,e) }
+        1
+    }
+}
+
+// ------------------------------------------------------------- Keyboard
+// The number that Windows has for a key. 0 for keys that VYRE has no use for.
+fn win_code(n:u32) -> u64 {
+    if n>=0x61 && n<=0x7a { return (n-0x20).to_u64() }
+    if n>=0x41 && n<=0x5a || n>=0x30 && n<=0x39 || n==0x20 { return n.to_u64() }
+    if n>=0xffbe && n<=0xffc9 { return (n-0xffbe+0x70).to_u64() }
+    if n>=0xffb0 && n<=0xffb9 { return (n-0xffb0+0x30).to_u64() }
+    // The keys to the right have other names when the number lock is off.
+    let k=if n>=0xff95 && n<=0xff9c {[0xff50u32,0xff51,0xff52,0xff53,0xff54,0xff55,0xff56,0xff57][(n-0xff95).to_u64()]} else {n}
+    if k==0xff50 {0x24} else if k==0xff57 {0x23} else if k==0xff55 {0x21} else if k==0xff56 {0x22}
+    else if k>=0xff51 && k<=0xff54 {(k-0xff51+0x25).to_u64()}
+    else if k==0xff0d || k==0xff8d || k==0xfe34 {0x0d}
+    else if k==0xff09 || k==0xff89 || k==0xfe20 {0x09}
+    else if k==0xff1b {0x1b} else if k==0xffff || k==0xff9f {0x2e} else if k==0xff08 {0x08}
+    else if k==0x2c {0xbc} else if k==0x2b || k==0x3d || k==0xffab {0xbb} else if k==0x2d || k==0xffad {0xbd}
+    else {0}
+}
+// Shortcuts work with every keyboard: on a Russian one the key for T gives
+// another letter, and on a French one the numbers need Shift.
+fn win_code_beside(key:i32) -> u64 needs { Sys } {
+    let keys:u64=0
+    let names:u64=0
+    let n:i32=0
+    if Sys.key_names(Sys.keymap(Sys.display()),key.to_u32(),mut keys,mut names,mut n)==0 { return 0 }
+    let vk:u64=0
+    for i in 0..n.to_u64() { if vk==0 { vk=win_code(get32(names+i*4).to_u32()) } }
+    kit_free(keys)
+    kit_free(names)
+    vk
+}
+// The field lets the input method of the system have the key first. It turns
+// several keys into one character.
+fn win_key(c:u64,e:u64) -> bool needs { Sys } {
+    let window=get64(c+HWND)
+    let edit=get64(c+EDIT)
+    let focus=Sys.window_focus(window)
+    let target=if focus==0 || focus==get64(c+PAGES) {window} else {focus}
+    let name=get32(e+28).to_u32()
+    let keys=get32(c+HELD_KEYS)
+    let letter=Sys.key_letter(name)
+    // Accents that wait for their letter have no character of their own.
+    let waits=name>=0xfe50 && name<=0xfe93 || name==0xff20
+    let writes=keys&6==0 && (letter>=32 && letter!=127 || waits)
+    if target==edit {
+        if writes || Sys.entry_method(edit,e)!=0 { return !writes }
+    }
+    let vk=win_code(name)
+    if vk==0 && keys&6!=0 { vk=win_code_beside(get32(e+48)%65536) }
+    if vk!=0 && report(c,Event { source:FROM_KEY, a:target, b:if keys&6==4 {260} else {256}, c:vk, d:0 }) { return true }
+    if target==edit {
+        // Straight to the field. GTK would let the arrows move to the page.
+        let _=Sys.window_key(window,e)
+        return true
+    }
+    if target!=window { return false }
+    if writes {
+        put32(c+WIN_PASS,0)
+        let _=report(c,Event { source:FROM_KEY, a:window, b:258, c:if waits {0xb4} else {letter.to_u64()}, d:0 })
+        // A search has begun, and the field has the keyboard now.
+        if get32(c+WIN_PASS)!=0 { let _=Sys.window_key(window,e) }
+    }
+    true
+}
+@c_fn("vyre_key_down")
+pub fn vyre_key_down(_window:u64,e:u64,_data:u64) -> i32 { provide { Sys } { if win_key(root(),e) {1} else {0} } }
+
+// ------------------------------------------------------------- The address field
+@c_fn("vyre_typed")
+pub fn vyre_typed(edit:u64,_data:u64) { provide { Sys } { let c=root(); let _=window_event(c,get64(c+HWND),0x111,0x300*65536,edit) } }
+@c_fn("vyre_left")
+pub fn vyre_left(edit:u64,_e:u64,_data:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        if get32(c+WIN_POPUP)==0 { let _=window_event(c,get64(c+HWND),0x111,0x200*65536,edit) }
+        0
+    }
+}
+// The menu with Copy and Paste takes the keyboard for a moment, but the field
+// is still in use.
+@c_fn("vyre_popup")
+pub fn vyre_popup(_edit:u64,menu:u64,_data:u64) {
+    provide { Sys } {
+        put32(root()+WIN_POPUP,1)
+        win_on(menu,"deactivate",Sys.popdown_entry().raw())
+    }
+}
+@c_fn("vyre_popdown")
+pub fn vyre_popdown(_menu:u64,_data:u64) { provide { Sys } { put32(root()+WIN_POPUP,0) } }
+
+fn win_color(c:u32) -> str {
+    let red=c/65536%256
+    let green=c/256%256
+    let blue=c%256
+    "rgb($red,$green,$blue)"
+}
+fn dress_edit(b:Browser) needs { Sys } {
+    let c=b.core
+    let k=paper(b.dark)
+    let page=win_color(k.page)
+    let text=win_color(k.text)
+    let chosen=win_color(k.accent)
+    let on=win_color(if b.dark {k.page} else {0xffffff})
+    let font=pen_style(c,if get64(c+WIN_FONT)==0 {b.fonts.normal} else {get64(c+WIN_FONT)})
+    let look="#vyre{background:$page}#vyre decoration{border-radius:0}#vyre-edit{min-height:0;min-width:0;margin:0;padding:0;border:none;border-image:none;box-shadow:none;outline:none;background:none;color:$text;caret-color:$text;$font}#vyre-edit selection{background-color:$chosen;color:$on}"
+    if look==text_at(get64(c+WIN_LOOK)) { return }
+    raw_drop(get64(c+WIN_LOOK))
+    put64(c+WIN_LOOK,raw_text(look))
+    let bytes:[u8]=look
+    let _=Sys.css_load(get64(c+WIN_CSS),bytes,bytes.len().to_i64(),0)
+}
+
+// ------------------------------------------------------------- Dark or light
+// What the desktop says itself: 1 dark, 2 light, 0 nothing. All larger ones
+// answer the same question, but it takes a program that may not be there.
+fn win_wanted(c:u64) -> u32 needs { Sys } {
+    let bus=win_bus()
+    if bus==0 || get32(c+WIN_DEAF)!=0 { return 0 }
+    let from=Sys.ticks()
+    let v=Sys.bus_call(bus,"org.freedesktop.portal.Desktop\0","/org/freedesktop/portal/desktop\0","org.freedesktop.portal.Settings\0","Read\0",Sys.v_tuple([Sys.v_text("org.freedesktop.appearance\0"),Sys.v_text("color-scheme\0")],2),0,0,1000,0,0)
+    if v==0 {
+        // Never wait twice for somebody who does not answer.
+        if Sys.ticks()>=from+900 { put32(c+WIN_DEAF,1) }
+        return 0
+    }
+    let part=Sys.v_part(v,0)
+    Sys.v_drop(v)
+    while Sys.v_is(part,"v\0")!=0 {
+        let inner=Sys.v_inner(part)
+        Sys.v_drop(part)
+        part=inner
+    }
+    let said=if Sys.v_is(part,"u\0")!=0 {Sys.v_get_number(part)} else {0}
+    Sys.v_drop(part)
+    said
+}
+fn system_dark() -> bool needs { Sys } {
+    let c=root()
+    let wanted=win_wanted(c)
+    if wanted==1 || wanted==2 { return wanted==1 }
+    // Asking for settings that are not installed would end the program.
+    let all=Sys.schemas()
+    let known=if all==0 {0} else {Sys.schema(all,"org.gnome.desktop.interface\0",1)}
+    if known!=0 {
+        let there=Sys.schema_has(known,"color-scheme\0")!=0
+        Sys.schema_drop(known)
+        if there {
+            let o=Sys.prefs("org.gnome.desktop.interface\0")
+            let said=text_taken(Sys.prefs_text(o,"color-scheme\0"))
+            Sys.let_go(o)
+            if said=="prefer-dark" { return true }
+        }
+    }
+    let theme:u64=0
+    Sys.get_word(Sys.gtk_settings(),"gtk-theme-name\0",mut theme,0)
+    lower(text_taken(theme)).contains("dark") || get32(c+WIN_HINT)!=0
+}
+@c_fn("vyre_themed")
+pub fn vyre_themed(_desk:u64,_what:u64,_data:u64) { provide { Sys } { let c=root(); let _=window_event(c,get64(c+HWND),0x1a,0,0) } }
+@c_fn("vyre_preferred")
+pub fn vyre_preferred(_bus:u64,_from:u64,_path:u64,_face:u64,_signal:u64,_args:u64,_data:u64) {
+    provide { Sys } {
+        let c=root()
+        put32(c+WIN_DEAF,0)
+        let _=window_event(c,get64(c+HWND),0x1a,0,0)
+    }
+}
+// The menus and questions that GTK draws follow VYRE.
+fn tint_windows(b:Browser) needs { Sys } {
+    let dark:i32=if b.dark {1} else {0}
+    put32(b.core+WIN_DARK,dark)
+    Sys.set_flag(Sys.gtk_settings(),"gtk-application-prefer-dark-theme\0",dark,0)
+    dress_edit(b)
+}
+
+// ------------------------------------------------------------- What the shared code asks for
+fn win_widget(c:u64,hwnd:u64) -> u64 needs { Sys } { if hwnd==get64(c+HWND) {get64(c+PAGES)} else {hwnd} }
+@export("vyre_show")
+pub fn vyre_show(hwnd:u64,how:i32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        if hwnd!=get64(c+HWND) { if how==0 { Sys.widget_hide(hwnd) } else { Sys.widget_show(hwnd) } }
+        else if how==0 {
+            win_settle(c)
+            put32(c+WIN_LEAVING,1)
+            Sys.widget_hide(hwnd)
+        }
+        else if how==3 { Sys.window_big(hwnd) }
+        else if how==6 { Sys.window_small(hwnd) }
+        else if how==9 && get32(c+WIN_STATE)&WIN_IS_SMALL!=0 { Sys.window_unsmall(hwnd) }
+        else if how==9 { Sys.window_unbig(hwnd) }
+        else { Sys.widget_show(hwnd) }
+        1
+    }
+}
+@export("vyre_send")
+pub fn vyre_send(hwnd:u64,m:u32,wp:u64,_lp:u64) -> i64 {
+    provide { Sys } {
+        let c=root()
+        if m==0x30 { put64(c+WIN_FONT,wp) }
+        else if m==0xb1 { Sys.entry_select(hwnd,0,-1) }
+        else if m==258 { put32(c+WIN_PASS,1) }
+        0
+    }
+}
+@export("vyre_focus")
+pub fn vyre_focus(hwnd:u64) -> u64 { provide { Sys } { Sys.widget_focus(win_widget(root(),hwnd)); 0 } }
+@export("vyre_place")
+pub fn vyre_place(hwnd:u64,_after:u64,x:i32,y:i32,w:i32,h:i32,_flags:u32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        // The size of the window itself belongs to the desktop.
+        if hwnd==get64(c+HWND) { return 1 }
+        let panel=hwnd==get64(c+PANEL)
+        let at=c+(if panel {WIN_PANEL} else {WIN_FIELD})
+        put32(at,x)
+        put32(at+4,y)
+        if panel {
+            put32(c+PANEL_PAD+32,w)
+            put32(c+PANEL_PAD+36,h)
+            pad_dirty(c+PANEL_PAD,0,0,w,h)
+        } else {
+            put32(at+8,w)
+            put32(at+12,h)
+        }
+        Sys.widget_show(hwnd)
+        Sys.widget_arrange(get64(c+WIN_BACK))
+        Sys.widget_redraw(hwnd)
+        1
+    }
+}
+@export("vyre_timer")
+pub fn vyre_timer(_hwnd:u64,id:u64,ms:u32,_f:u64) -> u64 {
+    provide { Sys } {
+        let c=root()
+        let _=Sys.untimer(0,id)
+        for i in 0..8 {
+            let t=c+TIMERS+i*24
+            if get64(t)!=0 { continue }
+            put64(t+16,id)
+            put64(t,Sys.later(ms,Sys.rang_entry().raw(),t).to_u64())
+            return id
+        }
+        0
+    }
+}
+@export("vyre_untimer")
+pub fn vyre_untimer(_hwnd:u64,id:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        for i in 0..8 {
+            let t=c+TIMERS+i*24
+            if get64(t)==0 || get64(t+16)!=id { continue }
+            let _=Sys.no_later(get64(t).to_u32())
+            put64(t,0)
+        }
+        1
+    }
+}
+@c_fn("vyre_rang")
+pub fn vyre_rang(t:u64) -> i32 { provide { Sys } { let c=root(); if get64(c+BUSY)==0 { on_timer(c,get64(t+16)) }; 1 } }
+@export("vyre_message")
+pub fn vyre_message(hwnd:u64,text:u64,title:u64,kind:u32) -> i32 {
+    provide { Sys } {
+        let asks=kind&15==4
+        let over=if hwnd!=0 && Sys.widget_mapped(hwnd)!=0 {hwnd} else {0}
+        let d=Sys.dialog_new(over,3,if kind&0xf0==0x20 {2} else {1},if asks {4} else {1},0)
+        let name=wide_at(title)
+        let words=wide_at(text)
+        Sys.window_title(d,"$name\0")
+        let safe=Sys.markup("$words\0",-1)
+        Sys.dialog_text(d,safe)
+        kit_free(safe)
+        if asks { Sys.dialog_default(d,if kind&0x100!=0 {-9} else {-8}) }
+        let said=Sys.dialog_run(d)
+        Sys.widget_drop(d)
+        if !asks {1} else if said== -8 {6} else {7}
+    }
+}
+@export("vyre_invalidate")
+pub fn vyre_invalidate(hwnd:u64,_rect:u64,_erase:i32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let pad=pad_of(c,hwnd)
+        let panel=hwnd==get64(c+PANEL)
+        pad_dirty(pad,0,0,get32(if panel {pad+32} else {c+WIN_W}),get32(if panel {pad+36} else {c+WIN_H}))
+        Sys.widget_redraw(win_widget(c,hwnd))
+        1
+    }
+}
+@export("vyre_invalidate_part")
+pub fn vyre_invalidate_part(hwnd:u64,rect:u64,_erase:i32) -> i32 {
+    provide { Sys } {
+        let c=root()
+        let x=get32(rect)
+        let y=get32(rect+4)
+        let u=get32(rect+8)
+        let v=get32(rect+12)
+        if u<=x || v<=y { return 1 }
+        pad_dirty(pad_of(c,hwnd),x,y,u,v)
+        Sys.widget_redraw_part(win_widget(c,hwnd),x,y,u-x,v-y)
+        1
+    }
+}
+@export("vyre_client")
+pub fn vyre_client(_hwnd:u64,r:u64) -> i32 {
+    provide { Sys } {
+        let c=root()
+        put64(r,0)
+        put32(r+8,get32(c+WIN_W))
+        put32(r+12,get32(c+WIN_H))
+        1
+    }
+}
+@export("vyre_zoomed")
+pub fn vyre_zoomed(_hwnd:u64) -> i32 { provide { Sys } { get32(root()+WIN_STATE)&WIN_IS_BIG } }
+@export("vyre_iconic")
+pub fn vyre_iconic(_hwnd:u64) -> i32 { provide { Sys } { get32(root()+WIN_STATE)&WIN_IS_SMALL } }
+@export("vyre_to_front")
+pub fn vyre_to_front(hwnd:u64) -> i32 { provide { Sys } { if get32(root()+WIN_LEAVING)==0 { Sys.window_front(hwnd) }; 1 } }
+@export("vyre_set_cursor")
+pub fn vyre_set_cursor(id:u64) -> u64 { provide { Sys } { put32(root()+WIN_WISH,if id==32512 {0} else {id.to_i32()}); 0 } }
+@export("vyre_set_text")
+pub fn vyre_set_text(hwnd:u64,v:u64) -> i32 {
+    provide { Sys } {
+        let s=wide_at(v)
+        if hwnd==get64(root()+EDIT) { Sys.entry_write(hwnd,"$s\0") } else { Sys.window_title(hwnd,"$s\0") }
+        1
+    }
+}
+@export("vyre_get_text")
+pub fn vyre_get_text(hwnd:u64,v:u64,n:i32) -> i32 {
+    provide { Sys } {
+        let w=wide(text_at(Sys.entry_text(hwnd)))
+        if n<1 { return 0 }
+        if w.len()>n.to_u64() { w.truncate(n.to_u64()) }
+        w[w.len()-1]=0
+        let _=Sys.store16(v,w,w.len()*2)
+        w.len().to_i32()-1
+    }
+}
+@export("vyre_text_len")
+pub fn vyre_text_len(hwnd:u64) -> i32 { provide { Sys } { wide(text_at(Sys.entry_text(hwnd))).len().to_i32()-1 } }
+
+// ------------------------------------------------------------- The rest of the desktop
+// Starts this program again, even when an update has just replaced the file.
+fn open_private(b:Browser) needs { Sys } {
+    let words=["/proc/self/exe","vyre","--privat"].to_vec()
+    if b.testing { words.push("--profil"); words.push(b.folder.clone()) }
+    let args:Vec<u64> = []
+    for w in words { args.push(raw_text(w)) }
+    args.push(0)
+    // The first word is the file, and the program gets the rest. GLib sees to
+    // it that nothing is left of a private window that has been closed.
+    let _=Sys.spawn(0,args,0,64,0,0,0,0)
+    for p in args { raw_drop(p) }
+}
+// How a shortcut is written in a menu.
 fn key_note(s:str) -> str { s.clone() }
-fn choose_folder(_b:Browser,_title:str) -> str needs { Sys } { "" }
-fn system_language() -> str needs { Sys } { "en" }
-fn system_downloads() -> str needs { Sys } { "" }
-fn show_folder(_path:str) -> bool needs { Sys } { false }
-fn home_folder() -> str needs { Sys } { "" }
-fn kit_run(_c:u64) needs { Sys } {}
-fn kit_stop(_c:u64) needs { Sys } {}
-fn kit_free(_p:u64) needs { Sys } {}
+fn choose_folder(b:Browser,title:str) -> str needs { Sys } {
+    if b.testing { let f=b.folder.clone(); return read_file("$f/prov-mapp.txt").trim().clone() }
+    let d=Sys.chooser_new("$title\0",b.hwnd,2,0,0)
+    let out=if Sys.chooser_run(d)== -3 {text_taken(Sys.chooser_path(d))} else {""}
+    Sys.let_go(d)
+    out
+}
+fn system_language() -> str needs { Sys } {
+    let s=text_at(get64(Sys.languages()))
+    let name=s.split(".")[0].split("@")[0].replace("_","-")
+    if name.is_empty() || name=="C" || name=="POSIX" {"en"} else {name}
+}
+fn system_downloads() -> str needs { Sys } {
+    let s=text_at(Sys.special_dir(2))
+    let home=text_at(Sys.home_dir())
+    if s.is_empty() {"$home/Downloads"} else {s}
+}
+fn show_folder(path:str) -> bool needs { Sys } {
+    let uri=Sys.path_uri("$path\0",0,0)
+    if uri==0 { return false }
+    let shown=Sys.open_uri(get64(root()+HWND),uri,Sys.event_time(),0)!=0
+    kit_free(uri)
+    shown
+}
+fn home_folder() -> str needs { Sys } { "${text_at(Sys.data_dir())}/vyre" }
+fn kit_run(_c:u64) needs { Sys } { Sys.gtk_run() }
+fn kit_stop(_c:u64) needs { Sys } { Sys.gtk_quit() }
+fn kit_free(p:u64) needs { Sys } { Sys.give_back(p) }

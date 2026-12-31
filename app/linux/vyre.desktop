@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=VYRE
+GenericName=Web Browser
+GenericName[sv]=Webbläsare
+GenericName[id]=Peramban Web
+GenericName[zh_CN]=网络浏览器
+Comment=Browse the web
+Comment[sv]=Surfa på webben
+Comment[id]=Jelajahi web
+Comment[zh_CN]=浏览网页
+Exec=vyre %U
+Icon=vyre
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=vyre
+Actions=private;
+
+[Desktop Action private]
+Name=New Private Window
+Name[sv]=Nytt privat fönster
+Name[id]=Jendela Pribadi Baru
+Name[zh_CN]=新建隐私窗口
+Exec=vyre --privat
