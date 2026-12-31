@@ -35,4 +35,4 @@ Private windows do not load extensions. Disabling an extension preserves its dat
 
 ## Local data
 
-The default profile is under %LOCALAPPDATA%\VYRE. History, favorites, settings and tab information can contain personal data. Never attach a profile or vault to an issue. Use --profil with a new empty directory for tests.
+The default profile is under %LOCALAPPDATA%\VYRE. History, favorites, settings and tab information can contain personal data. Never attach a profile or vault to an issue. Use --profil only for tests, with a new empty directory. VYRE then skips questions before it deletes data or adds an extension, and other programs that you run can give it orders. Do not use it for a second everyday profile.

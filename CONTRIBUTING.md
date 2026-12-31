@@ -11,7 +11,7 @@ python3 tools/ci.py core --bootstrap
 python3 tools/test_package.py
 ```
 
-For host changes, follow the [build steps for your system](README.md#build). Use a new test profile. The scripts clear their own test folders, so never pass a personal profile or a directory you want to keep.
+For host changes, follow the [build steps for your system](README.md#build). Use a new test profile. The scripts clear their own test folders, so never pass a personal profile or a directory you want to keep. `--profil` is only for tests: VYRE then skips questions and takes orders from other programs.
 
 ```powershell
 $work = Join-Path $env:TEMP ("vyre-tests-" + [guid]::NewGuid())

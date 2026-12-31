@@ -13,7 +13,7 @@ Extract the archive and run this in the folder:
 ./install.sh
 ```
 
-VYRE is placed in `~/.local/bin` and in the menu of your desktop, for you alone. The script asks before it turns on the sandbox in Ubuntu, which needs sudo, and before it makes VYRE your default browser. Run the script of a newer archive to update. `./install.sh --remove` removes VYRE and keeps your profile.
+VYRE is placed in `~/.local/bin` and in the menu of your desktop, for you alone. The script asks before it turns on the sandbox in Ubuntu, which needs sudo, and before it makes VYRE your default browser. `./install.sh --remove` removes VYRE and keeps your profile.
 
 You can also start `./vyre` in the folder without installing it.
 
@@ -36,6 +36,8 @@ If the sandbox does not work, VYRE still starts, and tells you so in the address
 - Press Ctrl + , for Settings: search engine, theme, tab position, language, memory and privacy.
 - Press Ctrl + H for history. Press Ctrl + F to find text in a page.
 - Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
+The profile lets the file `~/.local/bin/vyre` make a sandbox, for every user of the computer. That file is yours, so another program that you run could put itself there and get the same right. This is a small risk compared with visiting web pages without a sandbox.
+
 - Click the shield to pause filtering for a site.
 
 ## What differs from Windows
@@ -44,4 +46,4 @@ Extensions, and with them CF Auth Pass, work only on Windows. Videos that need D
 
 ## Local data
 
-History, favorites, settings and tab information can contain personal data. Never attach a profile to an issue. Use --profil with a new empty directory for tests.
+History, favorites, settings and tab information can contain personal data. Never attach a profile to an issue. Use --profil only for tests, with a new empty directory. VYRE then skips questions before it deletes data, and other programs that you run can give it orders. Do not use it for a second everyday profile.

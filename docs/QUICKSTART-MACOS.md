@@ -17,4 +17,4 @@ Extensions, and with them CF Auth Pass, work only on Windows.
 
 ## Local data
 
-History, favorites, settings and tab information can contain personal data. They are in ~/Library/Application Support/VYRE. WebKit keeps cookies, sign-ins and cache in folders named se.cfdigital.vyre under ~/Library/WebKit, ~/Library/Caches and ~/Library/HTTPStorages. Clear them in Settings before you delete VYRE. Never attach a profile to an issue. Use --profil with a new empty directory for tests.
+History, favorites, settings and tab information can contain personal data. They are in ~/Library/Application Support/VYRE. WebKit keeps cookies, sign-ins and cache in folders named se.cfdigital.vyre under ~/Library/WebKit, ~/Library/Caches and ~/Library/HTTPStorages. Clear them in Settings before you delete VYRE. Never attach a profile to an issue. Use --profil only for tests, with a new empty directory. VYRE then skips questions before it deletes data, and other programs that you run can give it orders. Do not use it for a second everyday profile.
