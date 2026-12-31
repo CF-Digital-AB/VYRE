@@ -21,16 +21,29 @@ try {
     }
     $stage = Join-Path $root "build/runs/$RunId-$([guid]::NewGuid())"
     New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
-    gh run download $RunId --repo $repo --name VYRE-windows-x64-developer --dir $stage
-    if ($LASTEXITCODE) { throw 'Artifact download failed' }
-    $archives = @(Get-ChildItem -LiteralPath $stage -File -Filter 'VYRE-*-windows-x64-developer.zip')
-    if ($archives.Count -ne 1) { throw 'Expected one developer ZIP' }
-    $zip = $archives[0].FullName
-    $digest = (Get-Content -Raw -LiteralPath "$zip.sha256").Split(' ')[0]
-    if ($digest -ne (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) { throw 'Checksum mismatch' }
+    # Gives back the path of the only file with this name in an artifact, when its checksum is right.
+    function Get-Package([string]$Artifact, [string]$Filter) {
+        $folder = Join-Path $stage $Artifact
+        gh run download $RunId --repo $repo --name $Artifact --dir $folder
+        if ($LASTEXITCODE) { throw "Artifact download failed: $Artifact" }
+        $files = @(Get-ChildItem -LiteralPath $folder -File -Filter $Filter)
+        if ($files.Count -ne 1) { throw "Expected one $Filter in $Artifact" }
+        $path = $files[0].FullName
+        $digest = (Get-Content -Raw -LiteralPath "$path.sha256").Split(' ')[0]
+        if ($digest -ne (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash) { throw "Checksum mismatch: $Artifact" }
+        $path
+    }
+    $zip = Get-Package 'VYRE-windows-x64-developer' 'VYRE-*-windows-x64-developer.zip'
+    # Linux and macOS packages hold no extension, so they are published as CI built and tested them.
+    $ready = @(
+        Get-Package 'VYRE-linux-x64' 'VYRE-*-linux-x64.tar.gz'
+        Get-Package 'VYRE-linux-arm64' 'VYRE-*-linux-arm64.tar.gz'
+        Get-Package 'VYRE-macos-arm64' 'VYRE-*-macos-arm64.zip'
+    )
     Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $stage 'extracted')
     python tools/package.py --extension $dist --exe (Join-Path $stage 'extracted/VYRE/VYRE.exe')
     if ($LASTEXITCODE) { throw 'Packaging failed' }
+    foreach ($path in $ready) { Copy-Item -LiteralPath $path, "$path.sha256" -Destination (Join-Path $root 'build/packages') -Force }
 } finally {
     Pop-Location
 }

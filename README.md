@@ -8,13 +8,13 @@
 [![License](https://img.shields.io/badge/license-MPL_2.0-176657)](LICENSE)
 [![Blood](https://img.shields.io/badge/Blood-0.0.25-b43b32)](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 
-[Quick start](docs/QUICKSTART.md) · [Ad blocker](#shield-the-built-in-ad-blocker) · [Benchmarks](docs/BENCHMARKS.md) · [Build](#build-on-windows) · [Contribute](CONTRIBUTING.md)
+[Download](https://github.com/CF-Digital-AB/VYRE/releases) · Quick start for [Windows](docs/QUICKSTART.md), [Linux](docs/QUICKSTART-LINUX.md) and [macOS](docs/QUICKSTART-MACOS.md) · [Ad blocker](#shield-the-built-in-ad-blocker) · [Benchmarks](docs/BENCHMARKS.md) · [Build](#build) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
 ![VYRE's start page in English with the address bar, CF Auth Pass and a mountain lake illustration](docs/start.jpg)
 
-VYRE is a Windows browser by **CF Digital AB**. [Blood](https://github.com/anomalyco/blood) powers the window, tab manager, session storage and Shield. [Microsoft Edge WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) renders web pages. This **0.10.0 preview** speaks Swedish, English, Simplified Chinese and Indonesian.
+VYRE is a browser for Windows, Linux and macOS by **CF Digital AB**. [Blood](https://github.com/anomalyco/blood) powers the window, tab manager, session storage and Shield. Each system brings its own engine for web pages: [Microsoft Edge WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) on Windows, [WebKitGTK](https://webkitgtk.org/) on Linux and WebKit on macOS. This **0.10.0 preview** speaks Swedish, English, Simplified Chinese and Indonesian. The Linux and macOS versions are new and less tested than the Windows version.
 
 ## What you get
 
@@ -23,13 +23,28 @@ VYRE is a Windows browser by **CF Digital AB**. [Blood](https://github.com/anoma
 | **Ad and tracker blocking** | On from the first start. No extension to install. |
 | **Low memory with many tabs** | 100 open tabs used about 415 MiB in our test, with the five most recent pages loaded. |
 | **Tabs your way** | One row, two rows or a sidebar, with color-coded folders you can name. |
-| **Password manager** | The bundled edition includes CF Auth Pass for logins, addresses and cards. |
+| **Password manager** | The bundled Windows edition includes CF Auth Pass for logins, addresses and cards. |
 | **Your choice of search** | Qwant by default. DuckDuckGo, Google, Bing or Yahoo in one click. |
 | **History you control** | Search it by day, or clear it by period. Private windows save nothing when they close. |
 | **Full-screen game mode** | The page gets the whole screen. Press Ctrl + Shift + F. |
-| **Light and dark theme** | Follows Windows, or stays the way you set it. |
+| **Light and dark theme** | Follows your system, or stays the way you set it. |
 
 VYRE itself sends no usage statistics. History, favorites and settings are plain text files on your computer.
+
+## Install
+
+Get the file for your system from [Releases](https://github.com/CF-Digital-AB/VYRE/releases). Release candidates are marked **Pre-release**.
+
+| System | File | How |
+| --- | --- | --- |
+| **Windows 11** | `…-windows-x64-setup.exe` | Run it. It installs VYRE for you alone, without administrator rights, and asks if you want VYRE as your default browser. |
+| Windows 11, no installation | `…-windows-x64.zip` | Extract all of it into a new folder and start `VYRE.exe`. Keep the `tillagg` folder next to it. |
+| **Linux** | `…-linux-x64.tar.gz` or `…-linux-arm64.tar.gz` | Extract it and run `./install.sh`. [Packages you need](docs/QUICKSTART-LINUX.md). |
+| **macOS 15 or later**, Apple silicon | `…-macos-arm64.zip` | Move `VYRE.app` to Applications. [Allow the first start](docs/QUICKSTART-MACOS.md). |
+
+**The files are not signed yet**, so Windows and macOS warn the first time. Compare the file with its `.sha256` before you choose to run it anyway.
+
+**Default browser.** Windows only lets you make that choice yourself. VYRE opens the right page in the Windows settings and tells you which button to press. You can also do it later under Settings (**Ctrl + ,**).
 
 ## Shield, the built-in ad blocker
 
@@ -39,11 +54,11 @@ Shield stops requests to advertising and tracking servers before they leave your
 - **YouTube.** Shield removes ads from the data that the player reads. If one still starts, it is muted and skipped.
 - **Pop-ups.** A page cannot open a window that you did not click for.
 - **Empty ad boxes** from common ad systems are hidden.
-- **You see what happens.** The shield in the address bar counts what was stopped on the page.
+- **You see what happens.** On Windows the shield in the address bar counts what was stopped on the page. WebKit does not tell VYRE what it stopped.
 - **Pause it for one site** by clicking the shield, or turn it off in Settings.
-- **Add your own rules** in `%LOCALAPPDATA%\VYRE\shield-egna.txt`, one per line: `ads.example.com` or `example.com/ads/`. They apply the next time VYRE starts.
+- **Add your own rules** in the file `shield-egna.txt` in [your profile](#where-your-data-is), one per line: `ads.example.com` or `example.com/ads/`. They apply the next time VYRE starts.
 
-In our 0.10.0 test, requests to DoubleClick, Google Analytics and Google's ad server were stopped, and a YouTube video played without ads. Shield has far fewer rules than a full filter list such as EasyList, so some ads will get through. The rules are updated with new versions of VYRE, and YouTube can change in ways that bring ads back.
+In our 0.10.0 test on Windows, requests to DoubleClick, Google Analytics and Google's ad server were stopped, and a YouTube video played without ads. Shield has far fewer rules than a full filter list such as EasyList, so some ads will get through. The rules are updated with new versions of VYRE, and YouTube can change in ways that bring ads back.
 
 ## Where the memory goes
 
@@ -68,9 +83,33 @@ These are individual measurements on one machine. Memory is the private working 
 - **Play full screen.** Press **Ctrl + Shift + F** to enter game mode. WebGL and WebGPU availability depends on your runtime, hardware and driver.
 - **Fill logins, addresses and cards.** The bundled edition includes CF Auth Pass as the default password manager for new standard profiles. It never saves the card security code. Click its button beside the address bar. Private windows skip extensions.
 
-[Windows builds](https://github.com/CF-Digital-AB/VYRE/actions/workflows/build.yml) are unsigned **developer snapshots** without CF Auth Pass. [Release packages](https://github.com/CF-Digital-AB/VYRE/releases) include the reviewed Chrome distribution when published. Keep the `tillagg` directory next to `VYRE.exe`. **Removing the extension deletes its local vault.** Disable it to keep your data. Use a disposable vault for preview testing.
+The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/releases) include CF Auth Pass. The [builds from CI](https://github.com/CF-Digital-AB/VYRE/actions/workflows/build.yml) are **developer snapshots** without it. **Removing the extension deletes its local vault.** Disable it to keep your data. Use a disposable vault for preview testing.
 
-## Build on Windows
+## What works where
+
+| | Windows x64 | Linux x64 and ARM64 | macOS on Apple silicon |
+| --- | --- | --- | --- |
+| Needs | Windows 11 with WebView2 | GTK 3 and WebKitGTK 4.1, for example Ubuntu 24.04 | macOS 15 or later |
+| Tabs, folders, search, history, settings | Yes | Yes | Yes |
+| Installation | Setup program or ZIP | Script | Move the app |
+| Helps you make it the default browser | Yes | Yes | No |
+| Shield | Yes | Yes | Yes |
+| Extensions and CF Auth Pass | Yes | No | No |
+| Films with DRM, such as Netflix | Depends on WebView2 | No | Not tested |
+| Hidden pages are put to sleep | Yes | WebKit slows them down | WebKit slows them down |
+| Memory measured with 100 tabs | [Yes](docs/BENCHMARKS.md) | Not yet | Not yet |
+
+## Where your data is
+
+| System | Folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\VYRE` |
+| Linux | `~/.local/share/vyre` |
+| macOS | `~/Library/Application Support/VYRE` |
+
+## Build
+
+### Windows
 
 Use Windows x64, Python 3.11+, LLVM/Clang, the Windows SDK with x64 tools and the WebView2 Runtime. The bootstrap option downloads Blood 0.0.25 to a temporary directory. The build verifies SHA-256 digests for the compiler and WebView2 SDK before use.
 
@@ -80,15 +119,36 @@ python tools/package.py --developer
 .\build\windows-x64\VYRE.exe
 ```
 
+### Linux
+
+Use Python 3.11+, Clang, LLD and the development files for WebKitGTK 4.1. On Ubuntu 24.04:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev clang lld binutils pkg-config bubblewrap xdg-dbus-proxy
+python3 tools/ci.py linux --bootstrap
+./build/linux-x64/vyre
+```
+
+### macOS
+
+Use a Mac with Apple silicon, Python 3.11+ and Xcode's command line tools.
+
+```sh
+python3 tools/ci.py macos --bootstrap
+open build/macos-arm64/VYRE.app
+```
+
+### What CI runs
+
 The public build needs no private repository, access token or extension. See [packaging](docs/RELEASE.md) for the separation between browser source and official bundles.
 
 | Platform | What CI runs |
 | --- | --- |
-| Windows x64 | Compile the browser, run Blood and packaging tests, upload the developer ZIP and checksum |
-| Linux x64 and ARM64 | Check and test the shared Blood modules |
-| macOS Apple silicon | Check and test the shared Blood modules |
+| Windows x64 | Compile the browser, run Blood and packaging tests, use the browser in a real window, install, update and remove it with the setup program, upload the developer packages and checksums |
+| Linux x64 and ARM64 | Compile the browser, run Blood and packaging tests, use the browser in a real window, upload the archive and checksum |
+| macOS Apple silicon | Compile the browser, run Blood and packaging tests, use the browser in a real window, upload the ZIP and checksum |
 
-The GUI uses Win32, COM and WebView2. Native Linux and macOS apps require their own window, rendering and extension hosts. No desktop binaries are produced for those platforms yet.
+Most of the code is shared. `app/src` holds the shared code and the Windows host, `app/unix` what Linux and macOS have in common, and `app/linux` and `app/macos` the window, the drawing and the web engine of each system.
 
 ## Contribute
 

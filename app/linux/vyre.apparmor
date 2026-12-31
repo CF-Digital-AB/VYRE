@@ -1,0 +1,10 @@
+# Ubuntu 23.10 and later let only programs with a profile make the namespaces that the sandbox for web pages is built
+# from. This profile gives VYRE that right and changes nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile vyre @{HOME}/.local/bin/vyre flags=(unconfined) {
+  userns,
+
+  include if exists <local/vyre>
+}

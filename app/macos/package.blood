@@ -2,5 +2,8 @@ Package {
     name: "vyre",
     version: "0.10.0",
     entry: "vyre.main",
-    ffi: Ffi { symbols: ["*"] }
+    ffi: Ffi {
+        symbols: ["*"],
+        macos: Link { frameworks: ["Cocoa","WebKit","CoreGraphics","CoreText","CoreFoundation","Foundation","ImageIO","UniformTypeIdentifiers"], libs: ["objc"] }
+    }
 }

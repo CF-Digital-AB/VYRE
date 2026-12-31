@@ -24,7 +24,7 @@ fn hand_over(name:str,text:str) -> bool needs { Sys } {
         Sys.pause(50)
     }
     // Two programs must not write to the same profile.
-    let _=Sys.message(0,wide(say(words_for(language_of("auto",(Sys.ui_language()%65536).to_u64())),"VYRE är redan öppet men svarar inte. Vänta en stund, eller avsluta det i Aktivitetshanteraren och försök igen.")),wide("VYRE"),0x30)
+    let _=Sys.message(0,wide(say(words_for(language_of("auto",(Sys.ui_language()%65536).to_u64())),"VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.")),wide("VYRE"),0x30)
     true
 }
 fn window_name(folder:str,private_mode:bool,own:bool) -> str {

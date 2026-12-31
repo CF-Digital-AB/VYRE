@@ -1,6 +1,6 @@
 # Contributing to VYRE
 
-Start with one user-visible problem. Include your OS, processor architecture, WebView2 version, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine.
+Start with one user-visible problem. Include your OS, processor architecture, the version of WebView2 or WebKitGTK, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine.
 
 ## Test a change
 
@@ -11,13 +11,22 @@ python3 tools/ci.py core --bootstrap
 python3 tools/test_package.py
 ```
 
-For host changes, follow the [Windows build steps](README.md#build-on-windows). Use a new test profile. The scripts clear their own test folders, so never pass a personal profile or a directory you want to keep.
+For host changes, follow the [build steps for your system](README.md#build). Use a new test profile. The scripts clear their own test folders, so never pass a personal profile or a directory you want to keep.
 
 ```powershell
 $work = Join-Path $env:TEMP ("vyre-tests-" + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
 python app/tests/tabs_check.py .\build\windows-x64\VYRE.exe $work
 ```
+
+On Linux and macOS one script uses the browser in a real window with mouse and keyboard. On Linux it brings a screen of its own, so it does not disturb your desktop. On a Mac, leave the mouse and keyboard alone while it runs. The script itself lists what must be installed.
+
+```sh
+python3 tools/window_test.py linux build/linux-x64/vyre
+python3 tools/window_test.py macos build/macos-arm64/VYRE.app
+```
+
+`app/src` is shared. A change there must also pass on the systems you cannot run yourself, and CI checks that. What a host has to provide is the set of functions that `app/src` calls and that `app/linux`, `app/macos` and the Windows files each define.
 
 ## Submit a pull request
 

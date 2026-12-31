@@ -1,6 +1,6 @@
 # Security
 
-VYRE 0.10.0 is a development preview. It has no production signing or automatic update channel. Use the current WebView2 Runtime and disposable accounts. The bundled extension has only been checked with synthetic vaults in this project.
+VYRE 0.10.0 is a development preview. It has no production signing or automatic update channel. Keep the web engine up to date and use disposable accounts. Windows updates WebView2, macOS updates WebKit with the system, and on Linux your distribution updates WebKitGTK. The bundled extension has only been checked with synthetic vaults in this project.
 
 Please do not publish exploits, passwords, browsing profiles or vault exports in issues. If GitHub shows **Report a vulnerability** under this repository's Security tab, use that private channel. Otherwise, ask a maintainer for a private channel without disclosing sensitive details.
 

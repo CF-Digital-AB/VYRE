@@ -1,59 +1,1011 @@
 namespace vyre
 
-// STUB.
+// The only file that knows WebKitGTK (webkit2gtk-4.1, from version 2.40). A page
+// is one widget, so the controller and the view of the shared code are the same
+// object. Every page has a small block of its own, which is freed with the page.
 const ENGINE_HELP: str = "Webbmotorn gick inte att starta."
-fn web_start(_b:Browser) -> bool needs { Sys } { false }
+
+const W_CHOICES: u64 = 704    // KIT+256: the settings that all pages share
+const W_STORE: u64 = 712      // where the rules of Shield are kept when built
+const W_FILTER: u64 = 720     // the rules, ready to be used
+const W_KEY: u64 = 728        // what they were made for
+const W_NAME: u64 = 736
+const W_SOURCE: u64 = 744
+const W_TURN: u64 = 752       // tells late answers from the one that is waited for
+const W_WAITING: u64 = 760    // pages that wait for the rules
+const W_STARTING: u64 = 768   // the engine, when it waits for them too
+const W_BASE: u64 = 776
+const W_FOLDER: u64 = 784     // where downloads go
+const W_FRONT: u64 = 792      // the page that is shown
+const W_RULES: u64 = 800      // 0 none, 1 being built, 2 ready, 3 failed
+const W_TOLD: u64 = 804
+const W_BOX: u64 = 808        // the sandbox: 0 not tried, 1 on, 2 does not work here
+
+const V_TAB: u64 = 0
+const V_WAITS: u64 = 8        // a load has begun but nothing has arrived
+const V_FAILED: u64 = 12
+const V_ERROR: u64 = 16       // 1 the error page is asked for, 2 it is loading
+const V_OURS: u64 = 20        // VYRE asked for the address, not the page
+const V_FULL: u64 = 24
+const V_BESIDE: u64 = 28      // opened by another page and shares its scripts
+const V_WHEEL: u64 = 32
+const V_CALL: u64 = 36        // may use the camera or the microphone
+const V_MENU: u64 = 40        // when its menu was closed
+const V_SPOT: u64 = 48        // place and size, four numbers
+const V_KEY: u64 = 64         // the time of the last key that it got
+
+// ------------------------------------------------------------- Helpers
+fn web_on(o:u64,signal:str,f:u64,data:u64) needs { Sys } {
+    let s=raw_text(signal)
+    let _=Sys.web_connect(o,s,f,data,0,0)
+    raw_drop(s)
+}
+fn web_choose(o:u64,name:str,v:i32) needs { Sys } {
+    let s=raw_text(name)
+    Sys.web_set(o,s,v,0)
+    raw_drop(s)
+}
+fn web_fasten(o:u64,name:str,data:u64,free:u64) needs { Sys } {
+    let s=raw_text(name)
+    Sys.web_tie(o,s,data,free)
+    raw_drop(s)
+}
+fn web_block(view:u64) -> u64 needs { Sys } {
+    if view==0 { return 0 }
+    let s=raw_text("vyre")
+    let p=Sys.web_tied(view,s)
+    raw_drop(s)
+    p
+}
+fn web_strings(list:[str]) -> u64 needs { Sys } {
+    let p=raw_new(list.len()*8+8)
+    for i in 0..list.len() { put64(p+i*8,raw_text(list[i])) }
+    p
+}
+fn web_strings_drop(p:u64) needs { Sys } {
+    let at=p
+    while get64(at)!=0 { raw_drop(get64(at)); at=at+8 }
+    raw_drop(p)
+}
+// For the terminal. There is nobody to ask while the engine starts.
+fn web_warn(s:str) needs { Sys } {
+    let form=raw_text("VYRE: %s\n")
+    let text=raw_text(s)
+    Sys.web_say(form,text)
+    raw_drop(text)
+    raw_drop(form)
+}
+fn web_sum(s:str) -> u64 {
+    let bytes:[u8]=s
+    let n:u64=7
+    let m:u64=11
+    for x in bytes {
+        n=(n*131+x.to_u64())%4294967291
+        m=(m*137+x.to_u64())%4294967279
+    }
+    n*4294967296+m+1
+}
+fn web_tells(block:u64,kind:u64,what:u64=0) needs { Sys } { let _=web_event(root(),kind,get64(block+V_TAB),what) }
+
+// ------------------------------------------------------------- The engine
+fn web_start(b:Browser) -> bool needs { Sys } {
+    let c=b.core
+    web_note_folder(b)
+    let folder=b.folder.clone()
+    let given=raw_text(disk_path("$folder\\WebKitGTK"))
+    let base=text_taken(Sys.web_whole_path(given,0))
+    raw_drop(given)
+    make_folder(base)
+    raw_drop(get64(c+W_BASE))
+    put64(c+W_BASE,raw_text(base))
+    let stock=web_open_stock(b.private_mode,base)
+    if stock==0 { return false }
+    let a=raw_text("website-data-manager")
+    // Sites that have nothing to do with each other get processes of their own.
+    let d=raw_text("process-swap-on-cross-site-navigation-enabled")
+    let engine=Sys.web_made(Sys.web_engine_kind(),a,stock,d,1,0)
+    raw_drop(d)
+    raw_drop(a)
+    if engine==0 { Sys.web_unref(stock); return false }
+    // The sandbox has to be chosen before the first process starts.
+    if get32(c+W_BOX)==0 {
+        let works=web_box_works()
+        put32(c+W_BOX,if works {1} else {2})
+        if !works { web_warn("bubblewrap or xdg-dbus-proxy does not work here, so web pages run without a sandbox") }
+    }
+    if get32(c+W_BOX)==1 { Sys.web_engine_box(engine,1) }
+    if !b.private_mode {
+        let p=raw_text("$base/cookies.sqlite")
+        Sys.web_cookies_keep(Sys.web_cookies(stock),p,1)
+        raw_drop(p)
+    }
+    Sys.web_unref(stock)
+    Sys.web_engine_cache(engine,1)
+    // A private window looks for its icons in a folder that does not exist.
+    let icons=raw_text(if b.private_mode {"$base/private"} else {"$base/icons"})
+    Sys.web_engine_icons(engine,icons)
+    raw_drop(icons)
+    web_speak(engine,web_language(b))
+    web_on(engine,"download-started",Sys.web_fetch_entry().raw(),0)
+    put64(c+W_CHOICES,web_make_choices())
+    let filters=raw_text("$base/filters")
+    put64(c+W_STORE,Sys.web_filters(filters))
+    raw_drop(filters)
+    if web_rules_ready(b) { let _=web_event(c,ON_ENGINE,0,engine) } else { put64(c+W_STARTING,engine) }
+    true
+}
+fn web_open_stock(hidden:bool,base:str) -> u64 needs { Sys } {
+    let stock:u64=0
+    if hidden { stock=Sys.web_stock_private() } else {
+        let a=raw_text("base-data-directory")
+        let data=raw_text("$base/data")
+        let d=raw_text("base-cache-directory")
+        let cache=raw_text("$base/cache")
+        stock=Sys.web_stock(a,data,d,cache,0)
+        raw_drop(cache)
+        raw_drop(d)
+        raw_drop(data)
+        raw_drop(a)
+    }
+    // A certificate that is wrong stops the page. That is also what WebKit
+    // does by itself, but it is too important to leave to it.
+    if stock!=0 { Sys.web_stock_tls(stock,1) }
+    stock
+}
+// WebKit ends the whole program when the sandbox cannot be started, or when the
+// helper that guards the message bus is missing. Some systems do not let every
+// program make a sandbox. So both are tried here first, one inside the other.
+fn web_box_works() -> bool needs { Sys } {
+    let args=web_strings(["bwrap","--unshare-pid","--unshare-uts","--unshare-net","--ro-bind","/","/","--proc","/proc","--dev","/dev","xdg-dbus-proxy","--version"])
+    let status:i32=1
+    let ran=Sys.web_try(0,args,0,28,0,0,0,0,mut status,0)
+    web_strings_drop(args)
+    ran!=0 && status==0
+}
+fn web_speak(engine:u64,language:str) needs { Sys } {
+    let base=cut(language,0,language.find("-") ?? language.len())
+    let list:Vec<str> = [language.clone()]
+    if base!=language { list.push(base.clone()) }
+    if base!="en" { list.push("en") }
+    let tongues=web_strings(list)
+    Sys.web_engine_tongues(engine,tongues)
+    web_strings_drop(tongues)
+    let words=web_strings([language.replace("-","_")])
+    Sys.web_engine_words(engine,words)
+    Sys.web_engine_spells(engine,1)
+    web_strings_drop(words)
+}
+fn web_make_choices() -> u64 needs { Sys } {
+    let p=Sys.web_choices()
+    for name in ["enable-developer-extras","enable-webgl","enable-webaudio","enable-media-stream","enable-mediasource","enable-encrypted-media","enable-media-capabilities","enable-webrtc","enable-smooth-scrolling","enable-back-forward-navigation-gestures"] { web_choose(p,name,1) }
+    // The logic decides about windows that a page opens by itself.
+    web_choose(p,"javascript-can-open-windows-automatically",1)
+    p
+}
 fn web_engine(_c:u64,result:u64) -> u64 needs { Sys } { result }
-fn web_engine_drop(_c:u64,_engine:u64) needs { Sys } {}
-fn make_view(_b:Browser,_i:u64) needs { Sys } {}
-fn web_view_of(_c:u64,controller:u64) -> u64 needs { Sys } { controller }
-fn web_hold(_c:u64,_object:u64) needs { Sys } {}
-fn web_drop(_c:u64,_object:u64) needs { Sys } {}
-fn web_attach(_b:Browser,_i:u64) needs { Sys } {}
-fn prepare_view(_b:Browser,_view:u64) needs { Sys } {}
+fn web_engine_drop(c:u64,engine:u64) needs { Sys } {
+    put64(c+W_TURN,get64(c+W_TURN)+1)
+    web_rules_drop(c)
+    put64(c+W_KEY,0)
+    put32(c+W_RULES,0)
+    put64(c+W_STARTING,0)
+    let next=get64(c+W_WAITING)
+    put64(c+W_WAITING,0)
+    while next!=0 {
+        let p=next
+        next=get64(p)
+        Sys.web_unref(get64(p+8))
+        raw_drop(p)
+    }
+    for at in [W_STORE,W_CHOICES] {
+        if get64(c+at)!=0 { Sys.web_unref(get64(c+at)) }
+        put64(c+at,0)
+    }
+    if engine!=0 { Sys.web_unref(engine) }
+}
+
+// ------------------------------------------------------------- Shield
+// WebKit builds the rules into a file of its own, which takes a moment. The file
+// is named after the rules, so it is only done when they have changed. True when
+// there is nothing to wait for.
+fn web_rules_ready(b:Browser) -> bool needs { Sys } {
+    let c=b.core
+    if !b.settings.shield { return true }
+    let paused=""
+    for p in b.settings.paused { paused.push(p); paused.push("\n") }
+    let key=web_sum(paused)
+    if key==get64(c+W_KEY) { return get32(c+W_RULES)!=1 }
+    web_rules_drop(c)
+    put64(c+W_KEY,key)
+    put32(c+W_RULES,1)
+    put64(c+W_TURN,get64(c+W_TURN)+1)
+    let source=shield_json(b.shield,b.settings.paused)
+    let bytes:[u8]=source
+    put64(c+W_SOURCE,Sys.web_bytes(bytes,bytes.len()))
+    let n=web_sum(source)
+    put64(c+W_NAME,raw_text("shield-$n"))
+    Sys.web_filter_load(get64(c+W_STORE),get64(c+W_NAME),0,Sys.web_kept_entry().raw(),get64(c+W_TURN))
+    false
+}
+fn web_rules_drop(c:u64) needs { Sys } {
+    if get64(c+W_FILTER)!=0 { Sys.web_filter_drop(get64(c+W_FILTER)) }
+    put64(c+W_FILTER,0)
+    if get64(c+W_SOURCE)!=0 { Sys.web_bytes_drop(get64(c+W_SOURCE)) }
+    put64(c+W_SOURCE,0)
+    raw_drop(get64(c+W_NAME))
+    put64(c+W_NAME,0)
+}
+@c_fn("vyre_web_kept")
+pub fn vyre_web_kept(store:u64,result:u64,turn:u64) {
+    provide { Sys } {
+        let filter=Sys.web_filter_loaded(store,result,0)
+        let c=root()
+        if turn==get64(c+W_TURN) && filter==0 { Sys.web_filter_save(store,get64(c+W_NAME),get64(c+W_SOURCE),0,Sys.web_built_entry().raw(),turn) }
+        else { web_rules_came(c,turn,filter) }
+    }
+}
+@c_fn("vyre_web_built")
+pub fn vyre_web_built(store:u64,result:u64,turn:u64) {
+    provide { Sys } {
+        let filter=Sys.web_filter_saved(store,result,0)
+        let c=root()
+        if turn==get64(c+W_TURN) && filter!=0 { web_sweep(c) }
+        web_rules_came(c,turn,filter)
+    }
+}
+// The rules from before the change are of no use any more.
+fn web_sweep(c:u64) needs { Sys } {
+    let base=text_at(get64(c+W_BASE))
+    let note="$base/filter.txt"
+    let old=read_file(note).trim().clone()
+    let name=text_at(get64(c+W_NAME))
+    if old==name { return }
+    if !old.is_empty() {
+        let p=raw_text(old)
+        Sys.web_filter_remove(get64(c+W_STORE),p,0,Sys.web_done_entry().raw(),0)
+        raw_drop(p)
+    }
+    let _=write_file(note,name)
+}
+@c_fn("vyre_web_done")
+pub fn vyre_web_done(_from:u64,_result:u64,_data:u64) {}
+
+fn web_rules_came(c:u64,turn:u64,filter:u64) needs { Sys } {
+    if turn!=get64(c+W_TURN) {
+        if filter!=0 { Sys.web_filter_drop(filter) }
+        return
+    }
+    put64(c+W_FILTER,filter)
+    put32(c+W_RULES,if filter==0 {3} else {2})
+    Sys.web_bytes_drop(get64(c+W_SOURCE))
+    put64(c+W_SOURCE,0)
+    let first=get64(c+W_WAITING)
+    put64(c+W_WAITING,0)
+    // Every page gets the rules before the first of them begins to load.
+    let p=first
+    while p!=0 && filter!=0 { Sys.web_content_filter(get64(p+8),filter); p=get64(p) }
+    let engine=get64(c+W_STARTING)
+    put64(c+W_STARTING,0)
+    if engine!=0 { let _=web_event(c,ON_ENGINE,0,engine) }
+    p=first
+    while p!=0 {
+        let done=p
+        p=get64(p)
+        Sys.web_unref(get64(done+8))
+        let _=web_event(c,ON_SCRIPT,get64(done+16))
+        raw_drop(done)
+    }
+}
+
+// ------------------------------------------------------------- A page
+fn make_view(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let id=b.tabs[i].id
+    let ask=b.tabs[i].request
+    let beside=ask!=0 && get32(ask+ASK_WAITS)!=0
+    let view=if beside {Sys.web_view_beside(get64(ask+ASK_OPENER))} else {web_new_view(c,b.environment)}
+    if view==0 { let _=web_event(c,ON_VIEW,id,0,0x80004005); return }
+    Sys.web_put(get64(c+PAGES),view,0,0)
+    let block=raw_new(72)
+    put64(block+V_TAB,id)
+    put32(block+V_BESIDE,if beside {1} else {0})
+    web_fasten(view,"vyre",block,Sys.web_free_entry().raw())
+    let _=web_event(c,ON_VIEW,id,view)
+}
+fn web_new_view(c:u64,engine:u64) -> u64 needs { Sys } {
+    let content=Sys.web_content()
+    let a=raw_text("web-context")
+    let d=raw_text("user-content-manager")
+    let e=raw_text("settings")
+    let view=Sys.web_made_view(Sys.web_view_kind(),a,engine,d,content,e,get64(c+W_CHOICES),0)
+    raw_drop(e)
+    raw_drop(d)
+    raw_drop(a)
+    Sys.web_unref(content)
+    view
+}
+@c_fn("vyre_web_free")
+pub fn vyre_web_free(p:u64) { provide { Sys } { raw_drop(p) } }
+@c_fn("vyre_web_let_go")
+pub fn vyre_web_let_go(o:u64) { provide { Sys } { Sys.web_unref(o) } }
+
+fn web_view_of(_c:u64,controller:u64) -> u64 needs { Sys } { if controller==0 {0} else {Sys.web_ref(controller)} }
+fn web_hold(_c:u64,object:u64) needs { Sys } { if object!=0 { let _=Sys.web_ref(object) } }
+fn web_drop(_c:u64,object:u64) needs { Sys } { if object!=0 { Sys.web_unref(object) } }
+
+fn web_attach(b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let id=b.tabs[i].id
+    let view=b.tabs[i].view
+    let block=web_block(view)
+    web_on(view,"load-changed",Sys.web_load_entry().raw(),block)
+    web_on(view,"load-failed",Sys.web_broke_entry().raw(),block)
+    web_on(view,"notify::uri",Sys.web_url_entry().raw(),block)
+    web_on(view,"notify::title",Sys.web_title_entry().raw(),block)
+    web_on(view,"notify::favicon",Sys.web_icon_entry().raw(),block)
+    web_on(view,"notify::is-playing-audio",Sys.web_sound_entry().raw(),block)
+    web_on(view,"create",Sys.web_open_entry().raw(),block)
+    web_on(view,"close",Sys.web_close_entry().raw(),block)
+    web_on(view,"enter-fullscreen",Sys.web_whole_entry().raw(),block)
+    web_on(view,"leave-fullscreen",Sys.web_small_entry().raw(),block)
+    web_on(view,"web-process-terminated",Sys.web_died_entry().raw(),block)
+    web_on(view,"permission-request",Sys.web_wish_entry().raw(),block)
+    web_on(view,"decide-policy",Sys.web_choice_entry().raw(),block)
+    web_on(view,"scroll-event",Sys.web_wheel_entry().raw(),block)
+    web_on(view,"drag-begin",Sys.web_drag_entry().raw(),block)
+    web_on(view,"focus-in-event",Sys.web_typed_entry().raw(),block)
+    web_on(view,"context-menu-dismissed",Sys.web_menu_entry().raw(),block)
+    web_on(Sys.web_past_of(view),"changed",Sys.web_past_entry().raw(),block)
+    prepare_view(b,view)
+    // A window that a page opened has everything from that page already.
+    if get32(block+V_BESIDE)!=0 { let _=web_event(c,ON_SCRIPT,id); return }
+    let content=Sys.web_content_of(view)
+    web_on(content,"script-message-received::vyre",Sys.web_word_entry().raw(),id)
+    let name=raw_text("vyre")
+    let _=Sys.web_content_word(content,name)
+    raw_drop(name)
+    let script=Sys.web_script(b.script,0,0,0,0)
+    Sys.web_content_script(content,script)
+    Sys.web_script_drop(script)
+    if !web_rules_ready(b) {
+        let p=raw_new(24)
+        put64(p,get64(c+W_WAITING))
+        put64(p+8,Sys.web_ref(content))
+        put64(p+16,id)
+        put64(c+W_WAITING,p)
+        return
+    }
+    if b.settings.shield {
+        if get32(c+W_RULES)==2 { Sys.web_content_filter(content,get64(c+W_FILTER)) }
+        else if get32(c+W_TOLD)==0 {
+            put32(c+W_TOLD,1)
+            web_warn("Shield could not build its rules, so nothing is blocked")
+            if !b.testing { let _=Sys.message(b.hwnd,wide(tr(b,"Shield gick inte att starta. Annonser och spårare stoppas inte.")),wide("VYRE"),0x30) }
+        }
+    }
+    let _=web_event(c,ON_SCRIPT,id)
+}
+// WebKitGTK does not fill in forms, so only the folder for downloads is used.
+fn prepare_view(b:Browser,_view:u64) needs { Sys } { web_note_folder(b) }
+fn web_note_folder(b:Browser) needs { Sys } {
+    raw_drop(get64(b.core+W_FOLDER))
+    put64(b.core+W_FOLDER,raw_text(downloads_folder(b)))
+}
+// Pages follow the theme that tint_windows asks GTK for.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
-fn web_show(_c:u64,_controller:u64,_on:bool) needs { Sys } {}
-fn web_focus(_c:u64,_controller:u64) needs { Sys } {}
+
+fn web_worry(c:u64) -> str needs { Sys } { if get32(c+W_BOX)==2 {"Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den."} else {""} }
+fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
+    if on { put64(c+W_FRONT,controller); Sys.web_reveal(controller); return }
+    if get64(c+W_FRONT)==controller { put64(c+W_FRONT,0) }
+    Sys.web_hide(controller)
+}
+fn web_focus(_c:u64,controller:u64) needs { Sys } { Sys.web_grab(controller) }
+// The page is a part of the window and moves with it.
 fn web_moved(_c:u64,_controller:u64) needs { Sys } {}
-fn web_place(_c:u64,_controller:u64,_left:i32,_top:i32,_right:i32,_bottom:i32) needs { Sys } {}
-fn shut_view(_c:u64,_controller:u64) needs { Sys } {}
-fn web_go(_c:u64,_view:u64,_url:str) needs { Sys } {}
-fn web_url(_c:u64,_view:u64) -> str needs { Sys } { "" }
-fn web_title(_c:u64,_view:u64) -> str needs { Sys } { "" }
-fn web_can(_c:u64,_view:u64,_back:bool) -> bool needs { Sys } { false }
-fn web_step(_c:u64,_view:u64,_back:bool) needs { Sys } {}
-fn web_reload(_c:u64,_view:u64) needs { Sys } {}
-fn web_stop(_c:u64,_view:u64) needs { Sys } {}
-fn web_full(_c:u64,_view:u64) -> bool needs { Sys } { false }
-fn web_sounds(_c:u64,_view:u64) -> bool needs { Sys } { false }
-fn web_mute(_c:u64,_view:u64,_on:bool) needs { Sys } {}
-fn web_tools(_c:u64,_view:u64) needs { Sys } {}
-fn web_print(_c:u64,_view:u64) needs { Sys } {}
+fn web_place(c:u64,controller:u64,left:i32,top:i32,right:i32,bottom:i32) needs { Sys } {
+    let block=web_block(controller)
+    if block==0 { return }
+    let spot=block+V_SPOT
+    let w=std.num.max(1,right-left)
+    let h=std.num.max(1,bottom-top)
+    if get32(spot+8)==w && get32(spot+12)==h && get32(spot)==left && get32(spot+4)==top { return }
+    put32(spot,left)
+    put32(spot+4,top)
+    put32(spot+8,w)
+    put32(spot+12,h)
+    Sys.web_size(controller,w,h)
+    // GTK does not look at a new size while a page is hidden, and would show
+    // it with the size it had before.
+    Sys.widget_resize(controller)
+    Sys.web_move(get64(c+PAGES),controller,left,top)
+}
+// The page may be the one that is calling us at this moment, so it is not
+// destroyed until everything else has been done. Nothing it does reaches VYRE
+// after this.
+fn shut_view(c:u64,controller:u64) needs { Sys } {
+    let block=web_block(controller)
+    if block!=0 {
+        let _=Sys.web_disconnect(controller,16,0,0,0,0,block)
+        let _=Sys.web_disconnect(Sys.web_past_of(controller),16,0,0,0,0,block)
+    }
+    web_show(c,controller,false)
+    let _=Sys.web_ref(controller)
+    if get64(c+CELL)==0 { web_end(controller) } else { let _=Sys.web_soon(Sys.web_end_entry().raw(),controller) }
+}
+fn web_end(view:u64) needs { Sys } {
+    Sys.web_destroy(view)
+    Sys.web_unref(view)
+}
+@c_fn("vyre_web_end")
+pub fn vyre_web_end(view:u64) -> i32 { provide { Sys } { web_end(view); 0 } }
+
+fn web_go(_c:u64,view:u64,url:str) needs { Sys } {
+    let block=web_block(view)
+    if block!=0 { put32(block+V_OURS,1); put32(block+V_ERROR,0) }
+    let p=raw_text(url)
+    Sys.web_load(view,p)
+    raw_drop(p)
+}
+fn web_url(_c:u64,view:u64) -> str needs { Sys } { text_at(Sys.web_url_of(view)) }
+fn web_title(_c:u64,view:u64) -> str needs { Sys } { text_at(Sys.web_title_of(view)) }
+fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { (if back {Sys.web_can_back(view)} else {Sys.web_can_forward(view)})!=0 }
+fn web_step(_c:u64,view:u64,back:bool) needs { Sys } { if back { Sys.web_go_back(view) } else { Sys.web_go_forward(view) } }
+fn web_reload(_c:u64,view:u64) needs { Sys } { Sys.web_load_again(view) }
+fn web_stop(_c:u64,view:u64) needs { Sys } { Sys.web_load_stop(view) }
+fn web_full(_c:u64,view:u64) -> bool needs { Sys } { let block=web_block(view); block!=0 && get32(block+V_FULL)!=0 }
+fn web_sounds(_c:u64,view:u64) -> bool needs { Sys } { Sys.web_plays(view)!=0 }
+fn web_mute(_c:u64,view:u64,on:bool) needs { Sys } { Sys.web_quiet(view,if on {1} else {0}) }
+fn web_tools(_c:u64,view:u64) needs { Sys } { Sys.web_inspector_show(Sys.web_inspector(view)) }
+fn web_print(_c:u64,view:u64) needs { Sys } {
+    // Printing goes on after the question has been answered, so the page keeps
+    // what is needed for it.
+    let paper=Sys.web_paper(view)
+    web_fasten(view,"vyre-print",paper,Sys.web_let_go_entry().raw())
+    let _=Sys.web_paper_ask(paper,Sys.web_window_of(view))
+}
+// WebKit cannot freeze a page. It slows down hidden pages by itself, and the
+// ones that have been hidden for long are put away.
 fn web_sleep(_b:Browser,_i:u64) -> bool needs { Sys } { false }
 fn web_wake(_c:u64,_view:u64) needs { Sys } {}
-fn web_find(_c:u64,_view:u64,_text:str) needs { Sys } {}
-fn web_find_next(_c:u64,_view:u64,_on:bool) needs { Sys } {}
-fn web_find_end(_c:u64,_view:u64) needs { Sys } {}
-fn web_zoom(_c:u64,_view:u64,_by:i32) needs { Sys } {}
-fn run_script(_b:Browser,_i:u64,_source:str) needs { Sys } {}
-fn ask_place(_b:Browser,_i:u64) needs { Sys } {}
-fn ask_trail(_b:Browser,_i:u64) needs { Sys } {}
-fn ask_icon(mut _b:Browser,_i:u64) needs { Sys } {}
-fn web_loaded(_c:u64,_e:Event) -> bool needs { Sys } { false }
-fn web_word(_c:u64,_e:Event) -> str needs { Sys } { "" }
-fn web_crash(_c:u64,_e:Event) -> i32 needs { Sys } { -1 }
-fn web_place_of(_e:Event) -> u64 needs { Sys } { 0 }
-fn web_trail_of(_e:Event) -> Trail needs { Sys } { Trail {} }
-fn web_downloading(_c:u64,_e:Event,_id:u64) -> bool needs { Sys } { false }
-fn web_downloaded(_c:u64,_e:Event) -> bool needs { Sys } { false }
-fn permission_kind(_ask:u64) -> i32 needs { Sys } { 0 }
-fn permission_answer(_ask:u64,_yes:bool) needs { Sys } {}
-fn ask_url(_c:u64,_args:u64) -> str needs { Sys } { "" }
-fn ask_by_hand(_c:u64,_args:u64) -> bool needs { Sys } { false }
-fn ask_refuse(_c:u64,_args:u64) needs { Sys } {}
+
+fn web_find(c:u64,view:u64,text:str) needs { Sys } {
+    if view==0 { return }
+    if text.is_empty() { web_find_end(c,view); return }
+    let p=raw_text(text)
+    // Capital letters do not matter, and the search goes on from the top.
+    Sys.web_seek(Sys.web_seeker(view),p,17,1000)
+    raw_drop(p)
+}
+fn web_find_next(_c:u64,view:u64,on:bool) needs { Sys } {
+    if view==0 { return }
+    if on { Sys.web_seek_next(Sys.web_seeker(view)) } else { Sys.web_seek_back(Sys.web_seeker(view)) }
+}
+fn web_find_end(_c:u64,view:u64) needs { Sys } { if view!=0 { Sys.web_seek_end(Sys.web_seeker(view)) } }
+// 1 is larger, -1 is smaller and 0 is the usual size.
+fn web_zoom(_c:u64,view:u64,by:i32) needs { Sys } {
+    if view==0 { return }
+    if by==0 { Sys.web_zoom_to(view,1.0); return }
+    let steps:[f64;14]=[0.3,0.5,0.67,0.75,0.8,0.9,1.0,1.1,1.25,1.5,1.75,2.0,2.5,3.0]
+    let now=Sys.web_zoom_of(view)
+    let to=now
+    if by>0 { for s in steps { if s>now+0.01 { to=s; break } } }
+    else { for s in steps { if s<now-0.01 { to=s } } }
+    Sys.web_zoom_to(view,to)
+}
+
+fn run_script(b:Browser,i:u64,source:str) needs { Sys } {
+    let view=b.tabs[i].view
+    if view==0 { return }
+    let p=raw_text(source)
+    Sys.web_run(view,p,-1,0,0,0,0,0)
+    raw_drop(p)
+}
+// How far down the page is. The answer comes as ON_PLACE, also when the page
+// cannot answer: the window waits for it when VYRE is closed.
+fn ask_place(b:Browser,i:u64) needs { Sys } {
+    let t=b.tabs[i]
+    // A page that is still loading is at the top, and not where it will be.
+    if t.life!=.Awake || t.loading { return }
+    let note=raw_new(16)
+    put64(note,t.id)
+    put64(note+8,t.stamp)
+    let p=raw_text("Math.round(scrollY)")
+    Sys.web_run(t.view,p,-1,0,0,0,Sys.web_placed_entry().raw(),note)
+    raw_drop(p)
+}
+@c_fn("vyre_web_placed")
+pub fn vyre_web_placed(view:u64,result:u64,note:u64) {
+    provide { Sys } {
+        let value=Sys.web_ran(view,result,0)
+        let known=value!=0 && Sys.web_value_is_number(value)!=0
+        let place=if known {std.num.max(0,Sys.web_value_number(value)).to_u64()} else {0}
+        if value!=0 { Sys.web_unref(value) }
+        // No page has a stamp that high, so the place is not used.
+        let stamp=get64(note+8)+(if known {0} else {4294967296})
+        let _=report(root(),Event { source:FROM_WEB, a:ON_PLACE+get64(note)*256, b:0, c:place, d:stamp })
+        raw_drop(note)
+    }
+}
+fn web_place_of(e:Event) -> u64 needs { Sys } { e.c }
+
+// The addresses that can be reached with back and forward, one on each line
+// after a line with the number of the current one.
+fn ask_trail(b:Browser,i:u64) needs { Sys } {
+    let view=b.tabs[i].view
+    if view==0 { return }
+    let list=Sys.web_past_of(view)
+    let urls=""
+    let at:u64=0
+    for k in 0..61 {
+        let item=Sys.web_past_item(list,k.to_i32()-30)
+        if item==0 { continue }
+        let url=text_at(Sys.web_past_url(item))
+        urls.push(if url.is_empty() {"about:blank"} else {url})
+        urls.push("\n")
+        if k<30 { at=at+1 }
+    }
+    let stamp=b.tabs[i].stamp
+    let _=report(b.core,Event { source:FROM_WEB, a:ON_TRAIL+b.tabs[i].id*256, b:0, c:0, d:stamp, held:raw_text("$at\n$urls") })
+}
+fn web_trail_of(e:Event) -> Trail needs { Sys } {
+    let t=Trail {}
+    let first=true
+    for line in text_at(e.held).lines() {
+        if first { t.at=number(line); first=false } else { t.urls.push(line.clone()) }
+    }
+    if t.at>=t.urls.len() { return Trail {} }
+    t
+}
+fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
+    let found=Sys.web_icon_of(b.tabs[i].view)
+    if found==0 { return }
+    let icon=icon_from(found)
+    if icon==0 { return }
+    drop_icon(mut b,i)
+    b.tabs[i].icon=icon
+    redraw_bar(b)
+}
+
+// ------------------------------------------------------------- What happens in a page
+@c_fn("vyre_web_load")
+pub fn vyre_web_load(view:u64,step_:i32,block:u64) { provide { Sys } { web_loads(view,step_,block) } }
+fn web_loads(view:u64,step_:i32,block:u64) needs { Sys } {
+    let error=get32(block+V_ERROR)
+    if step_==0 {
+        put32(block+V_WAITS,1)
+        put32(block+V_FAILED,0)
+        // The error page is a load of its own, but not one to tell about.
+        put32(block+V_ERROR,if error==1 {2} else {0})
+        if error!=1 { web_tells(block,ON_START) }
+    } else if step_==2 {
+        put32(block+V_WAITS,0)
+        put32(block+V_OURS,0)
+        put32(block+V_CALL,0)
+        web_tells(block,ON_ADDRESS)
+        web_tells(block,ON_HISTORY)
+    } else if step_==3 {
+        put32(block+V_WAITS,0)
+        put32(block+V_OURS,0)
+        if error==2 { put32(block+V_ERROR,0); return }
+        let failed=get32(block+V_FAILED)!=0
+        // The address goes back to that of the page that is still there.
+        if failed && error==0 && Sys.text_length(Sys.web_url_of(view))>0 { web_tells(block,ON_ADDRESS) }
+        web_tells(block,ON_LOADED,if !failed && web_status(view)<400 {1} else {0})
+    }
+}
+fn web_status(view:u64) -> u32 needs { Sys } {
+    let from=Sys.web_resource_of(view)
+    let answer_=if from==0 {0} else {Sys.web_resource_answer(from)}
+    if answer_==0 {0} else {Sys.web_answer_code(answer_)}
+}
+fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.c==1 }
+
+// WebKit's own error page is a line of text on white.
+const WEB_ERROR: str = "<style>body{font:15px system-ui,sans-serif;max-width:34em;margin:18vh auto;padding:0 2em;color:CanvasText;background:Canvas}h1{font-size:1.6em;font-weight:600}p{opacity:.75}</style>"
+fn web_escape(s:str) -> str { s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;") }
+@c_fn("vyre_web_broke")
+pub fn vyre_web_broke(view:u64,_step:i32,url:u64,error:u64,block:u64) -> i32 { provide { Sys } { if web_breaks(view,url,error,block) {1} else {0} } }
+fn web_breaks(view:u64,url:u64,error:u64,block:u64) -> bool needs { Sys } {
+    put32(block+V_FAILED,1)
+    // Stopped, turned into a download, or taken over by something else.
+    let code=get32(error+4)
+    if code==302 || code==102 || code==204 { return false }
+    let from=text_at(url)
+    let host=host_of(from)
+    let title=web_escape(if host.is_empty() {from} else {host})
+    let why=web_escape(text_at(get64(error+8)))
+    let page=raw_text("<!doctype html><meta charset=utf-8><meta name=color-scheme content='light dark'><title>$title</title>$WEB_ERROR<h1>$title</h1><p>$why</p>")
+    put32(block+V_ERROR,1)
+    Sys.web_load_text(view,page,url,0)
+    raw_drop(page)
+    true
+}
+@c_fn("vyre_web_url")
+pub fn vyre_web_url(view:u64,_what:u64,block:u64) {
+    provide { Sys } { if get32(block+V_WAITS)==0 && Sys.text_length(Sys.web_url_of(view))>0 { web_tells(block,ON_ADDRESS) } }
+}
+@c_fn("vyre_web_title")
+pub fn vyre_web_title(_view:u64,_what:u64,block:u64) { provide { Sys } { web_tells(block,ON_TITLE) } }
+@c_fn("vyre_web_icon")
+pub fn vyre_web_icon(_view:u64,_what:u64,block:u64) { provide { Sys } { web_tells(block,ON_ICON) } }
+@c_fn("vyre_web_sound")
+pub fn vyre_web_sound(_view:u64,_what:u64,block:u64) { provide { Sys } { web_tells(block,ON_SOUND) } }
+@c_fn("vyre_web_past")
+pub fn vyre_web_past(_list:u64,_added:u64,_gone:u64,block:u64) { provide { Sys } { web_tells(block,ON_HISTORY) } }
+@c_fn("vyre_web_close")
+pub fn vyre_web_close(_view:u64,block:u64) { provide { Sys } { web_tells(block,ON_CLOSE) } }
+
+// The script in the page has something to tell. Pages that opened each other
+// share it, so the one that is shown is taken to be the one that spoke.
+@c_fn("vyre_web_word")
+pub fn vyre_web_word(content:u64,result:u64,id:u64) {
+    provide { Sys } {
+        let value=Sys.web_word_value(result)
+        let word=if value!=0 && Sys.web_value_is_text(value)!=0 {text_taken(Sys.web_value_text(value))} else {""}
+        let c=root()
+        let front=get64(c+W_FRONT)
+        let tab=if front!=0 && Sys.web_content_of(front)==content {get64(web_block(front)+V_TAB)} else {id}
+        if !word.is_empty() && word.len()<=16 { let _=web_event(c,ON_WORD,tab,0,0,raw_text(word)) }
+    }
+}
+fn web_word(_c:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+
+// WebKit makes the window as large as the screen itself, unless it already is.
+// The logic does the same when it hears about it, and that does no harm.
+@c_fn("vyre_web_whole")
+pub fn vyre_web_whole(_view:u64,block:u64) -> i32 {
+    provide { Sys } {
+        put32(block+V_FULL,1)
+        web_tells(block,ON_FULL)
+        0
+    }
+}
+@c_fn("vyre_web_small")
+pub fn vyre_web_small(view:u64,block:u64) -> i32 {
+    provide { Sys } {
+        put32(block+V_FULL,0)
+        web_tells(block,ON_FULL)
+        // The window may be meant to stay large although the page is done. Not
+        // every version of WebKit remembers that.
+        if get32(root()+FULL)!=0 { let _=Sys.web_soon(Sys.web_again_entry().raw(),Sys.web_window_of(view)) }
+        0
+    }
+}
+@c_fn("vyre_web_again")
+pub fn vyre_web_again(window:u64) -> i32 { provide { Sys } { if get32(root()+FULL)!=0 { Sys.web_whole_screen(window) }; 0 } }
+
+// What is told is 0 for the whole engine and 1 for the page. A page can make its
+// own process crash, so a crash is never a reason to run without the sandbox.
+@c_fn("vyre_web_died")
+pub fn vyre_web_died(_view:u64,_why:i32,block:u64) { provide { Sys } { web_tells(block,ON_CRASH,1) } }
+fn web_crash(_c:u64,e:Event) -> i32 needs { Sys } { e.c.to_i32() }
+
+// ------------------------------------------------------------- The mouse and the keyboard in a page
+// Something is dragged out of the page. GTK then keeps the release for itself.
+@c_fn("vyre_web_drag")
+pub fn vyre_web_drag(_view:u64,_what:u64,_block:u64) { provide { Sys } { put32(root()+HELD_BUTTONS,0) } }
+@c_fn("vyre_web_typed")
+pub fn vyre_web_typed(_view:u64,_event:u64,block:u64) -> i32 { provide { Sys } { web_tells(block,ON_FOCUS); 0 } }
+@c_fn("vyre_web_menu")
+pub fn vyre_web_menu(_view:u64,block:u64) { provide { Sys } { put64(block+V_MENU,Sys.ticks()) } }
+// WebKit takes a key that comes back to it for the one it has just returned, so
+// it must be given to the page that had the keyboard when the key was pressed.
+// Until then that page would miss its next key.
+fn web_key_time(e:u64) -> u64 needs { Sys } { get64(e+16)/4294967296 }
+fn web_key_given(widget:u64,e:u64) needs { Sys } {
+    let block=web_block(widget)
+    if block!=0 { put64(block+V_KEY,web_key_time(e)) }
+}
+fn web_key_back(c:u64,e:u64) -> bool needs { Sys } {
+    let at=web_key_time(e)
+    let from:u64=0
+    let last:u64=0
+    let list=Sys.children(get64(c+PAGES))
+    let p=list
+    while p!=0 {
+        let view=get64(p)
+        let block=web_block(view)
+        let time=if block==0 {0} else {get64(block+V_KEY)}
+        if time!=0 && time>=at && (from==0 || time<last) { from=view; last=time }
+        p=get64(p+8)
+    }
+    Sys.list_drop(list)
+    if from!=0 { let _=Sys.widget_event(from,e) }
+    from!=0
+}
+// The wheel changes the size of the page while Ctrl is held.
+@c_fn("vyre_web_wheel")
+pub fn vyre_web_wheel(view:u64,event:u64,block:u64) -> i32 { provide { Sys } { web_wheel(view,event,block) } }
+fn web_wheel(view:u64,event:u64,block:u64) -> i32 needs { Sys } {
+    let keys:i32=0
+    let _=Sys.web_keys_of(event,mut keys)
+    if keys&4==0 { put32(block+V_WHEEL,0); return 0 }
+    let way:i32=4
+    let by:i32=0
+    if Sys.web_way_of(event,mut way)!=0 && way<4 { by=if way==0 {1} else if way==1 {-1} else {0} }
+    else {
+        let x:f64=0.0
+        let y:f64=0.0
+        let _=Sys.web_turn_of(event,mut x,mut y)
+        // A touchpad sends many small steps.
+        let sum=get32(block+V_WHEEL)+(std.num.max(-5.0,std.num.min(5.0,y))*100.0).to_i32()
+        if sum>=100 { by=-1; sum=0 } else if sum<=-100 { by=1; sum=0 }
+        put32(block+V_WHEEL,sum)
+    }
+    if by!=0 { web_zoom(root(),view,by) }
+    1
+}
+
+// ------------------------------------------------------------- What a page may open
+// Other kinds of addresses would start programs or read files. Those that VYRE
+// asks for itself come from the user.
+fn web_may_open(view:u64,url:str,kind:i32,block:u64) -> bool needs { Sys } {
+    let scheme=scheme_of(url)
+    if url.is_empty() { return true }
+    for good in ["http","https","about","blob","data","webkit-pdfjs-viewer"] { if scheme==good { return true } }
+    // Back, forward and reload only lead to what was allowed before.
+    if get32(block+V_OURS)!=0 || kind==2 || kind==3 { return true }
+    scheme=="file" && text_at(Sys.web_url_of(view)).starts_with("file:")
+}
+// A page that is written in its own address can pretend to be any site. WebKit
+// stops links to them, but not when VYRE opens the address in a new tab.
+fn web_hides(url:str) -> bool { scheme_of(url)=="data" }
+@c_fn("vyre_web_choice")
+pub fn vyre_web_choice(view:u64,decision:u64,kind:i32,block:u64) -> i32 { provide { Sys } { if web_decides(view,decision,kind,block) {1} else {0} } }
+fn web_decides(view:u64,decision:u64,kind:i32,block:u64) -> bool needs { Sys } {
+    if kind==2 {
+        // What cannot be shown is saved. 204 means that nothing was sent.
+        let answer_=Sys.web_choice_answer(decision)
+        if Sys.web_choice_shows(decision)!=0 || answer_!=0 && Sys.web_answer_code(answer_)==204 { return false }
+        Sys.web_choice_save(decision)
+        return true
+    }
+    let deed=Sys.web_deed_of(decision)
+    let url=text_at(Sys.web_request_url(Sys.web_deed_request(deed)))
+    let how=Sys.web_deed_kind(deed)
+    // The middle button or Ctrl on a link asks for a tab.
+    let button=Sys.web_deed_button(deed)
+    let tab=kind==0 && how==0 && (button==2 || button==1 && Sys.web_deed_keys(deed)&4!=0)
+    if !web_may_open(view,url,how,block) || (tab || kind==1) && web_hides(url) { Sys.web_choice_refuse(decision); return true }
+    if tab {
+        web_tells(block,ON_WINDOW,web_ask(url,true,0))
+        Sys.web_choice_refuse(decision)
+        return true
+    }
+    false
+}
+
+// A question about a new tab. It is freed when nobody needs it any more. While
+// the page waits for the answer it can get the new page itself, and then the
+// two stay connected.
+const ASK_USES: u64 = 0
+const ASK_WAITS: u64 = 4
+const ASK_URL: u64 = 8
+const ASK_HAND: u64 = 16
+const ASK_OPENER: u64 = 24
+const ASK_VIEW: u64 = 32
+fn web_ask(url:str,by_hand:bool,opener:u64) -> u64 needs { Sys } {
+    let p=raw_new(40)
+    put32(p+ASK_USES,1)
+    put64(p+ASK_URL,raw_text(url))
+    put32(p+ASK_HAND,if by_hand {1} else {0})
+    if opener!=0 { put64(p+ASK_OPENER,Sys.web_ref(opener)) }
+    p
+}
+fn web_ask_done(p:u64) needs { Sys } {
+    let left=get32(p+ASK_USES)-1
+    put32(p+ASK_USES,left)
+    if left>0 { return }
+    raw_drop(get64(p+ASK_URL))
+    if get64(p+ASK_OPENER)!=0 { Sys.web_unref(get64(p+ASK_OPENER)) }
+    raw_drop(p)
+}
+@c_fn("vyre_web_open")
+pub fn vyre_web_open(view:u64,deed:u64,block:u64) -> u64 { provide { Sys } { web_opens(view,deed,block) } }
+fn web_opens(view:u64,deed:u64,block:u64) -> u64 needs { Sys } {
+    let c=root()
+    let url=text_at(Sys.web_request_url(Sys.web_deed_request(deed)))
+    // The answer has to be given now, so the logic must be free to give it.
+    if get64(c+CELL)==0 || get64(c+BUSY)!=0 || !web_may_open(view,url,Sys.web_deed_kind(deed),block) || web_hides(url) { return 0 }
+    // WebKit does not say that a choice in its menu was made by hand.
+    let by_hand=Sys.web_deed_by_hand(deed)!=0 || get64(block+V_MENU)+1000>Sys.ticks()
+    put64(block+V_MENU,0)
+    let p=web_ask(url,by_hand,view)
+    put32(p+ASK_USES,2)
+    put32(p+ASK_WAITS,1)
+    web_tells(block,ON_WINDOW,p)
+    put32(p+ASK_WAITS,0)
+    let made=get64(p+ASK_VIEW)
+    web_ask_done(p)
+    made
+}
+fn ask_url(_c:u64,args:u64) -> str needs { Sys } { text_at(get64(args+ASK_URL)) }
+fn ask_by_hand(_c:u64,args:u64) -> bool needs { Sys } { get32(args+ASK_HAND)!=0 }
+fn ask_refuse(_c:u64,args:u64) needs { Sys } { web_ask_done(args) }
 fn ask_keep(_c:u64,args:u64) -> u64 needs { Sys } { args }
-fn ask_answer(_c:u64,_args:u64,_deferral:u64,_view:u64) needs { Sys } {}
-fn memory_use(_b:Browser) -> Use needs { Sys } { Use {} }
-fn memory_load() -> u32 needs { Sys } { 0 }
-fn forget_view(_b:Browser,_i:u64) needs { Sys } {}
-fn wipe(_b:Browser,_i:u64) needs { Sys } {}
+fn ask_answer(c:u64,args:u64,_deferral:u64,view:u64) needs { Sys } {
+    if view!=0 && get32(args+ASK_WAITS)!=0 { put64(args+ASK_VIEW,view) }
+    else if view!=0 {
+        let url=ask_url(c,args)
+        if !url.is_empty() { web_go(c,view,url) }
+    }
+    web_ask_done(args)
+}
+
+// ------------------------------------------------------------- Permissions
+// What is asked for is kept together with the page until the user has answered.
+fn web_wish_name(wish:u64) -> str needs { Sys } { text_at(Sys.web_kind_name(wish)) }
+@c_fn("vyre_web_wish")
+pub fn vyre_web_wish(view:u64,wish:u64,block:u64) -> i32 { provide { Sys } { if web_wishes(view,wish,block) {1} else {0} } }
+fn web_wishes(view:u64,wish:u64,block:u64) -> bool needs { Sys } {
+    let name=web_wish_name(wish)
+    // WebKit allows this one itself, and Esc gives the pointer back.
+    if name=="WebKitPointerLockPermissionRequest" { return false }
+    // The names of the cameras are only for a page that may use them.
+    if name=="WebKitDeviceInfoPermissionRequest" {
+        if get32(block+V_CALL)==0 { return false }
+        Sys.web_wish_yes(wish)
+        return true
+    }
+    let p=raw_new(16)
+    put64(p,Sys.web_ref(wish))
+    put64(p+8,Sys.web_ref(view))
+    web_tells(block,ON_PERMISSION,p)
+    true
+}
+fn permission_kind(ask:u64) -> i32 needs { Sys } {
+    let wish=get64(ask)
+    let name=web_wish_name(wish)
+    if name=="WebKitUserMediaPermissionRequest" { return if Sys.web_wish_screen(wish)!=0 {2} else {1} }
+    if name=="WebKitGeolocationPermissionRequest" {3} else if name=="WebKitNotificationPermissionRequest" {4} else if name=="WebKitMediaKeySystemPermissionRequest" {5} else {0}
+}
+fn permission_answer(ask:u64,yes:bool) needs { Sys } {
+    let wish=get64(ask)
+    let view=get64(ask+8)
+    if yes && permission_kind(ask)==1 { put32(web_block(view)+V_CALL,1) }
+    if yes { Sys.web_wish_yes(wish) } else { Sys.web_wish_no(wish) }
+    Sys.web_unref(wish)
+    Sys.web_unref(view)
+    raw_drop(ask)
+}
+
+// ------------------------------------------------------------- Downloads
+const F_TAB: u64 = 0
+const F_NAME: u64 = 8         // set when VYRE has been told about it
+const F_FAILED: u64 = 16
+@c_fn("vyre_web_fetch")
+pub fn vyre_web_fetch(_engine:u64,fetch:u64,_data:u64) {
+    provide { Sys } {
+        let block=web_block(Sys.web_fetch_view(fetch))
+        let p=raw_new(24)
+        put64(p+F_TAB,if block==0 {0} else {get64(block+V_TAB)})
+        web_fasten(fetch,"vyre",p,Sys.web_free_entry().raw())
+        web_on(fetch,"decide-destination",Sys.web_fetch_name_entry().raw(),p)
+        web_on(fetch,"failed",Sys.web_fetch_broke_entry().raw(),p)
+        web_on(fetch,"finished",Sys.web_fetch_done_entry().raw(),p)
+    }
+}
+@c_fn("vyre_web_fetch_name")
+pub fn vyre_web_fetch_name(fetch:u64,wanted:u64,p:u64) -> i32 { provide { Sys } { if web_names(fetch,text_at(wanted),p) {1} else {0} } }
+fn web_names(fetch:u64,wanted:str,p:u64) -> bool needs { Sys } {
+    let c=root()
+    let folder=text_at(get64(c+W_FOLDER))
+    // WebKit then uses the folder of the system.
+    if folder.is_empty() { return false }
+    make_folder(folder)
+    let path=web_free_path(folder,wanted)
+    let to=raw_text(path)
+    Sys.web_fetch_to(fetch,to)
+    raw_drop(to)
+    let name=cut(path,folder.len()+1,path.len())
+    raw_drop(get64(p+F_NAME))
+    put64(p+F_NAME,raw_text(name))
+    let _=web_event(c,ON_DOWNLOAD,get64(p+F_TAB),0,0,raw_text(name))
+    true
+}
+// WebKit writes to a file with a longer name until everything has arrived, so
+// two downloads at the same time could get the same name.
+fn web_free_path(folder:str,wanted:str) -> str needs { Sys } {
+    let path=free_name(folder,wanted)
+    let bytes:[u8]=wanted
+    let dot=bytes.len()
+    for i in 1..bytes.len() { if bytes[i]==46 { dot=i } }
+    let front=cut(wanted,0,dot)
+    let back=cut(wanted,dot,wanted.len())
+    for n in 2..1000 {
+        if !file_exists("$path.wkdownload") { break }
+        path=free_name(folder,"$front ($n)$back")
+    }
+    path
+}
+@c_fn("vyre_web_fetch_broke")
+pub fn vyre_web_fetch_broke(_fetch:u64,_error:u64,p:u64) { provide { Sys } { put32(p+F_FAILED,1) } }
+@c_fn("vyre_web_fetch_done")
+pub fn vyre_web_fetch_done(_fetch:u64,p:u64) {
+    provide { Sys } {
+        let name=get64(p+F_NAME)
+        put64(p+F_NAME,0)
+        if name!=0 {
+            let failed=get32(p+F_FAILED)!=0
+            if failed { raw_drop(name) }
+            let _=web_event(root(),ON_DOWNLOADED,get64(p+F_TAB),0,0,if failed {0} else {name})
+        }
+    }
+}
+fn web_downloading(_c:u64,_e:Event,_id:u64) -> bool needs { Sys } { true }
+fn web_downloaded(_c:u64,_e:Event) -> bool needs { Sys } { true }
+
+// ------------------------------------------------------------- Forgetting
+// WebKit writes down which page an icon belongs to.
+fn forget_view(b:Browser,_i:u64) needs { Sys } {
+    let icons=Sys.web_icons_of(b.environment)
+    if icons!=0 { Sys.web_icons_clear(icons) }
+}
+fn wipe(b:Browser,i:u64) needs { Sys } {
+    forget_view(b,i)
+    Sys.web_stock_clear(Sys.web_stock_of(b.environment),0x3fff,0,0,Sys.web_cleared_entry().raw(),b.tabs[i].id)
+}
+@c_fn("vyre_web_cleared")
+pub fn vyre_web_cleared(stock:u64,result:u64,id:u64) {
+    provide { Sys } { if Sys.web_stock_cleared(stock,result,0)!=0 { let _=web_event(root(),ON_CLEARED,id) } }
+}
+
+// ------------------------------------------------------------- Memory
+// VYRE and everything it has started. Memory that several processes share is
+// divided between them.
+fn memory_use(_b:Browser) -> Use needs { Sys } {
+    let pids:Vec<u64> = []
+    let parents:Vec<u64> = []
+    let path=raw_text("/proc")
+    let list=Sys.web_folder(path,0,0)
+    raw_drop(path)
+    while list!=0 {
+        let p=Sys.web_folder_next(list)
+        if p==0 { break }
+        let pid=number(text_at(p))
+        if pid==0 { continue }
+        pids.push(pid)
+        parents.push(web_parent(read_bytes("/proc/$pid/stat",1024)))
+    }
+    if list!=0 { Sys.web_folder_shut(list) }
+    let family:Vec<u64> = [Sys.web_self().to_u64()]
+    let use=Use {}
+    let k:u64=0
+    while k<family.len() {
+        let pid=family[k]
+        k=k+1
+        use.processes=use.processes+1
+        use.bytes=use.bytes+web_memory(pid)
+        for i in 0..pids.len() { if parents[i]==pid && !family.contains(pids[i]) { family.push(pids[i]) } }
+    }
+    use
+}
+// "12 (name) S 3 ...". The name can contain anything, also a parenthesis.
+fn web_parent(stat:[u8]) -> u64 {
+    let at:u64=0
+    for i in 0..stat.len() { if stat[i]==41 { at=i } }
+    let n:u64=0
+    for i in at+4..stat.len() {
+        if stat[i]<48 || stat[i]>57 { break }
+        n=n*10+(stat[i]-48).to_u64()
+    }
+    n
+}
+fn web_memory(pid:u64) -> u64 needs { Sys } {
+    let shared=web_kilobytes(read_file("/proc/$pid/smaps_rollup"),"Pss:")
+    (if shared>0 {shared} else {web_kilobytes(read_file("/proc/$pid/status"),"RssAnon:")})*1024
+}
+fn web_kilobytes(text:str,name:str) -> u64 {
+    for line in text.lines() {
+        if !line.starts_with(name) { continue }
+        return number(cut(line,name.len(),line.len()).replace("kB","").trim())
+    }
+    0
+}
+fn memory_load() -> u32 needs { Sys } {
+    let text=read_file("/proc/meminfo")
+    let all=web_kilobytes(text,"MemTotal:")
+    if all==0 { return 0 }
+    100-(std.num.min(all,web_kilobytes(text,"MemAvailable:"))*100/all).to_u32()
+}

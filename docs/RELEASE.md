@@ -1,4 +1,4 @@
-# Preparing a Windows release
+# Preparing a release
 
 Build the browser in public CI and add the reviewed Chrome distribution on a trusted maintainer machine. This keeps private repositories, signing material and extension files off pull request runners. GitHub Actions has read-only repository permissions. Keep the private project outside this checkout.
 
@@ -10,7 +10,7 @@ Build the browser in public CI and add the reviewed Chrome distribution on a tru
 
 ## Prepare a candidate
 
-To use the exact Windows executable tested by GitHub Actions, run this from the checkout with GitHub CLI installed and authenticated. The command checks the run against your local HEAD and never publishes files.
+To use the exact Windows executable tested by GitHub Actions, run this from the checkout with GitHub CLI installed and authenticated. The command checks the run against your local HEAD, collects the Linux and macOS packages from the same run and never publishes files.
 
 ```powershell
 .\tools\prepare-release.ps1 -RunId 123456789 -Extension 'D:\private\extension\dist\chrome'
@@ -48,4 +48,12 @@ python app/tests/extension_check.py $exe $work ruta
 python app/tests/extension_check.py $exe $work data
 ```
 
-Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled ZIP and its checksum alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.
+## Linux and macOS
+
+These packages contain no extension, so the files that CI has built and tested are the release files. `prepare-release.ps1` takes `VYRE-linux-x64`, `VYRE-linux-arm64` and `VYRE-macos-arm64` from the run of the exact release commit and checks them. Each holds an archive and its SHA-256 file. The version is written in `package.blood` for each system and twice in `app/macos/Info.plist`. `tools/test_package.py` fails if they differ.
+
+The macOS app has an ad hoc signature and is not notarized by Apple, so the first start has to be allowed in System Settings. The Linux program is unsigned.
+
+## Publish
+
+Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP, the Linux and macOS archives and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.

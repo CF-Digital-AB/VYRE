@@ -1,10 +1,11 @@
-"""Build the Windows host, or compile and test VYRE's portable Blood modules."""
+"""Build the browser for this system, or compile and test VYRE's portable Blood modules."""
 import argparse
 import hashlib
 import os
 from pathlib import Path
 import platform
 import shutil
+import struct
 import subprocess
 import tempfile
 import urllib.request
@@ -23,6 +24,8 @@ SDK = "1.0.4402.50"
 NUGET = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK}/microsoft.web.webview2.{SDK}.nupkg"
 SDK_HASH = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
 CORE = ("address", "folders", "past", "plugin", "policy", "settings", "shield", "store", "words")
+WINDOWS_ONLY = ("native", "bridge", "web", "ink", "window", "disk", "extras", "package")
+PLACES = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64", ("Darwin", "arm64"): "macos-arm64"}
 
 
 def fetch(url, expected, path):
@@ -67,9 +70,91 @@ def stage_windows(path):
     return rc.with_name("mt.exe")
 
 
+def stage_unix(path, system):
+    wanted = {"linux": "Linux", "macos": "Darwin"}[system]
+    if (platform.system(), platform.machine().lower()) not in PLACES or platform.system() != wanted:
+        raise SystemExit({"linux": "The Linux browser requires Linux on x64 or ARM64.",
+                          "macos": "The macOS browser requires a Mac with Apple silicon."}[system]
+                         + " Use the core target here.")
+    if system == "linux" and shutil.which("pkg-config") and subprocess.run(["pkg-config", "--exists", "webkit2gtk-4.1"]).returncode:
+        raise SystemExit("WebKitGTK is missing. Install libwebkit2gtk-4.1-dev, or webkit2gtk4.1-devel on Fedora.")
+    for src in (APP / "src").glob("*.blood"):
+        if src.stem not in WINDOWS_ONLY:
+            shutil.copyfile(src, path / src.name)
+    for folder in ("unix", system):
+        for src in (APP / folder).glob("*.blood"):
+            # Everything is one namespace, so a second file with the same name would hide the first.
+            if (path / src.name).exists():
+                raise SystemExit(f"Two source files are called {src.name}")
+            shutil.copyfile(src, path / src.name)
+
+
+def fresh(path):
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+    return path
+
+
+def finish_linux(built, output):
+    # The names of the functions are kept in a file of their own. gdb finds it when it lies next to the program.
+    names, program = fresh(output / "vyre.debug"), fresh(output / "vyre")
+    subprocess.run(["objcopy", "--only-keep-debug", built, names], check=True)
+    subprocess.run(["objcopy", "--strip-all", built, program], check=True)
+    subprocess.run(["objcopy", f"--add-gnu-debuglink={names.name}", program.name], cwd=output, check=True)
+    program.chmod(0o755)
+    return program
+
+
+def icon_pictures(ico):
+    """The PNG pictures in an icon file, by width."""
+    data = ico.read_bytes()
+    out = {}
+    for i in range(struct.unpack_from("<H", data, 4)[0]):
+        size, start = struct.unpack_from("<II", data, 6 + 16 * i + 8)
+        picture = data[start:start + size]
+        if not picture.startswith(b"\x89PNG"):
+            raise SystemExit("vyre.ico has to be saved with PNG pictures")
+        out[struct.unpack_from(">I", picture, 16)[0]] = picture
+    return out
+
+
+def make_icns(temp, out):
+    folder = temp / "vyre.iconset"
+    folder.mkdir()
+    pictures = icon_pictures(APP / "assets/vyre.ico")
+    for size in (16, 32, 128, 256, 512):
+        for scale, mark in ((1, ""), (2, "@2x")):
+            to, wide = folder / f"icon_{size}x{size}{mark}.png", size * scale
+            to.write_bytes(pictures[min(wide, 256)])
+            if wide > 256:
+                subprocess.run(["sips", "-z", str(wide), str(wide), to, "--out", to], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["iconutil", "-c", "icns", folder, "-o", out], check=True)
+
+
+def finish_macos(built, output, temp):
+    app = fresh(output / "VYRE.app")
+    program = app / "Contents/MacOS/VYRE"
+    program.parent.mkdir(parents=True)
+    (app / "Contents/Resources").mkdir()
+    shutil.copyfile(APP / "macos/Info.plist", app / "Contents/Info.plist")
+    make_icns(temp, app / "Contents/Resources/vyre.icns")
+    shutil.copyfile(built, program)
+    program.chmod(0o755)
+    names = built.with_name(built.name + ".dSYM")
+    if names.is_dir():
+        shutil.copytree(names, fresh(output / "VYRE.dSYM"))
+        subprocess.run(["strip", "-S", "-x", program], check=True)
+    # An own signature. Apple silicon runs nothing that is unsigned.
+    subprocess.run(["codesign", "--force", "-s", "-", app], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", app], check=True)
+    return app
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("core", "windows"))
+    parser.add_argument("target", choices=("core", "windows", "linux", "macos"))
     parser.add_argument("--bootstrap", action="store_true", help="Download and verify a temporary Blood toolchain")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="vyre-") as work:
@@ -83,8 +168,10 @@ def main():
         path.mkdir()
         if args.target == "core":
             stage_core(path)
-        else:
+        elif args.target == "windows":
             mt = stage_windows(path)
+        else:
+            stage_unix(path, args.target)
         subprocess.run([compiler, "check", "--all-errors"], cwd=path, check=True)
         subprocess.run([compiler, "test"], cwd=path, check=True)
         if args.target == "windows":
@@ -96,6 +183,13 @@ def main():
             output.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path / "VYRE.exe", output / "VYRE.exe")
             print(output / "VYRE.exe")
+        elif args.target != "core":
+            built = path / ("VYRE" if args.target == "macos" else "vyre")
+            subprocess.run([compiler, "build", "--release", "--opt", "z", "--lto", "full", "--symbols", "-o", built.name],
+                           cwd=path, check=True)
+            output = ROOT / "build" / PLACES[platform.system(), platform.machine().lower()]
+            output.mkdir(parents=True, exist_ok=True)
+            print(finish_macos(built, output, temp) if args.target == "macos" else finish_linux(built, output))
 
 
 if __name__ == "__main__":
