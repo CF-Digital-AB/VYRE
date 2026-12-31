@@ -1,12 +1,54 @@
-"""Runs window suites one after another and repeats their lines as GitHub annotations."""
-import os, subprocess, sys, tempfile
+"""Runs window suites one after another and repeats their lines as GitHub annotations.
+
+The runners are elevated, and WebView2 then ignores the debugging port that the suites need. Each suite therefore gets
+the rights of an ordinary user.
+"""
+import ctypes, ctypes.wintypes as w, os, subprocess, sys, tempfile
+a, k = ctypes.WinDLL('advapi32', use_last_error=True), ctypes.WinDLL('kernel32', use_last_error=True)
+
+
+class Startup(ctypes.Structure):
+    _fields_ = [('cb', w.DWORD), ('a', w.LPWSTR), ('desktop', w.LPWSTR), ('title', w.LPWSTR), ('n', w.DWORD * 8), ('show', w.WORD), ('more', w.WORD), ('p', ctypes.c_void_p), ('io', w.HANDLE * 3)]
+
+
+class Made(ctypes.Structure):
+    _fields_ = [('process', w.HANDLE), ('thread', w.HANDLE), ('pid', w.DWORD), ('tid', w.DWORD)]
+
+
+class Label(ctypes.Structure):
+    _fields_ = [('sid', ctypes.c_void_p), ('flags', w.DWORD)]
+
+
+def need(x):
+    if not x: raise ctypes.WinError(ctypes.get_last_error())
+
+
+def ordinary(command, seconds):
+    """Runs a command as if the user had not chosen to be administrator. Gives back the exit code."""
+    k.GetCurrentProcess.restype = w.HANDLE
+    mine, low, sid = w.HANDLE(), w.HANDLE(), ctypes.c_void_p()
+    need(a.OpenProcessToken(w.HANDLE(k.GetCurrentProcess()), 0xf01ff, ctypes.byref(mine)))
+    need(a.CreateRestrictedToken(mine, 4, 0, None, 0, None, 0, None, ctypes.byref(low)))
+    need(a.ConvertStringSidToSidW('S-1-16-8192', ctypes.byref(sid)))
+    label = Label(sid, 0x20)
+    need(a.SetTokenInformation(low, 25, ctypes.byref(label), ctypes.sizeof(label)))
+    start, made = Startup(), Made(); start.cb = ctypes.sizeof(start)
+    need(a.CreateProcessAsUserW(low, None, ctypes.create_unicode_buffer(command), None, None, False, 0x08000000, None, None, ctypes.byref(start), ctypes.byref(made)))
+    if k.WaitForSingleObject(made.process, int(seconds * 1000)): subprocess.run(['taskkill', '/T', '/F', '/PID', str(made.pid)], capture_output=True)
+    code = w.DWORD(); k.GetExitCodeProcess(made.process, ctypes.byref(code)); return code.value
+
+
+def tell(kind, title, text):
+    print(f"::{kind} title={title}::" + text[-3900:].replace('%', '%25').replace('\r', '').replace('\n', '%0A'), flush=True)
+
+
 exe, bad = os.path.abspath(sys.argv[1]), 0
 for suite in sys.argv[2:]:
     name, *part = suite.split(':'); base = tempfile.mkdtemp(prefix='vyre-'); [os.makedirs(os.path.join(base, d)) for d in ('shots', 'tillagg')]
-    try: r = subprocess.run([sys.executable, '-X', 'utf8', f'app/tests/{name}_check.py', exe, base, *part], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=280); code, text = r.returncode, r.stdout + r.stderr[-1500:]
-    except subprocess.TimeoutExpired as e: code, text = 99, (e.stdout or b'').decode('utf-8', 'replace') + '\nTIMEOUT'
+    log = os.path.join(base, 'log.txt')
+    code = ordinary(f'cmd /s /c ""{sys.executable}" -X utf8 app/tests/{name}_check.py "{exe}" "{base}" {" ".join(part)} > "{log}" 2>&1"', 280)
+    text = open(log, encoding='utf-8', errors='replace').read() if os.path.exists(log) else 'no output'
     print(f'=== {suite}: {code}\n{text}', flush=True); bad += code != 0
-    lines = text.splitlines(); fel = [x for x in lines if not x.startswith('ok')]
-    t = ('\n'.join(fel[-40:]) + f"\n{sum(x.startswith('ok') for x in lines)} ok-rader")[-3900:].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
-    print(f"::{'error' if code else 'notice'} title={suite.replace(':', ' ')} slut {code}::{t}", flush=True)
+    lines = text.splitlines()
+    tell('error' if code else 'notice', f"{suite.replace(':', ' ')} code {code}", '\n'.join([x for x in lines if not x.startswith('ok')][-40:]) + f"\n{sum(x.startswith('ok') for x in lines)} lines ok")
 sys.exit(bad > 0)
