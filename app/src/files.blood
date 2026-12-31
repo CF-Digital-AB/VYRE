@@ -62,7 +62,9 @@ fn write_log(mut b:Browser,log:[Visit]) needs { Sys } {
 }
 fn save_settings(b:Browser) needs { Sys } {
     let f=b.folder.clone()
-    let _=write_file("$f\\installningar.txt",settings_write(b.settings))
+    let path="$f\\installningar.txt"
+    let s=if b.private_mode {without_trace(b.settings,settings_read(read_file(path)))} else {b.settings.clone()}
+    let _=write_file(path,settings_write(s))
 }
 fn save_marks(b:Browser) needs { Sys } {
     let f=b.folder.clone()

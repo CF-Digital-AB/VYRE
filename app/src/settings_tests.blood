@@ -27,6 +27,14 @@ test "the page tells which web engine there is, and what is wrong with it" {
         assert said==[if note.is_empty() {"The web engine that shows the pages"} else {"The web engine has been updated. Restart VYRE."}]
     }
 }
+test "a private window keeps its pauses to itself" {
+    let saved=settings_read("version=2\ntema=ljust\npausade=svt.se a.se\n")
+    let s=saved.clone()
+    s.paused=["svt.se","secret.example"]
+    s.theme="mörkt"
+    let text=settings_write(without_trace(s,saved))
+    assert settings_read(text).paused==["svt.se","a.se"] && settings_read(text).theme=="mörkt" && !text.contains("secret")
+}
 test "the page tells which version and which candidate it is" {
     let n:u64=0
     for r in settings_rows(words_for("sv"),Settings {},[],false) { if r.title==(if CANDIDATE.is_empty() {"VYRE $VERSION"} else {"VYRE $VERSION $CANDIDATE"}) { n=n+1 } }

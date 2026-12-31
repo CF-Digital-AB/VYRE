@@ -37,6 +37,10 @@ fn setting(mut s:Settings,key:str,v:str) -> bool {
     true
 }
 
+// What a private window writes. Which sites it has paused says where the user
+// has been, so the file keeps the ones that it has.
+fn without_trace(s:Settings,saved:Settings) -> Settings { let out=s.clone(); out.paused=saved.paused.clone(); out }
+
 fn switch_row(title:str,note:str,key:str,on:bool) -> Row {
     Row { sort:.Switch, title:title.clone(), note:note.clone(), key:key.clone(), value:if on {"av"} else {"på"}, on }
 }
