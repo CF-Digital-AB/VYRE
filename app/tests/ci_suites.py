@@ -4,7 +4,7 @@ The runners are elevated, and WebView2 then ignores the debugging port that the 
 the rights of an ordinary user.
 """
 import ctypes, ctypes.wintypes as w, os, subprocess, sys, tempfile
-a, k = ctypes.WinDLL('advapi32', use_last_error=True), ctypes.WinDLL('kernel32', use_last_error=True)
+a, k, u = (ctypes.WinDLL(x, use_last_error=True) for x in ('advapi32', 'kernel32', 'user32'))
 
 
 class Startup(ctypes.Structure):
@@ -38,11 +38,23 @@ def ordinary(command, seconds):
     code = w.DWORD(); k.GetExitCodeProcess(made.process, ctypes.byref(code)); return code.value
 
 
+def open_desktop():
+    """Lets an ordinary user draw on the desktop of this session. Gives back the names of the two objects."""
+    u.GetProcessWindowStation.restype = u.GetThreadDesktop.restype = w.HANDLE
+    rights, names = ctypes.create_string_buffer(64), []
+    need(a.InitializeSecurityDescriptor(rights, 1)); need(a.SetSecurityDescriptorDacl(rights, True, None, False))
+    for h in (u.GetProcessWindowStation(), u.GetThreadDesktop(k.GetCurrentThreadId())):
+        name = ctypes.create_unicode_buffer(128); u.GetUserObjectInformationW(w.HANDLE(h), 2, name, 256, None); names.append(name.value)
+        need(u.SetUserObjectSecurity(w.HANDLE(h), ctypes.byref(w.DWORD(4)), rights))
+    return names
+
+
 def tell(kind, title, text):
     print(f"::{kind} title={title}::" + text[-3900:].replace('%', '%25').replace('\r', '').replace('\n', '%0A'), flush=True)
 
 
 exe, bad = os.path.abspath(sys.argv[1]), 0
+tell('notice', 'desktop', ' '.join(open_desktop()))
 for suite in sys.argv[2:]:
     name, *part = suite.split(':'); base = tempfile.mkdtemp(prefix='vyre-'); [os.makedirs(os.path.join(base, d)) for d in ('shots', 'tillagg')]
     log = os.path.join(base, 'log.txt')
