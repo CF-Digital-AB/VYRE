@@ -1,7 +1,7 @@
 namespace vyre
 
 test "every ending is found, and nothing beside it" {
-    for list in [SUFFIXES,SUFFIXES_BELOW,SUFFIXES_NOT] {
+    for list in [SUFFIXES,SUFFIXES_BELOW,SUFFIXES_NOT,SUFFIXES_UNDER] {
         let n:u64=0
         for name in list.lines() {
             n=n+1
@@ -12,5 +12,13 @@ test "every ending is found, and nothing beside it" {
         assert n>0 && !listed(list,"") && !listed(list,"~") && !listed(list,"\n")
     }
     assert listed(SUFFIXES,"github.io") && listed(SUFFIXES,"co.uk") && !listed(SUFFIXES,"github.com") && !listed(SUFFIXES,"github.io\n")
+    for name in SUFFIXES_UNDER.lines() { assert site_of(name)==name && !is_ending(name) }
+    for list in [SUFFIXES,SUFFIXES_BELOW] {
+        for name in list.lines() {
+            let dot=name.find(".") ?? name.len()
+            let above=if list==SUFFIXES {if dot<name.len() {cut(name,dot+1,name.len())} else {""}} else {name.clone()}
+            assert above.is_empty() || is_ending(above) || listed(SUFFIXES_UNDER,site_of(above))
+        }
+    }
     assert listed("a","a") && listed("a\nab\nb","ab") && listed("a\nab\nb","b") && !listed("a\nab\nb","aa") && !listed("","a")
 }

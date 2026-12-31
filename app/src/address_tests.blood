@@ -46,8 +46,24 @@ test "a site is what one owner has" {
     assert site_of("www.xn--85x722f.xn--55qx5d.cn")=="xn--85x722f.xn--55qx5d.cn"
     // Names without a rule, and what is not a name.
     assert site_of("a.b.unknown-ending")=="b.unknown-ending" && site_of("localhost")=="localhost" && site_of("")=="" && site_of(".")=="."
-    assert site_of("127.0.0.1")=="127.0.0.1" && site_of("[::ffff:1.2.3.4]")=="[::ffff:1.2.3.4]" && !is_ending("127.0.0.1") && !is_ending("localhost")
-    assert site_of("www.svt.se.")=="svt.se." && site_of("www.alice.github.io.")=="alice.github.io."
+    assert site_of("127.0.0.1")=="127.0.0.1" && site_of("[::ffff:1.2.3.4]")=="[::ffff:1.2.3.4]" && !is_ending("127.0.0.1") && is_ending("localhost")
+    assert site_of("www.svt.se.")=="svt.se." && site_of("www.alice.github.io.")=="alice.github.io." && is_ending("github.io.") && !is_ending("svt.se.")
+}
+test "a page cannot make a host that takes long" {
+    let dots="."
+    let labels="a."
+    for _i in 0..17 { let d=dots.clone(); dots.push(d); let l=labels.clone(); labels.push(l) }
+    for host in ["a$dots",dots.clone(),labels.clone(),"${labels}se"] {
+        assert host.len()>100000 && site_of(host)==host && pause_name(host)==host && !is_ending(host) && !can_pause("https://$host/")
+    }
+}
+test "a pause is named after what one owner has" {
+    assert pause_name("www.svt.se")=="svt.se" && pause_name("www.alice.github.io")=="alice.github.io" && pause_name("github.io")=="github.io"
+    // Others have sites below these, so only the usual two names belong together.
+    assert pause_name("linode.com")=="linode.com" && pause_name("www.linode.com")=="linode.com" && pause_name("cloud.linode.com")=="cloud.linode.com"
+    assert pause_name("10-0-0-1.ip.nodebalancer.linode.com")=="10-0-0-1.ip.nodebalancer.linode.com" && pause_name("www.kobe.jp")=="www.kobe.jp"
+    assert can_pause("https://www.svt.se/x") && can_pause("http://localhost:3000/") && can_pause("http://127.0.0.1/") && !can_pause("vyre://start") && !can_pause("https:///")
+    assert !can_pause("https://'-alert(1)-'.github.io/") && !can_pause("https://a(b.se/") && !can_pause("http://[::1]/")
 }
 test "addresses are shown without noise" {
     assert display("https://www.svt.se/")=="svt.se"

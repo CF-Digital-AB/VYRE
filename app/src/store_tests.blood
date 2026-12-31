@@ -21,6 +21,8 @@ test "settings survive and unknown values fall back" {
     let r=settings_read(settings_write(s))
     assert r.theme=="mörkt" && r.engine=="duckduckgo" && r.memory=="snål" && !r.shield && r.restore && !r.clock && r.marks && r.downloads=="F:\\Mina filer=1"
     assert r.paused==["svt.se"]
+    // The first four are still names of pauses. A pause on the last two would only work by halves.
+    assert settings_read("pausade=svt.se github.io linode.com sch.uk www.svt.se www.net.de\n").paused==["svt.se","github.io","linode.com","sch.uk"]
     let d=settings_read("tema=rosa\nminne=allt\nspråk=../x\nsök=x\nskräp\npausade='];alert(1)//\n")
     assert d.theme=="auto" && d.memory=="normal" && d.language=="auto" && d.engine=="qwant" && d.shield && d.paused.is_empty()
 }

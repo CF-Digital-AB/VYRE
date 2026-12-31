@@ -137,7 +137,8 @@ fn settings_read(text:str) -> Settings {
         else if key=="pausade" {
             for site in v.split(" ") {
                 let r=rule_of(site)
-                if !r.host.is_empty() && s.paused.len()<200 { s.paused.push(r.host.clone()) }
+                // Older versions saved names that are no longer used, such as "www.net.de".
+                if !r.host.is_empty() && s.paused.len()<200 && pause_name(r.host)==r.host { s.paused.push(r.host.clone()) }
             }
         }
     }
