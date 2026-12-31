@@ -73,11 +73,17 @@ test "no file can be placed outside the folder" {
 test "folders are removed from the inside" {
     assert folders_in(["VYRE.exe","a/b/c.js","a/d.js","e/f.js"])==["a/b","a","e"] && folders_in(["VYRE.exe"]).is_empty()
 }
+test "an older setup program is known as older" {
+    for v in [["0.10.1","0.10.0"],["0.10.0","0.9.12"],["1.0.0","0.99.9 rc.2"],["0.11.0 rc.1","0.10.4"],["0.11.0 rc.3","0.11.0 rc.2"],["0.11.0 rc.10","0.11.0 rc.9"],["0.11.0","0.11.0 rc.4"]] {
+        assert goes_back(v[0],v[1]) && !goes_back(v[1],v[0]) && !goes_back(v[0],v[0]) && !goes_back(v[1],v[1])
+    }
+    assert !goes_back("","0.10.0") && !goes_back("0.10.0","0.10.0 rc.3") && goes_back("0.10.0 rc.4","0.10.0 rc.3") && !goes_back("0.10.0 rc.3","0.10.0")
+}
 test "a link can never give an order" {
     let o=read_order(["--avinstallera","--tyst","--ta-bort-profil"])
-    assert o.remove && o.quiet && o.wipe && !o.desktop
-    let link=read_order(["--adress","http://a.se/","--avinstallera","--tyst","--ta-bort-profil","--packa-upp","C:\\x"])
-    assert !link.remove && !link.quiet && !link.wipe && link.unpack.is_empty()
+    assert o.remove && o.quiet && o.wipe && !o.desktop && !o.older && read_order(["--tyst","--aldre"]).older
+    let link=read_order(["--adress","http://a.se/","--avinstallera","--tyst","--aldre","--ta-bort-profil","--packa-upp","C:\\x"])
+    assert !link.older && !link.remove && !link.quiet && !link.wipe && link.unpack.is_empty()
     let w=read_wish(["--adress","http://a.se/x","--privat","--profil","C:\\x"])
     assert !w.private_mode && w.folder.is_empty() && w.text=="http://a.se/x --privat --profil C:\\x"
     assert read_wish(["--adress"]).text.is_empty() && read_wish(["--adress",r"C:\Mina sidor\å ä ö.html"]).text==r"C:\Mina sidor\å ä ö.html"

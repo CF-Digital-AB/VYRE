@@ -18,6 +18,7 @@ const STILL_OPEN: u32 = 2
 const NOT_WRITTEN: u32 = 3
 const NOT_REGISTERED: u32 = 4
 const GAVE_UP: u32 = 5
+const TOO_OLD: u32 = 6
 const PATIENCE: u64 = 25000
 
 @derive(Copy, Eq)
@@ -378,6 +379,7 @@ fn clean_after(s:Setup) needs { Sys } {
 // ------------------------------------------------------------- Without a window
 fn run_quietly(mut s:Setup) needs { Sys } {
     if s.stage==.Failed { return }
+    if older(s) && !s.order.older { s.result=TOO_OLD; return }
     let start=Sys.ticks()
     while true {
         ask_to_close(mut s)
@@ -394,6 +396,8 @@ const HIGH: i32 = 372
 const EDGE_ROOM: i32 = 32
 fn sx(s:Setup,n:i32) -> i32 { scale(s.dpi,n) }
 fn word(s:Setup,t:str) -> str { say(s.words,t) }
+// A newer VYRE is installed already.
+fn older(s:Setup) -> bool { !s.order.remove && goes_back(s.before,full_version(s.bundle.version)) }
 
 fn setup_title(s:Setup) -> str {
     if s.order.remove {
@@ -403,7 +407,7 @@ fn setup_title(s:Setup) -> str {
     }
     if s.stage==.Done { return word(s,"VYRE är installerat") }
     if s.stage==.Failed { return word(s,"VYRE kunde inte installeras") }
-    word(s,if s.before.is_empty() {"Installera VYRE"} else {"Uppdatera VYRE"})
+    word(s,if s.before.is_empty() {"Installera VYRE"} else if older(s) {"Installera äldre version"} else {"Uppdatera VYRE"})
 }
 fn setup_text(s:Setup) -> str needs { Sys } {
     if s.stage==.Closing { return word(s,"Väntar på att VYRE stängs. Flikarna sparas, utom de privata.") }
@@ -427,6 +431,7 @@ fn setup_text(s:Setup) -> str needs { Sys } {
         return fill(word(s,"Version %1 är klar att använda."),[version])
     }
     if s.before.is_empty() || s.before==version { return fill(word(s,"Version %1. Installeras bara för dig och behöver ingen administratör."),[version]) }
+    if older(s) { return fill(word(s,"Du har version %1, som är nyare än %2. En äldre version kan ha fel som är rättade i den nyare."),[s.before.clone(),version]) }
     fill(word(s,"Version %1 ersätts med %2. Flikar och inställningar finns kvar."),[s.before.clone(),version])
 }
 fn setup_items(s:Setup) -> Vec<Item> needs { Sys } {
@@ -443,7 +448,7 @@ fn setup_items(s:Setup) -> Vec<Item> needs { Sys } {
     let line=HIGH-EDGE_ROOM-38
     let right=WIDE-EDGE_ROOM
     let wide_one:i32=150
-    let first=word(s,if s.stage==.Done {"Starta VYRE"} else if s.stage==.Failed {"Försök igen"} else if s.order.remove {"Avinstallera"} else if s.before.is_empty() {"Installera"} else {"Uppdatera"})
+    let first=word(s,if s.stage==.Done {"Starta VYRE"} else if s.stage==.Failed {"Försök igen"} else if s.order.remove {"Avinstallera"} else if s.before.is_empty() {"Installera"} else if older(s) {"Installera äldre"} else {"Uppdatera"})
     let has_main=s.stage==.Ask || s.stage==.Done && !s.order.remove || s.stage==.Failed && s.result!=BAD_PACKAGE
     if has_main { out.push(Item { key:if s.stage==.Done {KEY_START} else {KEY_GO}, part:.Main, text:first, x:right-wide_one, y:line, w:wide_one, h:38 }) }
     if s.stage!=.Working { out.push(Item { key:KEY_CLOSE, part:.Button, text:word(s,if s.stage==.Done || s.stage==.Failed {"Stäng"} else {"Avbryt"}), x:right-if has_main || s.stage==.Closing {wide_one+12+110} else {110}, y:line, w:110, h:38 }) }
