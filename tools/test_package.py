@@ -116,8 +116,8 @@ class Packaging(unittest.TestCase):
             self.assertEqual(path.with_name(path.name + ".sha256").read_text().split()[1], path.name)
             with tarfile.open(path) as archive:
                 files = {m.name.removeprefix("VYRE/"): m for m in archive}
-                self.assertEqual(set(files), DOCUMENTS | {"vyre", "vyre.desktop", "vyre.png", "QUICKSTART-LINUX.md"})
-                self.assertEqual({n for n, m in files.items() if m.mode & 0o111}, {"vyre"})
+                self.assertEqual(set(files), DOCUMENTS | {"vyre", "install.sh", "vyre.apparmor", "vyre.desktop", "vyre.png", "QUICKSTART-LINUX.md"})
+                self.assertEqual({n for n, m in files.items() if m.mode & 0o111}, {"vyre", "install.sh"})
                 self.assertEqual({(m.uid, m.gid, m.uname, m.gname) for m in files.values()}, {(0, 0, "", "")})
             first = path.read_bytes()
             os.utime(program, (1700000000, 1700000000))

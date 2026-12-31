@@ -414,6 +414,7 @@ fn web_attach(b:Browser,i:u64) needs { Sys } {
 fn prepare_view(b:Browser,_view:u64) needs { Sys } { web_notes(b) }
 // Pages are light or dark as the window is, and the window follows the setting.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
+fn web_worry(_c:u64) -> str { "" }
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
     if !on { web_small(page_in(c,controller)) }
     let _=win_call(controller,"setHidden:",if on {0} else {1})
