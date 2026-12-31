@@ -36,7 +36,7 @@ if part == 'meny':
             if c.value == 'Chrome_RenderWidgetHostHWND' and u.IsWindowVisible(w.HANDLE(h)): out.append(h)
             return True
         u.EnumChildWindows(w.HANDLE(v.hwnd), kind(each), 0); return out[0]
-    q = page(9471, '/ett'); until(lambda: q.js('document.readyState=="complete"')); time.sleep(.8); own = lambda: focus() == v.hwnd; q.js('window.n=0;addEventListener("mousedown",()=>n++);window.k=0;addEventListener("keydown",()=>k++)')
+    q = page(9471, '/ett'); until(lambda: q.js('location.href!="about:blank"&&document.readyState=="complete"')); time.sleep(.8); own = lambda: focus() == v.hwnd; q.js('window.n=0;addEventListener("mousedown",()=>n++);window.k=0;addEventListener("keydown",()=>k++)')
     for name_, opened in (('huvudmenyn', lambda: v.do('menu')), ('flikens meny', lambda: v.hit('flik', 0, 'right', dx=40)), ('mappens meny', lambda: v.hit('mapp', 1, 'right', dx=20))):
         v.do('switch', 0); time.sleep(.4); opened(); until(v.popup, 2); time.sleep(.2); ok(f'{name_} får tangentbordet', own() and bool(v.popup())); time.sleep(1); ok(f'{name_} ligger kvar', own() and bool(v.popup()))
         v.key(0x1b); ok('Esc stänger och sidan får tillbaka det', not v.popup() and until(lambda: not own(), 2))
