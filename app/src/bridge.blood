@@ -30,6 +30,8 @@ const EDIT: u64 = 128
 const BOX: u64 = 136
 // Three areas that move the window, each as left, top, right and bottom.
 const DRAGS: u64 = 144
+// The first number in the version of the web engine.
+const ENGINE: u64 = 192
 // Scratch space for one COM call at a time.
 const TYPES: u64 = 256
 const POINTERS: u64 = 288

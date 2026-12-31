@@ -31,6 +31,7 @@ fn handler_id(kind:u64) -> str {
     if kind==ON_EXTRAS { return "fce16a1c-f107-4601-8b75-fc4940ae25d0" }
     if kind==ON_EXTRA { return "df1aab27-82b9-4ab6-aae8-017a49398c14" }
     if kind==ON_EXTRA_GONE { return "8e41909a-9b18-4bb1-8cdf-930f467a50be" }
+    if kind==ON_NEWER { return "f9a2976e-d34e-44fc-adee-81b6b57ca914" }
     if kind==ON_EXTRA_SET { return "30c186ce-7fad-421f-a3bc-a8eaf071ddb8" }
     if kind==ON_FOCUS { return "05ea24bd-6452-4926-9014-4b82b498135d" }
     "e9710a06-1d1d-49b2-8234-226f35846ae5"
@@ -51,7 +52,14 @@ fn web_start(b:Browser) -> bool needs { Sys } {
     handler_drop(handler)
     hr>=0
 }
-fn web_engine(c:u64,result:u64) -> u64 needs { Sys } { com_as(c,result,ENVIRONMENT) }
+// Windows replaces the engine while VYRE is open, but VYRE keeps the old one
+// until it is started again. The engine tells when that has happened.
+fn web_engine(c:u64,result:u64) -> u64 needs { Sys } {
+    let e=com_as(c,result,ENVIRONMENT)
+    listen(c,e,6,ON_NEWER,0)
+    put64(c+ENGINE,number(field(com_read(c,e,5).split("."),0)))
+    e
+}
 fn web_engine_drop(c:u64,engine:u64) needs { Sys } { com_drop(c,engine) }
 
 // A page has two handles: the controller is its place in the window, the view
@@ -134,7 +142,10 @@ fn web_theme(b:Browser,view:u64) needs { Sys } {
     com_drop(b.core,profile)
 }
 // Something about the engine that the user should know at every start.
-fn web_worry(_c:u64) -> str { "" }
+// WebView2 is updated by Windows, unless something has stopped that. This is
+// the version that VYRE was tested with, and is raised with every release.
+const ENGINE_TESTED: u64 = 159
+fn web_worry(c:u64) -> str needs { Sys } { if far_behind(get64(c+ENGINE),ENGINE_TESTED) {"Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge."} else {""} }
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } { let _=com(c,controller,4,[if on {1} else {0}]) }
 fn web_focus(c:u64,controller:u64) needs { Sys } { let _=com(c,controller,12,[0]) }
 fn web_moved(c:u64,controller:u64) needs { Sys } { let _=com(c,controller,23,[]) }
@@ -214,7 +225,12 @@ fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
 
 // ------------------------------------------------------------- What events carry
 fn web_loaded(c:u64,e:Event) -> bool needs { Sys } { e.held==0 && e.c!=0 && com_int(c,e.c,3)!=0 }
-fn web_word(c:u64,e:Event) -> str needs { Sys } { if e.c==0 {""} else {com_read(c,e.c,5)} }
+// What a page says to VYRE, or what the engine is called when it has started.
+fn web_word(c:u64,e:Event) -> str needs { Sys } {
+    if e.c==0 { return "" }
+    let s=com_read(c,e.c,5)
+    if e.a%256==ON_ENGINE && !s.is_empty() {"WebView2 $s"} else {s}
+}
 // 0 when the whole engine has stopped, 1 when only the page has.
 fn web_crash(c:u64,e:Event) -> i32 needs { Sys } { if e.c==0 {-1} else {com_int(c,e.c,3)} }
 // WebView2 asks the user itself. A page with a camera or a microphone stays.

@@ -18,6 +18,18 @@ test "the default browser is shown only when it is known" {
         assert k==n/2
     }
 }
+test "the page tells which web engine there is, and what is wrong with it" {
+    let w=words_for("en")
+    for r in settings_rows(w,Settings {},[],false) { assert !r.title.contains("WebView2") }
+    for note in ["","Webbmotorn är uppdaterad. Starta om VYRE."] {
+        let said:Vec<str> = []
+        for r in settings_rows(w,Settings {},[],false,true,0,"WebView2 159.0.4402.78",note) { if r.title=="WebView2 159.0.4402.78" { said.push(r.note.clone()) } }
+        assert said==[if note.is_empty() {"The web engine that shows the pages"} else {"The web engine has been updated. Restart VYRE."}]
+    }
+}
+test "an engine is old when it is more than four versions behind" {
+    assert far_behind(154,159) && far_behind(120,159) && !far_behind(155,159) && !far_behind(159,159) && !far_behind(200,159) && !far_behind(0,159)
+}
 test "one search engine is chosen and Qwant comes first" {
     let titles:Vec<str> = []
     let on:Vec<str> = []

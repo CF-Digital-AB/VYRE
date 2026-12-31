@@ -69,6 +69,10 @@ VYRE uses the list to tell which sites belong to different people, such as those
 python tools/suffixes.py 'D:\lists\public_suffix_list.dat'
 ```
 
+## Note the web engine that was tested
+
+VYRE warns when WebView2 is more than four versions older than the one it was released with. Settings shows the version under About. Write its first number in `ENGINE_TESTED` in `app/src/web.blood` before a release.
+
 ## Test the extracted ZIP
 
 Use a fresh scratch directory and synthetic credentials. These tests run a local page, simulate HTTPS responses and check vault retention. The second test deletes its own synthetic vault.

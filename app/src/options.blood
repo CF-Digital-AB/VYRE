@@ -5,7 +5,7 @@ namespace vyre
 fn on_past(b:Browser) -> bool { b.current<b.tabs.len() && b.tabs[b.current].url==PAST }
 // Both pages are lists of rows and share everything that is about rows.
 fn on_list(b:Browser) -> bool { b.current<b.tabs.len() && (b.tabs[b.current].url==SETUP || b.tabs[b.current].url==PAST) }
-fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS,b.usual.state)} }
+fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS,b.usual.state,b.engine,b.engine_note)} }
 fn setup_width(b:Browser) -> i32 { page_column(page_width(b)*96/b.dpi) }
 fn setup_room(b:Browser) -> i32 { (b.h-bar_height(b))*96/b.dpi }
 fn setup_left(b:Browser) -> i32 { page_left(b)+(page_width(b)-px(b,setup_width(b)))/2 }

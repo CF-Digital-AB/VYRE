@@ -100,6 +100,8 @@ struct Browser {
     environment:u64=0
     starting:bool=false
     engine_failed:bool=false
+    engine:str=""         // its name and version, when it says so
+    engine_note:str=""    // what the user should know about it
     patterns:Vec<u64> =[]
     orphans:Vec<Orphan> =[]
     script:u64=0

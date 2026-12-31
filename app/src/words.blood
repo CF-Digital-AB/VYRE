@@ -91,6 +91,9 @@ Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar.|What 
 Rensa webbdata|Clear web data|清除网站数据|Hapus data web
 Kakor, inloggningar och cache är raderade|Cookies, sign-ins and cache have been deleted|Cookie、登录状态和缓存已删除|Cookie, login, dan cache telah dihapus
 Webbmotorn startades om|The web engine was restarted|网页引擎已重新启动|Mesin web dimulai ulang
+Webbmotorn är uppdaterad. Starta om VYRE.|The web engine has been updated. Restart VYRE.|网页引擎已更新，请重新启动 VYRE。|Mesin web telah diperbarui. Mulai ulang VYRE.
+Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge.|The web engine is out of date. Update Windows and Microsoft Edge.|网页引擎版本过旧，请更新 Windows 和 Microsoft Edge。|Mesin web sudah usang. Perbarui Windows dan Microsoft Edge.
+Webbmotorn som visar sidorna|The web engine that shows the pages|用于显示网页的引擎|Mesin web yang menampilkan halaman
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
 VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
 Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extension that VYRE can use|该文件夹中没有 VYRE 可用的扩展|Folder tidak berisi ekstensi yang dapat digunakan VYRE

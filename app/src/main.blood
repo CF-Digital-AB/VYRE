@@ -589,6 +589,12 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     let kind=e.a%256
     let id=e.a/256
     if kind==ON_ENGINE { engine_ready(mut b,e.b.to_u32().to_i32(),e.c); return }
+    if kind==ON_NEWER {
+        b.engine_note="Webbmotorn är uppdaterad. Starta om VYRE."
+        tell(mut b,tr(b,b.engine_note))
+        redraw(b)
+        return
+    }
     if id==BOX_ID && (kind<ON_EXTRAS || kind==ON_SCRIPT) { on_box(mut b,kind,e); return }
     if kind==ON_VIEW {
         view_ready(mut b,id,(e.b%4294967296).to_u32().to_i32(),e.c)
