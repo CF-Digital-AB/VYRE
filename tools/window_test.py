@@ -551,6 +551,8 @@ class Test:
         self.system, self.program, self.folder = system, program, folder
         self.profile, self.downloads = folder / "profil", folder / "downloads"
         self.profile.mkdir()
+        # As if it was made by hand. VYRE closes it to others.
+        self.profile.chmod(0o755)
         self.downloads.mkdir()
         self.site = Site(folder)
         self.desk = X11() if system == "linux" else Mac()
@@ -775,6 +777,8 @@ def check_start(t):
     t.ok("the address on the command line opens", until(lambda: t.site.count("/ett"), 10))
     s = t.when(lambda s: s.now["title"] == "Ett" and not s.now["loading"], 10)
     t.ok("the page loads and its title arrives", s and s.now["life"] == "awake", "" if s else "\n" + str(t.state()))
+    mode = t.profile.stat().st_mode & 0o777
+    t.ok("only the user can look into the profile", mode == 0o700, oct(mode))
     name = until(lambda: (lambda n: n if "Ett" in n else "")(t.desk.name()), 2) or t.desk.name()
     t.ok("the window has the title of the page", "Ett" in name, name)
     t.ok("the icon of the page arrives", t.when(lambda s: s.now["icon"], 4))

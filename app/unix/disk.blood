@@ -77,6 +77,13 @@ fn make_folder(path:str) needs { Sys } {
         raw_drop(p)
     }
 }
+// A folder that was there before VYRE may be open to others, and make_folder
+// leaves it as it is.
+fn shut_folder(path:str) needs { Sys } {
+    let p=raw_text(disk_path(path))
+    let _=Sys.set_mode(p,0x1c0)
+    raw_drop(p)
+}
 fn from_system(name:str) -> str needs { Sys } {
     let p=raw_text(name)
     let s=text_at(Sys.setting(p))

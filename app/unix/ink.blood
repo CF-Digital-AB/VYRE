@@ -80,7 +80,12 @@ fn make_fonts(mut b:Browser) needs { Sys } {
         icon:typeface(b.core,scale(d,16),400), tiny:typeface(b.core,scale(d,12),400), big:typeface(b.core,scale(d,68),300), name:typeface(b.core,scale(d,17),400), title:typeface(b.core,scale(d,28),600)
     }
 }
-fn ink_start(mut b:Browser) needs { Sys } { b.plus=0 }
+// Comes right after the folder of the profile has been made, before anything is
+// read or written there.
+fn ink_start(mut b:Browser) needs { Sys } {
+    b.plus=0
+    shut_folder(b.folder)
+}
 fn ink_stop(_b:Browser) needs { Sys } {}
 
 // Draws the parts of the window that have changed onto its pad. The toolkit
