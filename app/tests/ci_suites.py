@@ -32,6 +32,8 @@ def ordinary(command, seconds):
     need(a.ConvertStringSidToSidW('S-1-16-8192', ctypes.byref(sid)))
     label = Label(sid, 0x20)
     need(a.SetTokenInformation(low, 25, ctypes.byref(label), ctypes.sizeof(label)))
+    # What an administrator makes belongs to the administrators. Without this the new program cannot open its own objects.
+    need(a.SetTokenInformation(low, 6, ctypes.byref(ctypes.c_void_p()), ctypes.sizeof(ctypes.c_void_p)))
     start, made = Startup(), Made(); start.cb = ctypes.sizeof(start)
     need(a.CreateProcessAsUserW(low, None, ctypes.create_unicode_buffer(command), None, None, False, 0x08000000, None, None, ctypes.byref(start), ctypes.byref(made)))
     if k.WaitForSingleObject(made.process, int(seconds * 1000)): subprocess.run(['taskkill', '/T', '/F', '/PID', str(made.pid)], capture_output=True)
