@@ -349,7 +349,8 @@ fn memory_load() -> u32 needs { Sys } {
 // storage, workers, files and WebSQL.
 const WIPE_KINDS: u64 = 0xbf4d
 // The engine keeps a list of its own of what has been visited (0x1000) and
-// downloaded (0x200). VYRE has no use for it, so all of it goes.
+// downloaded (0x200). VYRE has no use for it, so all of it goes. The pages then
+// also lose their lists for back and forward, except for what they show.
 fn forget_view(b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let profile=com_object(c,b.tabs[i].view,105)

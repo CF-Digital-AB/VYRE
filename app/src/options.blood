@@ -109,6 +109,7 @@ fn set_choice(mut b:Browser,key:str,value:str) needs { Sys } {
     if key=="tema" { apply_theme(mut b) }
     else if key=="flikar" { b.first=0; relayout(mut b) }
     else if key=="shield" { renew_pages(mut b) }
+    else if key=="återställ" { save_session(mut b) }
     else if key=="språk" { learn_words(mut b); show_title(b) }
     else if key=="hämtningar" || key=="formulär" { for i in 0..b.tabs.len() { if b.tabs[i].view!=0 { prepare_view(b,b.tabs[i].view) } } }
     redraw(b)
@@ -178,9 +179,10 @@ fn use_past(mut b:Browser,r:Row,choice:u64) needs { Sys } {
         return
     }
     let day=number(r.key)
+    let log=read_log(mut b)
     let left:Vec<Visit> = []
-    for v in read_log(mut b) { if v.url!=r.value || day_of(moment(v.when))!=day { left.push(v.clone()) } }
-    forget(mut b,left)
+    for v in log { if v.url!=r.value || day_of(moment(v.when))!=day { left.push(v.clone()) } }
+    forget(mut b,log,left)
 }
 fn forget_span(mut b:Browser,id:str) needs { Sys } {
     let log=read_log(mut b)
@@ -196,11 +198,13 @@ fn forget_span(mut b:Browser,id:str) needs { Sys } {
     let kept:Vec<Kept> = []
     if back!=0 { for t in b.closed { if !gone.contains(t.url) { kept.push(t.clone()) } } }
     b.closed=kept
-    forget(mut b,left)
+    forget(mut b,log,left)
     tell(mut b,tr(b,"Historiken är raderad"))
 }
-fn forget(mut b:Browser,left:[Visit]) needs { Sys } {
+fn forget(mut b:Browser,log:[Visit],left:[Visit]) needs { Sys } {
     write_log(mut b,left)
+    forget_trails(mut b,log,left)
+    save_anew(mut b)
     if on_past(b) {
         b.focus=-1
         load_past(mut b)

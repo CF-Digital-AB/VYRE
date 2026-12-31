@@ -1,0 +1,25 @@
+namespace vyre
+
+fn sample_way() -> Kept { Kept { url:"https://c.se", at:2, trail:["https://a.se","https://b.se","https://c.se","https://a.se","https://d.se"] } }
+test "cleared addresses leave the way to a tab and the page stays" {
+    let k=sample_way()
+    let one=leave_out(k,set_of(["https://a.se"]))
+    assert one.trail==["https://b.se","https://c.se","https://d.se"] && one.at==1 && one.url==k.url
+    let all=leave_out(k,set_of(k.trail))
+    assert all.trail==["https://c.se"] && all.at==0
+    let none:Vec<str> = []
+    assert leave_out(k,set_of(none)).trail==k.trail && leave_out(Kept { url:"https://a.se" },set_of(["https://a.se"])).trail.is_empty()
+    let s=session_write(Session { tabs:[all] })
+    assert !s.contains("a.se") && s.contains("https://c.se") && session_read(s).tabs[0].trail==["https://c.se"]
+}
+test "only what the history no longer has is cleared" {
+    let old=Visit { url:"https://a.se", title:"", when:1000 }
+    let log=[Visit { url:"https://a.se", title:"", when:9000 },Visit { url:"https://b.se", title:"", when:8000 },old.clone()]
+    let trails=["https://a.se","https://b.se","file:///C:/x.html",START]
+    let gone=cleared(log,[old],trails)
+    assert gone.contains("https://b.se") && !gone.contains("https://a.se") && !gone.contains("file:///C:/x.html")
+    // Nothing is left, so what never was among the visits goes as well.
+    let nothing:Vec<Visit> = []
+    let all=cleared(log,nothing,trails)
+    assert all.contains("https://a.se") && all.contains("https://b.se") && all.contains("file:///C:/x.html") && !all.contains(START)
+}

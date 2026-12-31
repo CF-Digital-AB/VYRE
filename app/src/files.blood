@@ -75,11 +75,68 @@ fn save_session(mut b:Browser) needs { Sys } {
     b.changed=false
     if b.private_mode { return }
     let f=b.folder.clone()
+    // Tabs that will not be opened again are not written either.
+    if !b.settings.restore { drop_tabs(f,true); flush_visits(mut b); return }
     let s=Session { active:b.current }
-    for t in b.tabs { s.tabs.push(keep_tab(t)) }
+    let gone=set_of(b.forgotten)
+    for t in b.tabs { s.tabs.push(leave_out(keep_tab(t),gone)) }
     s.folders=b.folders.clone()
     if !write_quickly("$f\\flikar.txt",session_write(s)) { touch(mut b) }
     flush_visits(mut b)
+}
+fn drop_tabs(f:str,all:bool) needs { Sys } {
+    for end in [".ny",".gammal"] { drop_file("$f\\flikar.txt$end") }
+    if all { drop_file("$f\\flikar.txt") }
+}
+// After something has been cleared. The older copies still have it, and so has
+// the file itself if it could not be written.
+fn save_anew(mut b:Browser) needs { Sys } {
+    if b.private_mode { return }
+    save_session(mut b)
+    drop_tabs(b.folder,b.changed)
+}
+fn set_of(list:[str]) -> Set<str> { let out:Set<str> = Set.new(); for s in list { let _=out.insert(s.clone()) }; out }
+fn without(urls:[str],gone:Set<str>) -> Vec<str> { let out:Vec<str> = []; for u in urls { if !gone.contains(u) { out.push(u.clone()) } }; out }
+// The way to a tab without the addresses in `gone`. The page it shows stays.
+fn leave_out(k:Kept,gone:Set<str>) -> Kept {
+    if gone.is_empty() || k.at>=k.trail.len() { return k.clone() }
+    let out=k.clone()
+    out.trail=without(k.trail[0..k.at],gone)
+    out.at=out.trail.len()
+    out.trail.push(k.trail[k.at].clone())
+    for u in without(k.trail[k.at+1..k.trail.len()],gone) { out.trail.push(u.clone()) }
+    out
+}
+// The addresses that go when `left` is what remains of the visits in `log`.
+// When nothing remains, all that is on the way to a tab goes, also what was
+// never written among the visits.
+fn cleared(log:[Visit],left:[Visit],trails:[str]) -> Set<str> {
+    let still:Set<str> = Set.new()
+    for v in left { let _=still.insert(v.url.clone()) }
+    let out:Set<str> = Set.new()
+    for v in log { if !still.contains(v.url) { let _=out.insert(v.url.clone()) } }
+    if left.is_empty() { for u in trails { if !own_page(u) { let _=out.insert(u.clone()) } } }
+    out
+}
+// The way back and forward in a tab is history too. WebKit can not be told to
+// forget its part of it, so what has been cleared is left out of the file for
+// as long as VYRE is open.
+fn forget_trails(mut b:Browser,log:[Visit],left:[Visit]) needs { Sys } {
+    let trails:Vec<str> = []
+    for t in b.tabs { for u in full_trail(t).urls { trails.push(u.clone()) } }
+    let gone=cleared(log,left,trails)
+    let known=set_of(b.forgotten)
+    for u in trails { if gone.contains(u) && known.insert(u.clone()) { b.forgotten.push(u.clone()) } }
+    for i in 0..b.tabs.len() {
+        let k=keep_tab(b.tabs[i])
+        if leave_out(k,gone).trail.len()==k.trail.len() { continue }
+        b.tabs[i].before=without(b.tabs[i].before,gone)
+        b.tabs[i].after=without(b.tabs[i].after,gone)
+        b.tabs[i].seen=Trail {}
+        b.tabs[i].can_back=false
+        b.tabs[i].can_forward=false
+    }
+    for i in 0..b.closed.len() { b.closed[i]=leave_out(b.closed[i],gone) }
 }
 fn flush_visits(mut b:Browser) needs { Sys } {
     if b.private_mode || b.fresh.is_empty() { return }
@@ -90,6 +147,7 @@ fn flush_visits(mut b:Browser) needs { Sys } {
     append_file("$f\\historik.txt",lines)
 }
 fn remember(mut b:Browser,url:str,title:str) needs { Sys } {
+    if b.forgotten.contains(url) { b.forgotten=without(b.forgotten,set_of([url.clone()])) }
     if b.private_mode || !is_web(url) { return }
     let when=now_seconds()
     for i in 0..std.num.min(b.visits.len(),500) {
