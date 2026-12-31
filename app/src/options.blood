@@ -81,6 +81,7 @@ fn use_item(mut b:Browser,n:u64) needs { Sys } {
     else if r.key=="mapp" { ask_add(mut b) }
     else if r.key=="standard" { choose_default(mut b) }
     else if r.key=="cfnote" { open_new(mut b,NOTE_APP); return }
+    else if r.key=="nyare" { open_new(mut b,RELEASES); return }
     else if r.key=="tillägg" { switch_extra(mut b,number(r.value)) }
     else if r.key=="hämtningar" {
         let to=choose_folder(b,tr(b,"Välj mappen för nedladdade filer"))

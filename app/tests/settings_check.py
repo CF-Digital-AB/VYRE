@@ -66,7 +66,9 @@ if part == 'cfnote':
     v.click(x - 30, y + high // 2); time.sleep(.5); ok('texten bredvid är ingen länk', ('cfnote', 0) in v.places(), v.title())
     v.click(x + wide // 2, y + high // 2); ok('länken på startsidan öppnar CF Note', until(lambda: v.title().startswith('CF Note'), 12), v.title()); p = page(port, 'cfnote.app'); ok('rätt adress över https', p.js('location.origin') == 'https://www.cfnote.app', p.js('location.href')); time.sleep(1.5); v.shot(shots + r'\cfnote-sida.png')
     v.do('new'); time.sleep(.5); v.key(0x1b, v.edit()); time.sleep(.3); [u.PostMessageW(w.HANDLE(v.hwnd), m, 0, pt(wide // 2)) for m in (0x207, 0x208)]; ok('mittenknappen öppnar i en flik bakom', until(lambda: len([k for k in v.places() if k[0] == 'flik']) == 3, 4) and ('cfnote', 0) in v.places())
-    v.do('setup'); pick(v, 'cfnote', ''); ok('knappen under Om öppnar en ny flik', until(lambda: v.title().startswith('CF Note'), 12) and len([k for k in v.places() if k[0] == 'flik']) == 4, v.title()); v.close(); finish()
+    v.do('setup'); pick(v, 'cfnote', ''); ok('knappen under Om öppnar en ny flik', until(lambda: v.title().startswith('CF Note'), 12) and len([k for k in v.places() if k[0] == 'flik']) == 4, v.title())
+    before = [x['url'] for x in pages(port)]; ok('VYRE letar inte själv efter nya versioner', not any('github.com' in x for x in before), before)
+    v.do('setup'); pick(v, 'nyare', ''); ok('knappen under Om öppnar sidan med nya versioner', until(lambda: any(x['url'].startswith('https://github.com/CF-Digital-AB/VYRE/releases') for x in pages(port)), 15) and len([k for k in v.places() if k[0] == 'flik']) == 5, v.title()); v.close(); finish()
 
 if part == 'sok':
     names = dict(qwant='qwant.com', duckduckgo='duckduckgo.com', google='google.com', bing='bing.com', yahoo='yahoo.com')

@@ -27,6 +27,13 @@ test "the page tells which web engine there is, and what is wrong with it" {
         assert said==[if note.is_empty() {"The web engine that shows the pages"} else {"The web engine has been updated. Restart VYRE."}]
     }
 }
+test "the page has one way to newer versions of VYRE" {
+    for private_mode in [false,true] {
+        let n:u64=0
+        for r in settings_rows(words_for("sv"),Settings {},[],private_mode) { if r.key=="nyare" { assert r.sort==.Press; n=n+1 } }
+        assert n==1 && is_web(RELEASES)
+    }
+}
 test "an engine is old when it is more than four versions behind" {
     assert far_behind(154,159) && far_behind(120,159) && !far_behind(155,159) && !far_behind(159,159) && !far_behind(200,159) && !far_behind(0,159)
 }
