@@ -31,6 +31,8 @@ VYRE is a browser for Windows, Linux and macOS by **CF Digital AB**. [Blood](htt
 
 VYRE itself sends no usage statistics. History, favorites and settings are plain text files on your computer.
 
+On Windows the web engine does contact Microsoft. Microsoft Defender SmartScreen is on and warns about dangerous pages and files. To do that it sends addresses that it does not know, and details of the files you download, to Microsoft. WebView2 also sends diagnostic data and crash reports. Read [what WebView2 sends](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) and [Microsoft's privacy statement](https://aka.ms/privacy).
+
 ## Install
 
 Get the file for your system from [Releases](https://github.com/CF-Digital-AB/VYRE/releases). Release candidates are marked **Pre-release**.
