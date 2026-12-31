@@ -2,6 +2,7 @@
 import base64
 import configparser
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -17,6 +19,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import ci
 import ci_report
 import package
 
@@ -30,6 +33,22 @@ def zip_folder(folder, name):
             entry = zipfile.ZipInfo(path.relative_to(folder.parent).as_posix())
             entry.external_attr = (0o755 if path.name == "VYRE" else 0o644) << 16
             z.writestr(entry, path.read_bytes())
+
+
+def windows_program(library=b"KERNEL32.dll"):
+    """The least that counts as a Windows program: one part with a list of imports and a load configuration."""
+    head = bytearray(0x200)
+    head[:2], head[60:64], head[64:68] = b"MZ", struct.pack("<I", 64), b"PE\0\0"
+    struct.pack_into("<HH", head, 68, 0x8664, 1)
+    struct.pack_into("<H", head, 84, 240)
+    struct.pack_into("<I", head, 88 + 112 + 8, 0x1000)
+    struct.pack_into("<I", head, 88 + 112 + 80, 0x1040)
+    struct.pack_into("<8sIIII", head, 88 + 240, b".rdata", 0x200, 0x1000, 0x200, 0x200)
+    part = bytearray(0x200)
+    struct.pack_into("<I", part, 12, 0x1100)
+    struct.pack_into("<I", part, 0x40, 112)
+    part[0x100:0x100 + len(library)] = library
+    return bytes(head + part)
 
 
 class Packaging(unittest.TestCase):
@@ -93,6 +112,68 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             package.bundle(self.exe, self.root / "missing", self.root)
         self.assertFalse(list(self.root.glob("*.zip")))
+
+    # --------------------------------------------------------- The setup program
+    def read_setup(self, data):
+        """Reads a setup program the way app/src/bundle.blood does."""
+        at = package.program_end(data)
+        self.assertEqual(data[at:at + 16], b"VYRE-PAKET-1\r\n\0\0")
+        size, digest = struct.unpack_from("<Q32s", data, at + 16)
+        at += 56
+        index = data[at:at + size]
+        self.assertEqual(hashlib.sha256(index).digest(), digest)
+        at += size
+        first, *lines = index.decode("ascii").splitlines()
+        files = {}
+        for line in lines:
+            digest, size, rel = line.split(" ")
+            files[rel] = data[at:at + int(size)]
+            self.assertEqual(hashlib.sha256(files[rel]).hexdigest(), digest)
+            at += int(size)
+        self.assertEqual(at, len(data))
+        return first, files
+
+    def test_setup_has_the_files_of_the_zip(self):
+        self.exe.write_bytes(windows_program())
+        pin = self.root / "pin"
+        pin.write_text(package.fingerprint(package.extension_files(self.dist)))
+        with patch.object(package, "PIN", pin):
+            for extension, edition in ((None, "-developer"), (self.dist, "")):
+                path = package.bundle_setup(self.exe, extension, self.root)
+                self.assertEqual(path.name, f"VYRE-{package.version_of('src')}-windows-x64{edition}-setup.exe")
+                self.assertEqual(path.with_name(path.name + ".sha256").read_text().split(),
+                                 [hashlib.sha256(path.read_bytes()).hexdigest(), path.name])
+                first, files = self.read_setup(path.read_bytes())
+                self.assertEqual(first, "VYRE " + package.version_of("src"))
+                self.assertEqual(next(iter(files)), "VYRE.exe")
+                with zipfile.ZipFile(package.bundle(self.exe, extension, self.root)) as z:
+                    self.assertEqual(files, {n.removeprefix("VYRE/"): z.read(n) for n in z.namelist()})
+                self.assertEqual(any("tillagg" in n for n in files), extension is not None)
+                self.assertEqual(path.read_bytes(), package.bundle_setup(self.exe, extension, self.root).read_bytes())
+            (self.dist / "worker.js").write_text("changed")
+            with self.assertRaises(ValueError):
+                package.bundle_setup(self.exe, self.dist, self.root)
+
+    def test_setup_refuses_other_programs_and_names(self):
+        for data in (b"MZ test stub", b"\x7fELF".ljust(100, b"\0"), windows_program() + b"more"):
+            self.exe.write_bytes(data)
+            with self.assertRaises(ValueError):
+                package.bundle_setup(self.exe, None, self.root)
+        self.assertFalse(list(self.root.glob("*-setup.exe")))
+        for name in ("../a", "/a", "a\\b", "C:/a", ".hidden", "a/.b", "a b", "a.", "a/", "a//b", "a/../b", "\u00e5.txt"):
+            with self.assertRaises(ValueError):
+                package.setup_bytes(windows_program(), {"VYRE.exe": b"", name: b""}, "0.0.1")
+
+    def test_program_loads_only_from_windows(self):
+        self.exe.write_bytes(windows_program())
+        ci.finish_windows(self.exe)
+        changed = self.exe.read_bytes()
+        self.assertEqual(struct.unpack_from("<H", changed, 0x240 + 78)[0], 0x800)
+        self.assertEqual(sum(a != b for a, b in zip(changed, windows_program())), 1)
+        for library in (b"VCRUNTIME140.dll", b"msvcp140.dll"):
+            self.exe.write_bytes(windows_program(library))
+            with self.assertRaises(SystemExit):
+                ci.finish_windows(self.exe)
 
     # --------------------------------------------------------- Linux and macOS
     def linux_program(self, machine=0x3e):

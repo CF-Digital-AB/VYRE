@@ -5,7 +5,7 @@ namespace vyre
 fn on_past(b:Browser) -> bool { b.current<b.tabs.len() && b.tabs[b.current].url==PAST }
 // Both pages are lists of rows and share everything that is about rows.
 fn on_list(b:Browser) -> bool { b.current<b.tabs.len() && (b.tabs[b.current].url==SETUP || b.tabs[b.current].url==PAST) }
-fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS)} }
+fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS,b.usual.state)} }
 fn setup_width(b:Browser) -> i32 { page_column(page_width(b)*96/b.dpi) }
 fn setup_room(b:Browser) -> i32 { (b.h-bar_height(b))*96/b.dpi }
 fn setup_left(b:Browser) -> i32 { page_left(b)+(page_width(b)-px(b,setup_width(b)))/2 }
@@ -79,6 +79,7 @@ fn use_item(mut b:Browser,n:u64) needs { Sys } {
     if r.key=="historik" { open_own(mut b,PAST); return }
     else if r.key=="webbdata" { command(mut b,DO_WIPE,0) }
     else if r.key=="mapp" { ask_add(mut b) }
+    else if r.key=="standard" { choose_default(mut b) }
     else if r.key=="cfnote" { open_new(mut b,NOTE_APP); return }
     else if r.key=="tillägg" { switch_extra(mut b,number(r.value)) }
     else if r.key=="hämtningar" {

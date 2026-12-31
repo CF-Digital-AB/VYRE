@@ -1,0 +1,656 @@
+namespace vyre
+
+// The setup program and the uninstaller. Both are VYRE.exe itself: it installs
+// when it carries a package (see bundle.blood), and it removes itself when it is
+// started with --avinstallera. Everything is for the current user, so Windows
+// never asks for an administrator.
+//
+// Nothing is written until the whole package has been checked. The new files are
+// first placed in a folder of their own and read back. Only what is on the list
+// of installed files is ever removed.
+const UNINSTALL: str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\VYRE"
+const HOME_PAGE: str = "https://github.com/CF-Digital-AB/VYRE"
+
+// How it went. Silent mode gives the number as its exit code.
+const WENT_WELL: u32 = 0
+const BAD_PACKAGE: u32 = 1
+const STILL_OPEN: u32 = 2
+const NOT_WRITTEN: u32 = 3
+const NOT_REGISTERED: u32 = 4
+const GAVE_UP: u32 = 5
+const PATIENCE: u64 = 25000
+
+@derive(Copy, Eq)
+enum Stage { Ask, Closing, Working, Done, Failed }
+@derive(Copy, Eq)
+enum Part { Check, Button, Main }
+struct Item { key:u64, part:Part, text:str, note:str="", on:bool=false, x:i32, y:i32, w:i32, h:i32 }
+const KEY_DEFAULT: u64 = 1
+const KEY_DESKTOP: u64 = 2
+const KEY_WIPE: u64 = 3
+const KEY_GO: u64 = 10
+const KEY_CLOSE: u64 = 11
+const KEY_START: u64 = 12
+
+struct Setup {
+    core:u64=0
+    hwnd:u64=0
+    dpi:i32=96
+    dark:bool=false
+    words:Map<str,str>
+    fonts:Fonts=Fonts {}
+    plus:u64=0
+    order:Order=Order {}
+    stage:Stage=.Ask
+    own:str=""            // this program
+    folder:str=""         // where VYRE is or will be
+    before:str=""         // the version that is already there
+    usual:bool=false      // VYRE is the default browser
+    choose:bool=false     // the user wants it to be
+    data:Vec<u8> =[]
+    bundle:Bundle=Bundle {}
+    asked:Vec<u64> =[]    // the windows that have been asked to close
+    ending:Vec<u64> =[]   // the programs that they belong to
+    since:u64=0
+    percent:i32=0
+    result:u32=0
+    focus:u64=0
+    ring:bool=false       // the keyboard is used, so show where it is
+    over:u64=0
+    pressed:u64=0
+    away:str=""           // this program after it has been moved out of the folder
+    done:bool=false
+}
+
+fn local_folder() -> str needs { Sys } {
+    let v:[u16;260]=[0;260]
+    let _=Sys.folder(0,28,0,0,mut v)
+    narrow(v)
+}
+fn known_folder(id:i32) -> str needs { Sys } {
+    let v:[u16;260]=[0;260]
+    let _=Sys.folder(0,id,0,0,mut v)
+    narrow(v)
+}
+fn install_folder() -> str needs { Sys } { let f=local_folder(); "$f\\Programs\\VYRE" }
+fn folder_of(path:str) -> str { let p=path.split("\\"); let n=p[p.len()-1].len()+1; if n>path.len() {""} else {cut(path,0,path.len()-n)} }
+
+// Looks at the first bytes only, as this is done every time VYRE starts.
+fn carries_package(exe:str) -> bool needs { Sys } {
+    let at=program_end(read_bytes(exe,4096))
+    if at==0 { return false }
+    let h=Sys.open(wide(exe),0x80000000,7,0,3,0x80,0)
+    if h==std.u64.MAX { return false }
+    let head:Vec<u8> = Vec.filled(16,0)
+    let done:u32=0
+    let ok=Sys.seek(h,at.to_i64(),0,0)!=0 && Sys.read(h,mut head,16,mut done,0)!=0 && done==16
+    let _=Sys.close(h)
+    ok && marked(head,0)
+}
+// True when this start was about installing or removing VYRE.
+fn setup_started(args:[str]) -> bool needs { Sys } {
+    let order=read_order(args)
+    if args.len()>0 && args[0]==FROM_LINK { return false }
+    let own=own_program()
+    if !order.remove && !carries_package(own) { return false }
+    let s=Setup { words:own_words() }
+    s.order=order
+    s.own=own
+    if !s.order.remove {
+        s.data=read_bytes(s.own,BUNDLE_MOST)
+        s.bundle=bundle_read(s.data)
+        s.folder=install_folder()
+        if !s.bundle.fault.is_empty() { s.result=BAD_PACKAGE; s.stage=.Failed }
+    } else { s.folder=folder_of(s.own) }
+    if !s.order.unpack.is_empty() {
+        let to=s.order.unpack.clone()
+        if s.stage!=.Failed { s.result=if !is_folder(to) && place_files(mut s,to) {WENT_WELL} else {NOT_WRITTEN} }
+        Sys.leave(s.result)
+        return true
+    }
+    s.before=registry_read(UNINSTALL,"DisplayVersion")
+    s.usual=is_default()
+    s.core=system_start()
+    if s.core==0 { Sys.leave(NOT_WRITTEN); return true }
+    if s.order.quiet { run_quietly(mut s) } else { run_setup(mut s) }
+    clean_after(s)
+    Sys.leave(s.result)
+    true
+}
+
+// ------------------------------------------------------------- Closing VYRE
+// Asks every window of VYRE to close, in the way that the user does it. Tabs are
+// then saved, and a download that is going on is still asked about. A window
+// that is busy with a question is left alone until it is answered.
+fn ask_to_close(mut s:Setup) needs { Sys } {
+    for kind in ["VYRE8.Main","VYRE8.Privat"] {
+        let h=Sys.find_window(wide(kind),0)
+        if h==0 || s.asked.contains(h) || Sys.enabled(h)==0 { continue }
+        let pid:u32=0
+        let _=Sys.owner(h,mut pid)
+        let process=Sys.open_process(0x100000,0,pid)
+        if process!=0 { s.ending.push(process) }
+        s.asked.push(h)
+        let _=Sys.post(h,0x10,0,0)
+    }
+}
+fn is_open() -> bool needs { Sys } { Sys.find_window(wide("VYRE8.Main"),0)!=0 || Sys.find_window(wide("VYRE8.Privat"),0)!=0 }
+fn all_closed(mut s:Setup) -> bool needs { Sys } {
+    if is_open() { return false }
+    for h in s.ending { if Sys.wait(h,0)==258 { return false } }
+    for h in s.ending { let _=Sys.close(h) }
+    s.ending=[]
+    s.asked=[]
+    true
+}
+
+// ------------------------------------------------------------- Installing
+fn write_bytes(path:str,data:[u8]) -> bool needs { Sys } {
+    let h=Sys.open(wide(path),0x40000000,0,0,2,0x80,0)
+    if h==std.u64.MAX { return false }
+    let done:u32=0
+    let ok=data.len()==0 || Sys.write(h,data,data.len().to_u32(),mut done,0)!=0 && done.to_u64()==data.len()
+    let flushed=Sys.flush(h)!=0
+    let _=Sys.close(h)
+    ok && flushed
+}
+fn make_folders(top:str,path:str) needs { Sys } {
+    let parts=path.split("/")
+    let f=top.clone()
+    let _=Sys.make_dir(wide(f),0)
+    for i in 0..parts.len()-1 { f.push("\\"); f.push(parts[i]); let _=Sys.make_dir(wide(f),0) }
+}
+fn on_disk(top:str,path:str) -> str { let p=path.replace("/","\\"); "$top\\$p" }
+// Writes the whole package to a new folder and reads it back.
+fn place_files(mut s:Setup,to:str) -> bool needs { Sys } {
+    let n=s.bundle.pieces.len()
+    for i in 0..n {
+        let p=s.bundle.pieces[i]
+        let path=p.path.clone()
+        let size=p.size
+        let from=p.at
+        let digest=p.digest.clone()
+        make_folders(to,path)
+        let place=on_disk(to,path)
+        if !write_bytes(place,s.data[from..from+size]) { return false }
+        let back=read_bytes(place,size+1)
+        if digest_of(back)!=digest { return false }
+        show_progress(mut s,5+(i+1).to_i32()*70/n.to_i32())
+    }
+    true
+}
+// The virus scanner often holds a new program for a moment.
+fn move_in(from:str,to:str) -> bool needs { Sys } {
+    for _ in 0..30 {
+        if Sys.replace(wide(from),wide(to),9)!=0 { return true }
+        Sys.pause(100)
+    }
+    false
+}
+fn drop_empty_folders(top:str,paths:[str]) needs { Sys } {
+    for f in folders_in(paths) { let _=Sys.drop_dir(wide(on_disk(top,f))) }
+}
+fn install(mut s:Setup) -> u32 needs { Sys } {
+    let top=s.folder.clone()
+    let base=folder_of(top)
+    let fresh="$top.ny"
+    let _=Sys.make_dir(wide(base),0)
+    drop_folder(fresh)
+    show_progress(mut s,5)
+    if !place_files(mut s,fresh) { drop_folder(fresh); return NOT_WRITTEN }
+    let old=list_read(read_file("$top\\$FILE_LIST"))
+    let _=Sys.make_dir(wide(top),0)
+    // The program first. If it is in use, nothing has been changed yet.
+    let names:Vec<str> = []
+    for p in s.bundle.pieces { names.push(p.path.clone()) }
+    for i in 0..names.len() {
+        make_folders(top,names[i])
+        if !move_in(on_disk(fresh,names[i]),on_disk(top,names[i])) { drop_folder(fresh); return if i==0 {STILL_OPEN} else {NOT_WRITTEN} }
+    }
+    let gone:Vec<str> = []
+    for p in old {
+        let still=false
+        for n in names { if lower(n)==lower(p) { still=true } }
+        if !still { let _=Sys.delete(wide(on_disk(top,p))); gone.push(p.clone()) }
+    }
+    drop_empty_folders(top,gone)
+    let list=""
+    for n in names { list.push(n); list.push("\n") }
+    drop_folder(fresh)
+    if !write_file("$top\\$FILE_LIST",list) { return NOT_WRITTEN }
+    show_progress(mut s,85)
+    let exe=on_disk(top,PROGRAM)
+    let ok=register_browser(exe) && register_program(s,exe)
+    ok=make_link(s.core,start_link(),exe) && ok
+    if s.order.desktop { ok=make_link(s.core,desk_link(),exe) && ok }
+    // Without this Windows may show the old picture for a while.
+    Sys.tell_shell(0x08000000,0x1000,0,0)
+    show_progress(mut s,100)
+    if ok {WENT_WELL} else {NOT_REGISTERED}
+}
+// The entry in the list of installed apps.
+fn register_program(s:Setup,exe:str) -> bool needs { Sys } {
+    let bytes:u64=0
+    for p in s.bundle.pieces { bytes=bytes+p.size }
+    let t:[u16;8]=[0;8]
+    Sys.local_time(mut t)
+    let day=day_of(t)
+    let ok=registry_write(UNINSTALL,"DisplayName","VYRE")
+    ok=registry_write(UNINSTALL,"DisplayVersion",s.bundle.version) && ok
+    ok=registry_write(UNINSTALL,"DisplayIcon","$exe,0") && ok
+    ok=registry_write(UNINSTALL,"Publisher","CF Digital AB") && ok
+    ok=registry_write(UNINSTALL,"URLInfoAbout",HOME_PAGE) && ok
+    ok=registry_write(UNINSTALL,"InstallLocation",s.folder) && ok
+    ok=registry_write(UNINSTALL,"InstallDate","$day") && ok
+    ok=registry_write(UNINSTALL,"UninstallString","\"$exe\" --avinstallera") && ok
+    ok=registry_write(UNINSTALL,"QuietUninstallString","\"$exe\" --avinstallera --tyst") && ok
+    ok=registry_count(UNINSTALL,"EstimatedSize",bytes/1024) && ok
+    ok=registry_count(UNINSTALL,"NoModify",1) && ok
+    registry_count(UNINSTALL,"NoRepair",1) && ok
+}
+fn start_link() -> str needs { Sys } { let f=known_folder(2); "$f\\VYRE.lnk" }
+fn desk_link() -> str needs { Sys } { let f=known_folder(16); "$f\\VYRE.lnk" }
+fn new_link() -> u64 needs { Sys } {
+    let link:u64=0
+    let _=Sys.com_new(guid_words("00021401-0000-0000-c000-000000000046"),0,1,guid_words("000214f9-0000-0000-c000-000000000046"),mut link)
+    link
+}
+fn make_link(c:u64,path:str,exe:str) -> bool needs { Sys } {
+    let link=new_link()
+    if link==0 { return false }
+    let ok=com_write(c,link,20,exe)>=0
+    let _=com_write(c,link,9,folder_of(exe))
+    let _=com_write(c,link,7,"VYRE")
+    let file=com_as(c,link,"0000010b-0000-0000-c000-000000000046")
+    let name=raw_text(path)
+    ok=ok && com(c,file,6,[name,1])>=0
+    raw_drop(name)
+    com_drop(c,file)
+    com_drop(c,link)
+    ok
+}
+fn link_program(c:u64,path:str) -> str needs { Sys } {
+    let link=new_link()
+    if link==0 { return "" }
+    let file=com_as(c,link,"0000010b-0000-0000-c000-000000000046")
+    let name=raw_text(path)
+    let out=""
+    if com(c,file,5,[name,0])>=0 {
+        let room=raw_new(2048)
+        if com(c,link,3,[room,1023,0,4])>=0 { out=text_at(room) }
+        raw_drop(room)
+    }
+    raw_drop(name)
+    com_drop(c,file)
+    com_drop(c,link)
+    out
+}
+
+// ------------------------------------------------------------- Removing
+fn same_place(a:str,b:str) -> bool { !a.is_empty() && lower(a)==lower(b) }
+fn uninstall(mut s:Setup) -> u32 needs { Sys } {
+    let top=s.folder.clone()
+    let names=list_read(read_file("$top\\$FILE_LIST"))
+    // Another VYRE, such as the ZIP edition, may have taken over since. What
+    // belongs to it is left alone.
+    if same_place(registered_program(),s.own) || !is_file(registered_program()) { unregister_browser() }
+    show_progress(mut s,20)
+    for link in [start_link(),desk_link()] { if is_file(link) && same_place(link_program(s.core,link),s.own) { let _=Sys.delete(wide(link)) } }
+    if same_place(registry_read(UNINSTALL,"InstallLocation"),top) { let _=Sys.registry_drop(HKCU,wide(UNINSTALL)) }
+    show_progress(mut s,40)
+    let result=WENT_WELL
+    // The ZIP edition has no list. Its folder belongs to the user.
+    if !names.is_empty() {
+        for n in names { if n!=PROGRAM && Sys.delete(wide(on_disk(top,n)))==0 && is_file(on_disk(top,n)) { result=NOT_WRITTEN } }
+        let _=Sys.delete(wide("$top\\$FILE_LIST"))
+        // A program that runs cannot be deleted, but it can be moved. It is
+        // deleted when it has ended.
+        let temp=narrow_temp()
+        let me="VYRE-bort-${Sys.pid()}.exe"
+        let base=folder_of(top)
+        for place in [temp.clone(),base] {
+            if s.away.is_empty() && Sys.replace(wide(s.own),wide("$place\\$me"),0)!=0 { s.away="$place\\$me" }
+        }
+        if s.away.is_empty() { result=NOT_WRITTEN }
+        let _=Sys.stand_in(wide(temp))
+        drop_empty_folders(top,names)
+        let _=Sys.drop_dir(wide(top))
+    }
+    show_progress(mut s,70)
+    if s.order.wipe {
+        let home=home_folder()
+        // The web engine lets go of its files a moment after VYRE has closed.
+        for i in 0..40 {
+            drop_folder(home)
+            if !is_folder(home) { break }
+            if i==39 { result=NOT_WRITTEN }
+            Sys.pause(250)
+        }
+    }
+    show_progress(mut s,100)
+    result
+}
+fn narrow_temp() -> str needs { Sys } {
+    let v:[u16;1024]=[0;1024]
+    let _=Sys.temp_folder(1024,mut v)
+    let s=narrow(v)
+    if s.ends_with("\\") {cut(s,0,s.len()-1)} else {s}
+}
+// Windows' own command program waits until this one has ended and deletes it.
+// It stands in the folder, so that no path has to be a part of the command.
+fn clean_after(s:Setup) needs { Sys } {
+    if s.away.is_empty() { return }
+    let v:[u16;260]=[0;260]
+    let _=Sys.system_folder(mut v,260)
+    let system=narrow(v)
+    let parts=s.away.split("\\")
+    let name=parts[parts.len()-1].clone()
+    let folder=raw_text(folder_of(s.away))
+    let _=Sys.launch(0,0,wide("$system\\cmd.exe"),wide("/d /q /c for /l %i in (1,1,60) do if exist $name ($system\\ping.exe -n 2 127.0.0.1 >nul & del /f /q $name)"),folder,0)
+    raw_drop(folder)
+}
+
+// ------------------------------------------------------------- Without a window
+fn run_quietly(mut s:Setup) needs { Sys } {
+    if s.stage==.Failed { return }
+    let start=Sys.ticks()
+    while true {
+        ask_to_close(mut s)
+        if all_closed(mut s) { break }
+        if Sys.ticks()>start+PATIENCE { s.result=STILL_OPEN; return }
+        Sys.pause(200)
+    }
+    s.result=if s.order.remove {uninstall(mut s)} else {install(mut s)}
+}
+
+// ------------------------------------------------------------- The window
+const WIDE: i32 = 520
+const HIGH: i32 = 372
+const EDGE_ROOM: i32 = 32
+fn sx(s:Setup,n:i32) -> i32 { scale(s.dpi,n) }
+fn word(s:Setup,t:str) -> str { say(s.words,t) }
+
+fn setup_title(s:Setup) -> str {
+    if s.order.remove {
+        if s.stage==.Done { return word(s,"VYRE är avinstallerat") }
+        if s.stage==.Failed { return word(s,"VYRE kunde inte avinstalleras helt") }
+        return word(s,"Avinstallera VYRE")
+    }
+    if s.stage==.Done { return word(s,"VYRE är installerat") }
+    if s.stage==.Failed { return word(s,"VYRE kunde inte installeras") }
+    word(s,if s.before.is_empty() {"Installera VYRE"} else {"Uppdatera VYRE"})
+}
+fn setup_text(s:Setup) -> str needs { Sys } {
+    if s.stage==.Closing { return word(s,"Väntar på att VYRE stängs. Flikarna sparas.") }
+    if s.stage==.Working { return word(s,if s.order.remove {"Tar bort filerna"} else {"Kopierar filerna"}) }
+    if s.stage==.Failed {
+        if s.result==BAD_PACKAGE { return word(s,"Filen är skadad eller ofullständig. Hämta den igen.") }
+        if s.result==STILL_OPEN { return word(s,"VYRE är fortfarande öppet. Stäng det och försök igen.") }
+        if s.result==NOT_REGISTERED { return word(s,"Filerna är på plats, men Windows tog inte emot alla ändringar. Försök igen.") }
+        return word(s,"Alla filer kunde inte ändras. Se efter att det finns plats på disken och försök igen.")
+    }
+    let home=home_folder()
+    if s.order.remove {
+        if s.stage==.Done { return if s.order.wipe {word(s,"Dina uppgifter är också borttagna.")} else {fill(word(s,"Dina flikar, favoriter och inloggningar ligger kvar i %1"),[home])} }
+        return fill(word(s,"Programmet tas bort. Dina flikar, favoriter och inloggningar ligger kvar i %1"),[home])
+    }
+    let version=s.bundle.version.clone()
+    if s.stage==.Done {
+        if s.usual { return word(s,"VYRE är din standardwebbläsare.") }
+        if s.choose { return fill(word(s,"Ett steg är kvar: %1."),[default_hint(s.words)]) }
+        return fill(word(s,"Version %1 är klar att använda."),[version])
+    }
+    if s.before.is_empty() || s.before==version { return fill(word(s,"Version %1. Installeras bara för dig och behöver ingen administratör."),[version]) }
+    fill(word(s,"Version %1 ersätts med %2. Flikar och inställningar finns kvar."),[s.before.clone(),version])
+}
+fn setup_items(s:Setup) -> Vec<Item> needs { Sys } {
+    let out:Vec<Item> = []
+    let y:i32=172
+    let w=WIDE-2*EDGE_ROOM
+    if s.stage==.Ask {
+        if s.order.remove { out.push(Item { key:KEY_WIPE, part:.Check, text:word(s,"Ta också bort mina uppgifter"), note:word(s,"Flikar, favoriter, historik och inloggningar. Det går inte att ångra."), on:s.order.wipe, x:EDGE_ROOM, y, w, h:52 }) }
+        else {
+            if !s.usual { out.push(Item { key:KEY_DEFAULT, part:.Check, text:word(s,"Använd VYRE som standardwebbläsare"), note:word(s,"Du bekräftar valet i Windows inställningar"), on:s.choose, x:EDGE_ROOM, y, w, h:52 }); y=y+56 }
+            out.push(Item { key:KEY_DESKTOP, part:.Check, text:word(s,"Genväg på skrivbordet"), on:s.order.desktop, x:EDGE_ROOM, y, w, h:40 })
+        }
+    }
+    let line=HIGH-EDGE_ROOM-38
+    let right=WIDE-EDGE_ROOM
+    let wide_one:i32=150
+    let first=word(s,if s.stage==.Done {"Starta VYRE"} else if s.stage==.Failed {"Försök igen"} else if s.order.remove {"Avinstallera"} else if s.before.is_empty() {"Installera"} else {"Uppdatera"})
+    let has_main=s.stage==.Ask || s.stage==.Done && !s.order.remove || s.stage==.Failed && s.result!=BAD_PACKAGE
+    if has_main { out.push(Item { key:if s.stage==.Done {KEY_START} else {KEY_GO}, part:.Main, text:first, x:right-wide_one, y:line, w:wide_one, h:38 }) }
+    if s.stage!=.Working { out.push(Item { key:KEY_CLOSE, part:.Button, text:word(s,if s.stage==.Done || s.stage==.Failed {"Stäng"} else {"Avbryt"}), x:right-if has_main {wide_one+12+110} else {110}, y:line, w:110, h:38 }) }
+    out
+}
+fn setup_draw(s:Setup,dc:u64) needs { Sys } {
+    let r:[i32;4]=[0;4]
+    let _=Sys.client(s.hwnd,mut r)
+    let w=r[2]
+    let h=r[3]
+    if w<1 || h<1 { return }
+    let mem=Sys.buffer(dc)
+    let bits=Sys.bitmap(dc,w,h)
+    let old=Sys.select(mem,bits)
+    let _=Sys.back_mode(mem,1)
+    let g:u64=0
+    let _=Sys.plus_open(mem,mut g)
+    let _=Sys.plus_smooth(g,4)
+    let _=Sys.plus_offset(g,4)
+    let k=Ink { dc:mem, g, dpi:s.dpi, dark:s.dark }
+    let p=paper(s.dark)
+    let e=sx(s,EDGE_ROOM)
+    block(k,0,0,w,h,p.page)
+    mark(k,e,sx(s,34),sx(s,44))
+    label(k,setup_title(s),s.fonts.title,p.text,e+sx(s,60),sx(s,30),w-2*e-sx(s,60),sx(s,48),LEFT)
+    // Several lines. Windows breaks them between the words.
+    label(k,setup_text(s),s.fonts.normal,p.muted,e,sx(s,98),w-2*e,sx(s,64),0x2810)
+    if s.stage==.Working || s.stage==.Closing {
+        let y=sx(s,186)
+        round(k,e,y,w-2*e,sx(s,6),sx(s,3),solid(p.line))
+        round(k,e,y,(w-2*e)*s.percent/100,sx(s,6),sx(s,3),solid(p.accent))
+    }
+    if s.stage==.Ask && is_open() { label(k,word(s,"VYRE är öppet och stängs först. Flikarna sparas."),s.fonts.small,p.muted,e,sx(s,276),w-2*e,sx(s,20),LEFT) }
+    for i in setup_items(s) {
+        let x=sx(s,i.x)
+        let y=sx(s,i.y)
+        let iw=sx(s,i.w)
+        let ih=sx(s,i.h)
+        let hot=s.over==i.key
+        if i.part==.Check {
+            let side=sx(s,20)
+            let top=y+sx(s,8)
+            if hot { round(k,x-sx(s,8),y,iw+sx(s,16),ih,sx(s,8),solid(p.hover)) }
+            round(k,x,top,side,side,sx(s,5),solid(if i.on {p.accent} else {p.panel}))
+            if i.on { stroke(k,[x+sx(s,5),top+sx(s,10),x+sx(s,9),top+sx(s,14),x+sx(s,15),top+sx(s,6)],if s.dark {0xff1b2422} else {0xffffffff},(s.dpi*2).to_f32()/96.0) }
+            else { ring(k,x,top,side,side,sx(s,5),solid(p.muted),1.0) }
+            label(k,i.text,s.fonts.normal,p.text,x+sx(s,32),y+sx(s,6),iw-sx(s,32),sx(s,24),LEFT)
+            label(k,i.note,s.fonts.small,p.muted,x+sx(s,32),y+sx(s,28),iw-sx(s,32),sx(s,18),LEFT)
+        } else {
+            let strong=i.part==.Main
+            round(k,x,y,iw,ih,sx(s,8),solid(if strong {p.accent} else if hot {p.hover} else {p.field}))
+            if strong && hot { round(k,x,y,iw,ih,sx(s,8),0x18000000) }
+            label(k,i.text,if strong {s.fonts.strong} else {s.fonts.normal},if !strong {p.text} else if s.dark {0x1b2422} else {0xffffff},x+sx(s,6),y,iw-sx(s,12),ih,CENTER)
+        }
+        if s.ring && s.focus==i.key { let d=sx(s,if i.part==.Check {8} else {4}); let v=if i.part==.Check {0} else {d}; ring(k,x-d,y-v,iw+2*d,ih+2*v,sx(s,10),solid(p.text),(s.dpi*2).to_f32()/96.0) }
+    }
+    let _=Sys.plus_close(g)
+    let _=Sys.blit(dc,0,0,w,h,mem,0,0,0x00cc0020)
+    let _=Sys.select(mem,old)
+    let _=Sys.drop_object(bits)
+    let _=Sys.drop_buffer(mem)
+}
+// Draws at once, while the files are being copied.
+fn show_progress(mut s:Setup,percent:i32) needs { Sys } {
+    s.percent=percent
+    if s.hwnd==0 { return }
+    let dc=Sys.dc(s.hwnd)
+    setup_draw(s,dc)
+    let _=Sys.release(s.hwnd,dc)
+}
+fn setup_fonts(mut s:Setup) needs { Sys } {
+    for f in [s.fonts.small,s.fonts.normal,s.fonts.strong,s.fonts.title] { if f!=0 { let _=Sys.drop_object(f) } }
+    let d=s.dpi
+    s.fonts=Fonts { small:typeface(d,12,400,"Segoe UI"), normal:typeface(d,14,400,"Segoe UI"), strong:typeface(d,14,600,"Segoe UI"), title:typeface(d,24,600,"Segoe UI") }
+}
+fn setup_theme(mut s:Setup) needs { Sys } {
+    s.dark=system_dark()
+    let _=Sys.dwm(s.hwnd,20,Cell32 { v:if s.dark {1} else {0} },4)
+}
+fn setup_again(s:Setup) needs { Sys } { let _=Sys.invalidate(s.hwnd,0,0) }
+fn go_to(mut s:Setup,stage:Stage) needs { Sys } {
+    s.stage=stage
+    s.over=0
+    s.focus=0
+    for i in setup_items(s) { if i.part==.Main { s.focus=i.key } }
+    if s.focus==0 { s.focus=KEY_CLOSE }
+    setup_again(s)
+}
+fn run_setup(mut s:Setup) needs { Sys } {
+    let c=s.core
+    let _=Sys.plus_start(mut s.plus,[1,0,0],0)
+    let inst=Sys.module(0)
+    let name="VYRE8.Setup"
+    let _=Sys.register(WindowClass {
+        size:80, style:0, proc:Sys.window_entry().raw(), extra:0, instance:inst, icon:Sys.icon(inst,1),
+        cursor:Sys.cursor(0,32512), background:0, menu:0, name:raw_text(name), small:0
+    })
+    if s.stage==.Ask && !s.order.remove {
+        // An update keeps the shortcut as it is. Somebody new gets one.
+        s.order.desktop=if s.before.is_empty() {true} else {is_file(desk_link())}
+        s.choose=!s.usual && s.before.is_empty()
+    }
+    s.hwnd=Sys.window(0,wide(name),wide(setup_title(s)),0x00ca0000,-2147483648,-2147483648,WIDE,HIGH,0,0,inst,0)
+    s.dpi=Sys.dpi(s.hwnd).to_i32()
+    setup_fonts(mut s)
+    setup_theme(mut s)
+    // The window as it is with the title bar, in the middle of the screen.
+    let outer:[i32;4]=[0;4]
+    let inner:[i32;4]=[0;4]
+    let _=Sys.bounds(s.hwnd,mut outer)
+    let _=Sys.client(s.hwnd,mut inner)
+    let w=sx(s,WIDE)+outer[2]-outer[0]-inner[2]
+    let h=sx(s,HIGH)+outer[3]-outer[1]-inner[3]
+    let info:[i32;10]=[40,0,0,0,0,0,0,0,0,0]
+    let _=Sys.monitor_info(Sys.monitor(s.hwnd,2),mut info)
+    let _=Sys.place(s.hwnd,0,info[5]+(info[7]-info[5]-w)/2,info[6]+(info[8]-info[6]-h)/2,w,h,0x14)
+    // The keyboard goes to the window itself, and Windows keeps the title bar.
+    put64(c+EDIT,s.hwnd)
+    put64(c+BOX,s.hwnd)
+    let _=Sys.set_long(s.hwnd,-21,c)
+    let stage=s.stage
+    go_to(mut s,stage)
+    let _=Sys.show(s.hwnd,1)
+    let _=Sys.to_front(s.hwnd)
+    let _=Sys.timer(s.hwnd,1,250,0)
+    while !s.done {
+        let e=wait_event(c)
+        if e.source==0 { break }
+        if e.source==FROM_KEY { if e.b==256 && setup_press(mut s,e.c) { answer(c,0) } }
+        else if e.source==FROM_WINDOW { on_setup(mut s,e) }
+    }
+    let _=Sys.show(s.hwnd,0)
+    Sys.plus_stop(s.plus)
+}
+fn setup_at(s:Setup,x:i32,y:i32) -> u64 needs { Sys } {
+    for i in setup_items(s) { if inside(Area { x:sx(s,i.x), y:sx(s,i.y), w:sx(s,i.w), h:sx(s,i.h) },x,y) { return i.key } }
+    0
+}
+fn on_setup(mut s:Setup,e:Event) needs { Sys } {
+    let c=s.core
+    let msg=e.b
+    if msg==0x0f {
+        let buf:[u64;16]=[0;16]
+        let dc=Sys.begin(s.hwnd,mut buf)
+        if dc!=0 { setup_draw(s,dc) }
+        let _=Sys.end(s.hwnd,buf)
+        answer(c,0)
+    }
+    else if msg==0x10 { setup_close(mut s); answer(c,0) }
+    else if msg==0x113 { setup_tick(mut s); answer(c,0) }
+    else if msg==0x1a || msg==0x31a { setup_theme(mut s); setup_again(s) }
+    else if msg==0x2e0 {
+        s.dpi=(e.c%65536).to_i32()
+        setup_fonts(mut s)
+        let _=Sys.place(s.hwnd,0,get32(e.d),get32(e.d+4),get32(e.d+8)-get32(e.d),get32(e.d+12)-get32(e.d+4),0x14)
+        setup_again(s)
+        answer(c,0)
+    }
+    else if msg==0x200 || msg==0x201 || msg==0x202 {
+        let at=setup_at(s,low_word(e.d),low_word(e.d/65536))
+        if msg==0x200 { if at!=s.over { s.over=at; setup_again(s) } }
+        else if msg==0x201 { s.pressed=at; if at!=0 { s.focus=at }; s.ring=false; setup_again(s) }
+        else { if at!=0 && at==s.pressed { setup_use(mut s,at) }; s.pressed=0 }
+        answer(c,0)
+    }
+}
+fn setup_press(mut s:Setup,key:u64) -> bool needs { Sys } {
+    if key==27 { setup_close(mut s); return true }
+    let all=setup_items(s)
+    if key==9 || key==38 || key==40 {
+        if all.is_empty() { return true }
+        let back=key==38 || key==9 && Sys.key(16)<0
+        let at:u64=0
+        for i in 0..all.len() { if all[i].key==s.focus { at=i } }
+        // The first key press only shows where the keyboard is.
+        if s.ring { at=if back {(at+all.len()-1)%all.len()} else {(at+1)%all.len()} }
+        s.focus=all[at].key
+        s.ring=true
+        setup_again(s)
+        return true
+    }
+    if key==32 { let k=s.focus; setup_use(mut s,k); return true }
+    if key==13 {
+        // Enter in a choice means the main button, as in other programs.
+        let k=s.focus
+        for i in all { if i.key==s.focus && i.part==.Check { for m in all { if m.part==.Main { k=m.key } } } }
+        setup_use(mut s,k)
+        return true
+    }
+    false
+}
+fn setup_close(mut s:Setup) needs { Sys } {
+    if s.stage==.Working { return }
+    if s.stage==.Ask || s.stage==.Closing { s.result=GAVE_UP }
+    s.done=true
+}
+fn setup_use(mut s:Setup,key:u64) needs { Sys } {
+    if key==KEY_DEFAULT { s.choose=!s.choose; setup_again(s) }
+    else if key==KEY_DESKTOP { s.order.desktop=!s.order.desktop; setup_again(s) }
+    else if key==KEY_WIPE { s.order.wipe=!s.order.wipe; setup_again(s) }
+    else if key==KEY_CLOSE { setup_close(mut s) }
+    else if key==KEY_GO { s.since=Sys.ticks(); s.asked=[]; s.percent=0; go_to(mut s,.Closing) }
+    else if key==KEY_START {
+        let exe=on_disk(s.folder,PROGRAM)
+        let _=Sys.launch(0,0,wide(exe),wide(""),0,1)
+        s.done=true
+    }
+}
+fn setup_tick(mut s:Setup) needs { Sys } {
+    if s.stage==.Closing {
+        ask_to_close(mut s)
+        if all_closed(mut s) { setup_work(mut s) }
+        else if Sys.ticks()>s.since+PATIENCE { s.result=STILL_OPEN; go_to(mut s,.Failed) }
+    }
+    else if s.stage==.Ask { setup_again(s) }
+    else if s.stage==.Done && s.choose && !s.usual && is_default() { s.usual=true; setup_again(s) }
+}
+fn setup_work(mut s:Setup) needs { Sys } {
+    go_to(mut s,.Working)
+    show_progress(mut s,1)
+    s.result=if s.order.remove {uninstall(mut s)} else {install(mut s)}
+    let fine=s.result==WENT_WELL
+    if !s.order.remove && s.order.desktop==false && fine {
+        // The shortcut that an earlier VYRE made goes when it is not wanted.
+        let link=desk_link()
+        if is_file(link) && same_place(link_program(s.core,link),on_disk(s.folder,PROGRAM)) { let _=Sys.delete(wide(link)) }
+    }
+    if !s.order.remove && fine {
+        // The question has been answered here, so VYRE does not ask it again.
+        let home=home_folder()
+        make_folder(home)
+        let _=write_file("$home\\$ASKED","visad\n")
+    }
+    go_to(mut s,if fine {.Done} else {.Failed})
+    if fine && s.choose && !s.usual { show_progress(mut s,100); Sys.pause(1000); show_default_page() }
+}

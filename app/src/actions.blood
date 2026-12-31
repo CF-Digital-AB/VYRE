@@ -28,6 +28,8 @@ const DO_FORGET: u64 = 25
 const DO_WIPE: u64 = 26
 const DO_SETUP: u64 = 27
 const DO_PAST: u64 = 37
+const DO_DEFAULT: u64 = 38
+const DO_NOTHING: u64 = 39
 const DO_EXTRAS: u64 = 28
 const DO_ADD: u64 = 29
 const DO_TABS: u64 = 30
@@ -778,6 +780,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n>=DO_INTO { enter_folder(mut b,i,n-DO_INTO) }
     else if n==DO_SETUP { open_own(mut b,SETUP) }
     else if n==DO_PAST { open_own(mut b,PAST) }
+    else if n==DO_DEFAULT { choose_default(mut b) }
     else if n==DO_PAUSE {
         if !is_web(url) { return }
         let site=site_of(host_of(url))

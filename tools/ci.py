@@ -24,7 +24,7 @@ SDK = "1.0.4402.50"
 NUGET = f"https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{SDK}/microsoft.web.webview2.{SDK}.nupkg"
 SDK_HASH = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
 CORE = ("address", "folders", "past", "plugin", "policy", "settings", "shield", "store", "words")
-WINDOWS_ONLY = ("native", "bridge", "web", "ink", "window", "disk", "extras", "package")
+WINDOWS_ONLY = ("native", "bridge", "web", "ink", "window", "disk", "extras", "package", "bundle", "bundle_tests", "default", "setup")
 PLACES = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64", ("Darwin", "arm64"): "macos-arm64"}
 
 
@@ -68,6 +68,35 @@ def stage_windows(path):
     os.environ["PATH"] = str(Path(os.environ["ProgramFiles"]) / "LLVM/bin") + os.pathsep + os.environ["PATH"]
     subprocess.run([rc, "/nologo", "/fo", vendor / "VyreResources.lib", "vyre.rc"], cwd=APP / "assets", check=True)
     return rc.with_name("mt.exe")
+
+
+def finish_windows(program):
+    """Lets the program load only the libraries of Windows itself, and checks that it needs no others.
+
+    A setup program is often started in a folder with downloads, where anybody may have placed a file with the name
+    of a library. Blood has no way to give the linker /DEPENDENTLOADFLAG:0x800, so its number is written here.
+    """
+    data = bytearray(program.read_bytes())
+    pe = struct.unpack_from("<I", data, 60)[0]
+    count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    parts = [struct.unpack_from("<IIII", data, pe + 24 + size + 40 * i + 8) for i in range(count)]
+
+    def place(address):
+        return next(address - start + raw for _, start, length, raw in parts if start <= address < start + length)
+
+    def directory(number):
+        return place(struct.unpack_from("<I", data, pe + 24 + 112 + 8 * number)[0])
+    at, needed = directory(1), []
+    while name := struct.unpack_from("<I", data, at + 12)[0]:
+        needed.append(data[place(name):].split(b"\0", 1)[0].decode("ascii").lower())
+        at += 20
+    if wrong := [n for n in needed if n.startswith(("vcruntime", "msvcp"))]:
+        raise SystemExit("Windows does not come with " + ", ".join(wrong))
+    config = directory(10)
+    if struct.unpack_from("<I", data, config)[0] < 80:
+        raise SystemExit("The program has no place for its load flags")
+    struct.pack_into("<H", data, config + 78, 0x800)
+    program.write_bytes(data)
 
 
 def stage_unix(path, system):
@@ -179,6 +208,7 @@ def main():
                            cwd=path, check=True)
             subprocess.run([mt, "-nologo", "-manifest", APP / "assets/vyre.manifest", "-outputresource:VYRE.exe;1"],
                            cwd=path, check=True)
+            finish_windows(path / "VYRE.exe")
             output = ROOT / "build" / "windows-x64"
             output.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path / "VYRE.exe", output / "VYRE.exe")
