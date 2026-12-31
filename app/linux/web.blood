@@ -32,6 +32,7 @@ const V_WHEEL: u64 = 32
 const V_CALL: u64 = 36        // may use the camera or the microphone
 const V_MENU: u64 = 40        // when its menu was closed
 const V_SPOT: u64 = 48        // place and size, four numbers
+const V_KEY: u64 = 64         // the time of the last key that it got
 
 // ------------------------------------------------------------- Helpers
 fn web_on(o:u64,signal:str,f:u64,data:u64) needs { Sys } {
@@ -110,7 +111,7 @@ fn web_start(b:Browser) -> bool needs { Sys } {
     if get32(c+W_BOX)==0 {
         let works=web_box_works()
         put32(c+W_BOX,if works {1} else {2})
-        if !works { web_warn("bubblewrap does not work here, so web pages run without a sandbox") }
+        if !works { web_warn("bubblewrap or xdg-dbus-proxy does not work here, so web pages run without a sandbox") }
     }
     if get32(c+W_BOX)==1 { Sys.web_engine_box(engine,1) }
     if !b.private_mode {
@@ -151,10 +152,11 @@ fn web_open_stock(hidden:bool,base:str) -> u64 needs { Sys } {
     if stock!=0 { Sys.web_stock_tls(stock,1) }
     stock
 }
-// WebKit ends the whole program when the sandbox cannot be started, and some
-// systems do not let every program make one. So it is tried here first.
+// WebKit ends the whole program when the sandbox cannot be started, or when the
+// helper that guards the message bus is missing. Some systems do not let every
+// program make a sandbox. So both are tried here first, one inside the other.
 fn web_box_works() -> bool needs { Sys } {
-    let args=web_strings(["bwrap","--unshare-pid","--unshare-uts","--unshare-net","--ro-bind","/","/","--proc","/proc","--dev","/dev","true"])
+    let args=web_strings(["bwrap","--unshare-pid","--unshare-uts","--unshare-net","--ro-bind","/","/","--proc","/proc","--dev","/dev","xdg-dbus-proxy","--version"])
     let status:i32=1
     let ran=Sys.web_try(0,args,0,28,0,0,0,0,mut status,0)
     web_strings_drop(args)
@@ -304,7 +306,7 @@ fn make_view(b:Browser,i:u64) needs { Sys } {
     let view=if beside {Sys.web_view_beside(get64(ask+ASK_OPENER))} else {web_new_view(c,b.environment)}
     if view==0 { let _=web_event(c,ON_VIEW,id,0,0x80004005); return }
     Sys.web_put(get64(c+PAGES),view,0,0)
-    let block=raw_new(64)
+    let block=raw_new(72)
     put64(block+V_TAB,id)
     put32(block+V_BESIDE,if beside {1} else {0})
     web_fasten(view,"vyre",block,Sys.web_free_entry().raw())
@@ -389,10 +391,10 @@ fn web_note_folder(b:Browser) needs { Sys } {
     raw_drop(get64(b.core+W_FOLDER))
     put64(b.core+W_FOLDER,raw_text(downloads_folder(b)))
 }
-// Pages follow the theme that the program asks GTK for.
-// WebKit follows the setting that tint_windows changes.
+// Pages follow the theme that tint_windows asks GTK for.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
 
+fn web_worry(c:u64) -> str needs { Sys } { if get32(c+W_BOX)==2 {"Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den."} else {""} }
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
     if on { put64(c+W_FRONT,controller); Sys.web_reveal(controller); return }
     if get64(c+W_FRONT)==controller { put64(c+W_FRONT,0) }
@@ -413,6 +415,9 @@ fn web_place(c:u64,controller:u64,left:i32,top:i32,right:i32,bottom:i32) needs {
     put32(spot+8,w)
     put32(spot+12,h)
     Sys.web_size(controller,w,h)
+    // GTK does not look at a new size while a page is hidden, and would show
+    // it with the size it had before.
+    Sys.widget_resize(controller)
     Sys.web_move(get64(c+PAGES),controller,left,top)
 }
 // The page may be the one that is calling us at this moment, so it is not
@@ -499,13 +504,14 @@ fn run_script(b:Browser,i:u64,source:str) needs { Sys } {
 // How far down the page is. The answer comes as ON_PLACE, also when the page
 // cannot answer: the window waits for it when VYRE is closed.
 fn ask_place(b:Browser,i:u64) needs { Sys } {
-    let view=b.tabs[i].view
-    if view==0 { return }
+    let t=b.tabs[i]
+    // A page that is still loading is at the top, and not where it will be.
+    if t.life!=.Awake || t.loading { return }
     let note=raw_new(16)
-    put64(note,b.tabs[i].id)
-    put64(note+8,b.tabs[i].stamp)
+    put64(note,t.id)
+    put64(note+8,t.stamp)
     let p=raw_text("Math.round(scrollY)")
-    Sys.web_run(view,p,-1,0,0,0,Sys.web_placed_entry().raw(),note)
+    Sys.web_run(t.view,p,-1,0,0,0,Sys.web_placed_entry().raw(),note)
     raw_drop(p)
 }
 @c_fn("vyre_web_placed")
@@ -683,6 +689,31 @@ pub fn vyre_web_drag(_view:u64,_what:u64,_block:u64) { provide { Sys } { put32(r
 pub fn vyre_web_typed(_view:u64,_event:u64,block:u64) -> i32 { provide { Sys } { web_tells(block,ON_FOCUS); 0 } }
 @c_fn("vyre_web_menu")
 pub fn vyre_web_menu(_view:u64,block:u64) { provide { Sys } { put64(block+V_MENU,Sys.ticks()) } }
+// WebKit takes a key that comes back to it for the one it has just returned, so
+// it must be given to the page that had the keyboard when the key was pressed.
+// Until then that page would miss its next key.
+fn web_key_time(e:u64) -> u64 needs { Sys } { get64(e+16)/4294967296 }
+fn web_key_given(widget:u64,e:u64) needs { Sys } {
+    let block=web_block(widget)
+    if block!=0 { put64(block+V_KEY,web_key_time(e)) }
+}
+fn web_key_back(c:u64,e:u64) -> bool needs { Sys } {
+    let at=web_key_time(e)
+    let from:u64=0
+    let last:u64=0
+    let list=Sys.children(get64(c+PAGES))
+    let p=list
+    while p!=0 {
+        let view=get64(p)
+        let block=web_block(view)
+        let time=if block==0 {0} else {get64(block+V_KEY)}
+        if time!=0 && time>=at && (from==0 || time<last) { from=view; last=time }
+        p=get64(p+8)
+    }
+    Sys.list_drop(list)
+    if from!=0 { let _=Sys.widget_event(from,e) }
+    from!=0
+}
 // The wheel changes the size of the page while Ctrl is held.
 @c_fn("vyre_web_wheel")
 pub fn vyre_web_wheel(view:u64,event:u64,block:u64) -> i32 { provide { Sys } { web_wheel(view,event,block) } }
@@ -717,6 +748,9 @@ fn web_may_open(view:u64,url:str,kind:i32,block:u64) -> bool needs { Sys } {
     if get32(block+V_OURS)!=0 || kind==2 || kind==3 { return true }
     scheme=="file" && text_at(Sys.web_url_of(view)).starts_with("file:")
 }
+// A page that is written in its own address can pretend to be any site. WebKit
+// stops links to them, but not when VYRE opens the address in a new tab.
+fn web_hides(url:str) -> bool { scheme_of(url)=="data" }
 @c_fn("vyre_web_choice")
 pub fn vyre_web_choice(view:u64,decision:u64,kind:i32,block:u64) -> i32 { provide { Sys } { if web_decides(view,decision,kind,block) {1} else {0} } }
 fn web_decides(view:u64,decision:u64,kind:i32,block:u64) -> bool needs { Sys } {
@@ -730,10 +764,11 @@ fn web_decides(view:u64,decision:u64,kind:i32,block:u64) -> bool needs { Sys } {
     let deed=Sys.web_deed_of(decision)
     let url=text_at(Sys.web_request_url(Sys.web_deed_request(deed)))
     let how=Sys.web_deed_kind(deed)
-    if !web_may_open(view,url,how,block) { Sys.web_choice_refuse(decision); return true }
     // The middle button or Ctrl on a link asks for a tab.
     let button=Sys.web_deed_button(deed)
-    if kind==0 && how==0 && (button==2 || button==1 && Sys.web_deed_keys(deed)&4!=0) {
+    let tab=kind==0 && how==0 && (button==2 || button==1 && Sys.web_deed_keys(deed)&4!=0)
+    if !web_may_open(view,url,how,block) || (tab || kind==1) && web_hides(url) { Sys.web_choice_refuse(decision); return true }
+    if tab {
         web_tells(block,ON_WINDOW,web_ask(url,true,0))
         Sys.web_choice_refuse(decision)
         return true
@@ -772,7 +807,7 @@ fn web_opens(view:u64,deed:u64,block:u64) -> u64 needs { Sys } {
     let c=root()
     let url=text_at(Sys.web_request_url(Sys.web_deed_request(deed)))
     // The answer has to be given now, so the logic must be free to give it.
-    if get64(c+CELL)==0 || get64(c+BUSY)!=0 || !web_may_open(view,url,Sys.web_deed_kind(deed),block) { return 0 }
+    if get64(c+CELL)==0 || get64(c+BUSY)!=0 || !web_may_open(view,url,Sys.web_deed_kind(deed),block) || web_hides(url) { return 0 }
     // WebKit does not say that a choice in its menu was made by hand.
     let by_hand=Sys.web_deed_by_hand(deed)!=0 || get64(block+V_MENU)+1000>Sys.ticks()
     put64(block+V_MENU,0)

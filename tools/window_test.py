@@ -578,8 +578,13 @@ class Test:
         (self.profile / "order.txt").unlink(missing_ok=True)
         self.desk.inset, self.began, clock = (0, 0), time.time(), time.monotonic()
         self.process = self.launch(*args)
-        if not until(lambda: self.dead() or self.desk.find(self.process.pid), 15):
-            raise Stuck("no window within 15 s")
+        if not until(lambda: self.dead() or self.desk.find(self.process.pid), 5):
+            # A look at what it does while it is slow says more than one afterwards.
+            self.report_hang()
+            if not until(lambda: self.dead() or self.desk.find(self.process.pid), 25):
+                print("     " + self.desk.around().replace("\n", "\n     "))
+                raise Stuck("no window within 30 s")
+            print(f"     the window came after {time.monotonic() - clock:.1f} s")
         if self.dead():
             raise Missing("the program ended before its window came")
         took = time.monotonic() - clock
@@ -945,7 +950,8 @@ def check_settings(t):
     t.ok("the choice is saved", "flikar=vänster\n" in saved)
     t.hit(t.area("flik", 0), 0.4)
     page = t.site.page("/ett") if t.came("/ett") else None
-    t.ok("the page fills what is left", page and until(lambda: page.js("innerWidth") == t.area("sida")[2], 3))
+    t.ok("the page fills what is left", page and until(lambda: page.js("innerWidth") == t.area("sida")[2] and page.js("innerHeight") == t.area("sida")[3], 3),
+         f"{page.js('innerWidth')} x {page.js('innerHeight')} in {t.area('sida')}" if page else "")
     t.shot("side")
     t.key(",")
     t.when(lambda s: s.now["url"] == "vyre://settings", 4)
@@ -1107,6 +1113,8 @@ def check_output(t):
     for line in bad[:20] + [s for s in lines if s not in bad][:12]:
         print(f"     {lines[line]} x {line[:260]}")
     if t.system == "linux":
+        if os.environ.get("CI"):
+            t.ok("web pages run in a sandbox", not any("without a sandbox" in s for s in lines))
         # The cookies and the cache have to be in the profile. These are the places WebKit chooses by itself.
         home = Path.home()
         out = [str(p.relative_to(home)) for p in home.rglob("*") if re.search("webkit|vyre", p.name, re.I) and home / "run" not in p.parents]
