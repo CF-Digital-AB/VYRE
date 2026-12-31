@@ -1,0 +1,55 @@
+name: Something is wrong
+description: VYRE crashes, freezes, looks wrong or does not do what it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Is it one website that does not work, or an ad that gets through? Then use **A website or an ad** instead.
+        Is it a security problem? Then please [report it privately](https://github.com/CF-Digital-AB/VYRE/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen too?
+      description: If you cannot make it happen again, say what you were doing.
+      placeholder: |
+        1. Open two tabs
+        2. Right-click the first one
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: System version
+      description: On Linux also the desktop, and whether it runs on Wayland or X11.
+      placeholder: Windows 11 25H2, or Fedora 43 with GNOME on Wayland
+  - type: input
+    id: release
+    attributes:
+      label: VYRE release
+      description: The name on the [Releases page](https://github.com/CF-Digital-AB/VYRE/releases) that you downloaded from. Settings, About shows only the first part.
+      placeholder: v0.10.0-rc.2
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or anything else
+      description: Everything here is public. Leave out passwords, private addresses and personal details, also in pictures.

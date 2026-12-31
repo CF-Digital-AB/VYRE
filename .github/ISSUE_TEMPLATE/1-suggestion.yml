@@ -1,0 +1,56 @@
+name: Suggestion
+description: An idea for something new, or for something that could work better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping to make VYRE better. One idea per issue, please. If somebody has already suggested it, a 👍 on that issue counts too.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like VYRE to do?
+      placeholder: Hide the tab bar by itself until I move the pointer to the edge.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you with?
+      description: What you are trying to do, and what is in the way today. This often matters more than the idea itself.
+      placeholder: I read long texts and want nothing but the page on the screen, without going to full screen.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part is it about?
+      options:
+        - Tabs and folders
+        - Address field and search
+        - Menus and shortcuts
+        - Shield (ads and tracking)
+        - Settings and history
+        - Passwords and extensions
+        - Speed and memory
+        - Look
+        - Installing and updating
+        - A new system or device
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where do you use VYRE?
+      multiple: true
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - I do not use it yet
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: A picture, or a browser that already does this well. Check that pictures show nothing private.
