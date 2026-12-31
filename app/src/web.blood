@@ -44,6 +44,7 @@ const ENVIRONMENT: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
 const ENGINE_HELP: str = "Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats."
 // Starts the engine. The answer comes later, as ON_ENGINE.
 fn web_start(b:Browser) -> bool needs { Sys } {
+    drop_crashes(b)
     let options=options_new("",web_language(b),"120.0.2210.55")
     let folder=b.folder.clone()
     let data=raw_text("$folder\\WebView2")
@@ -359,7 +360,17 @@ fn forget_view(b:Browser,i:u64) needs { Sys } {
     let _=com(c,two_,10,[0x1200,0])
     com_drop(c,two_)
 }
+// A report about a crash holds pieces of what the pages had in memory. They are
+// not sent anywhere, and nobody reads them here.
+fn drop_crashes(b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    for part in ["reports","attachments"] {
+        let place="$f\\WebView2\\EBWebView\\Crashpad\\$part"
+        for e in list_dir(place) { let name=e.name.clone(); if e.dir { drop_folder("$place\\$name") } else { drop_file("$place\\$name") } }
+    }
+}
 fn wipe(b:Browser,i:u64) needs { Sys } {
+    drop_crashes(b)
     let c=b.core
     let view=b.tabs[i].view
     let profile=com_object(c,view,105)
