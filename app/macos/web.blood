@@ -48,7 +48,8 @@ const PAGE_WRONG: u64 = 80         // 1 the text about an error is on its way, 2
 const PAGE_BOXES: u64 = 84         // how many questions the page has asked
 const PAGE_QUIET: u64 = 88         // the user wants no more of them
 const PAGE_DEEDS: u64 = 92         // see deeds.blood
-const PAGE_SIZE: u64 = 120
+const PAGE_ICON: u64 = 120         // where its icon is, until the logic has looked at it
+const PAGE_SIZE: u64 = 128
 
 // ------------------------------------------------------------- Small helpers
 fn web_knows(o:u64,what:str) -> bool needs { Sys } { o!=0 && win_yes(o,"respondsToSelector:",win_sel(what)) }
@@ -309,6 +310,7 @@ fn web_hand_new(c:u64) -> bool needs { Sys } {
     win_method(k,"download:decideDestinationUsingResponse:suggestedFilename:completionHandler:","v@:@@@@?",Sys.file_named_entry().raw())
     win_method(k,"downloadDidFinish:","v@:@",Sys.file_ready_entry().raw())
     win_method(k,"download:didFailWithError:resumeData:","v@:@@@",Sys.file_broke_entry().raw())
+    win_method(k,"URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:","v@:@@@@@?",Sys.icon_moved_entry().raw())
     win_method(k,"URLSession:dataTask:didReceiveData:","v@:@@@",Sys.icon_part_entry().raw())
     win_method(k,"URLSession:task:didCompleteWithError:","v@:@@@",Sys.icon_ready_entry().raw())
     win_method(k,"vyreFocus:","v@:@",Sys.page_focused_entry().raw())
@@ -464,6 +466,7 @@ fn shut_view(c:u64,controller:u64) needs { Sys } {
     raw_drop(get64(page+PAGE_ASKED))
     raw_drop(get64(page+PAGE_TOLD))
     raw_drop(get64(page+PAGE_FIND))
+    raw_drop(get64(page+PAGE_ICON))
     raw_drop(page)
     let _=win_call(view,"stopLoading")
     let _=win_call(view,"removeFromSuperview")
@@ -1177,7 +1180,8 @@ pub fn vyre_file_broke(_o:u64,_s:u64,file:u64,_error:u64,_rest:u64) { provide { 
 // WebKit does not tell what icon a page has. The page is asked for its best
 // link, close to 32 points, and VYRE fetches it without cookies and without
 // leaving anything on the disk. Drawings in SVG are passed over, since macOS
-// cannot open them as pictures.
+// cannot open them as pictures. WebKit does not see any of it, so Shield is
+// asked here.
 const ICON_LINK: str = r#"(()=>{let best='',most=0;for(const l of document.querySelectorAll('link[rel~="icon" i],link[rel="apple-touch-icon" i]')){const h=l.href||'';
 if(!/^https?:/.test(h)||/\.svg([?#]|$)/i.test(h)||/svg/i.test(l.type||''))continue;const n=parseInt(l.sizes&&l.sizes.value)||16;const p=/apple/i.test(l.rel)?20:n<32?n+30:200-Math.min(n,150);if(p>most){most=p;best=h}}
 return best||(/^http/.test(location.protocol)?location.origin+'/favicon.ico':'')})()"#
@@ -1186,6 +1190,13 @@ fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
     let t=b.tabs[i]
     let page=page_with(b.core,t.view)
     if page==0 { return }
+    let link=text_at(get64(page+PAGE_ICON))
+    raw_drop(get64(page+PAGE_ICON))
+    put64(page+PAGE_ICON,0)
+    if !link.is_empty() && icon_wanted(b.core,t.id,t.stamp) {
+        if !shielded(b,t.url) || !shield_blocks(b.shield,link,t.url) { icon_fetch(b.core,t.id,t.stamp,link) }
+        return
+    }
     put64(page+PAGE_STAMP,t.stamp)
     let block=win_block(Sys.icon_link_entry().raw(),t.id,t.stamp)
     web_script(t.view,ICON_LINK,block)
@@ -1203,18 +1214,43 @@ pub fn vyre_icon_link(block:u64,result:u64,_error:u64) {
         let tab=get64(block+32)
         let stamp=get64(block+40)
         let url=if web_is(result,"NSString") {win_text(result)} else {""}
-        let to=if is_web(url) && icon_wanted(c,tab,stamp) {web_address(url)} else {0}
-        if to==0 { return }
-        let task=win_call(web_net(c),"dataTaskWithURL:",to)
-        if task==0 { return }
-        let p=raw_new(40)
-        put64(p+8,win_keep(task))
-        put64(p+16,tab)
-        put64(p+24,stamp)
-        put64(p+32,win_new("NSMutableData"))
-        list_add(c+WEB_ICONS,p)
-        let _=win_call(task,"resume")
+        if !is_web(url) || !icon_wanted(c,tab,stamp) { return }
+        // The logic has the rules, so it goes there and back to ask_icon.
+        keep_text(list_find(c+WEB_PAGES,PAGE_TAB,tab)+PAGE_ICON,url)
+        let _=web_event(c,ON_ICON,tab)
     }
+}
+fn icon_fetch(c:u64,tab:u64,stamp:u64,url:str) needs { Sys } {
+    let to=web_address(url)
+    let task=if to==0 {0} else {win_call(web_net(c),"dataTaskWithURL:",to)}
+    if task==0 { return }
+    let p=raw_new(40)
+    put64(p+8,win_keep(task))
+    put64(p+16,tab)
+    put64(p+24,stamp)
+    put64(p+32,win_new("NSMutableData"))
+    list_add(c+WEB_ICONS,p)
+    let _=win_call(task,"resume")
+}
+// Shield has only seen the first address, so another site gets no visit.
+@c_fn("vyre_icon_moved")
+pub fn vyre_icon_moved(_o:u64,_s:u64,_net:u64,task:u64,_answer:u64,next:u64,done:u64) {
+    provide { Sys } {
+        let from=web_link(win_call(win_call(task,"originalRequest"),"URL"))
+        let to=web_link(win_call(next,"URL"))
+        web_answer(done,if is_web(to) && site_of(host_of(from))==site_of(host_of(to)) {next} else {0})
+    }
+}
+// PNG, JPEG and ICO. The picture is opened in the process of VYRE, so kinds
+// that hardly any site uses are not worth the risk.
+fn icon_known(b:[u8]) -> bool {
+    let kinds:Vec<Vec<u8>> = [[137,80,78,71,13,10,26,10],[255,216,255],[0,0,1,0]]
+    for k in kinds {
+        let same=b.len()>=k.len()
+        for i in 0..k.len() { if same && b[i]!=k[i] { same=false } }
+        if same { return true }
+    }
+    false
 }
 fn web_net(c:u64) -> u64 needs { Sys } {
     if get64(c+WEB_NET)!=0 { return get64(c+WEB_NET) }
@@ -1252,7 +1288,10 @@ pub fn vyre_icon_ready(_o:u64,_s:u64,_net:u64,task:u64,error:u64) {
         let data=get64(p+32)
         raw_drop(p)
         let answer_=win_call(task,"response")
-        let found=error==0 && web_is(answer_,"NSHTTPURLResponse") && win_call(answer_,"statusCode")==200 && win_call(data,"length")>0
+        let first:Vec<u8> = Vec.filled(std.num.min(8,win_call(data,"length")),0)
+        let n=first.len()
+        if n>0 { let _=Sys.load8(mut first,win_call(data,"bytes"),n) }
+        let found=error==0 && web_is(answer_,"NSHTTPURLResponse") && win_call(answer_,"statusCode")==200 && icon_known(first)
         let _=web_later(task)
         // The one who makes the picture frees the data.
         if found && icon_wanted(c,tab,stamp) { let _=report(c,Event { source:FROM_WEB, a:ON_ICON_DATA+tab*256, b:0, c:data, d:stamp }) } else { win_free(data) }

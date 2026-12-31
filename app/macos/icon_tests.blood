@@ -1,0 +1,10 @@
+namespace vyre
+
+test "only common pictures become icons" {
+    assert icon_known([137,80,78,71,13,10,26,10])
+    assert icon_known([255,216,255,224,0,16,74,70])
+    assert icon_known([0,0,1,0,1,0,16,16])
+    // TIFF, GIF, an old PICT, a cursor, a short one and an empty one.
+    let others:Vec<Vec<u8>> = [[77,77,0,42,0,0,0,8],[71,73,70,56,57,97,1,0],[0,0,0,0,0,0,0,0],[0,0,2,0,1,0,16,16],[137,80,78,71],[]]
+    for other in others { assert !icon_known(other) }
+}

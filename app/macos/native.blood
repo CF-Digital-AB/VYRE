@@ -232,6 +232,7 @@ extern service Sys {
     @c_symbol("vyre_file_ready") fn file_ready_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
     @c_symbol("vyre_file_broke") fn file_broke_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
     @c_symbol("vyre_icon_link") fn icon_link_entry() -> std.ffi.CFn<fn(u64,u64,u64)>;
+    @c_symbol("vyre_icon_moved") fn icon_moved_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,u64)>;
     @c_symbol("vyre_icon_part") fn icon_part_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
     @c_symbol("vyre_icon_ready") fn icon_ready_entry() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64)>;
     @c_symbol("vyre_page_cleared") fn page_cleared_entry() -> std.ffi.CFn<fn(u64)>;

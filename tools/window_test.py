@@ -201,7 +201,7 @@ class Site:
             return
         self.seen.append(path)
         plain = path.split("?")[0]
-        if plain == "/ikon.png":
+        if plain in ("/ikon.png", "/egen.png"):
             to.reply(ci_report.write_png(16, 16, [b"\xe6\x56\x44" * 16] * 16, 2), "image/png")
         elif plain == "/fil":
             to.reply(FILE, "application/octet-stream", Content_Disposition='attachment; filename="rapport.bin"')
@@ -218,6 +218,7 @@ class Site:
             body = PAGES.get(plain, PLAIN % name)
             if plain == "/annons":
                 body += f'<script src="http://127.0.0.1:{self.port}/egen.js"></script><script src="/vanlig.js"></script>'
+                body += f'<link rel=icon sizes=32x32 href="http://127.0.0.1:{self.port}/egen.png">'
                 if self.known:
                     body += f'<script src="http://{KNOWN}:{self.port}/inbyggd.js"></script>'
             text = f"<!doctype html><meta charset=utf-8><title>{name}</title><link rel=icon href=/ikon.png>{STYLE}{RING % page.number}{body}"
@@ -900,8 +901,13 @@ def check_shield(t):
         t.ok("Shield stops a script from a server it knows", not site.count("/inbyggd.js"))
     else:
         print(f"     {KNOWN} does not lead to this computer, so Shield's own list is not tried")
+    if sys.platform == "darwin":
+        time.sleep(1)
+        t.ok("Shield stops the icon of a page too", not site.count("/egen.png"))
     t.do("pause")
     t.ok("a paused site gets everything", until(lambda: site.count("/egen.js") and (site.count("/inbyggd.js") or not site.known), 6))
+    if sys.platform == "darwin":
+        t.ok("a paused site gets its icon", until(lambda: site.count("/egen.png"), 4))
     before, own = site.count("/vanlig.js"), site.count("/egen.js")
     t.do("pause")
     again = until(lambda: site.count("/vanlig.js") > before, 6)
