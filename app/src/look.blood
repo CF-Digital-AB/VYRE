@@ -459,8 +459,8 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
     if t.url==SETUP && !typing { sign="\u{E713}" }
     else if t.url==PAST && !typing { sign="\u{E81C}" }
     else if !start && !typing {
-        let wrong=is_web(t.url) && (!secure(t.url) || b.doubted.contains(host_of(t.url)))
-        sign=if locked(b,t) {"\u{E72E}"} else if wrong {"\u{E7BA}"} else {"\u{E774}"}
+        let wrong=is_web(t.url) && (!secure(t.url) || t.trust==2)
+        sign=if locked(t) {"\u{E72E}"} else if wrong {"\u{E7BA}"} else {"\u{E774}"}
         if wrong { color=0xc0722b }
     }
     glyph(k,sign,b.fonts.icon,color,f.x+px(b,8),f.y,px(b,26),f.h)

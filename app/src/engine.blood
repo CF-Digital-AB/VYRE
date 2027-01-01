@@ -33,6 +33,7 @@ const ON_EXTRA: u64 = 27
 const ON_EXTRA_GONE: u64 = 28
 const ON_EXTRA_SET: u64 = 29
 const ON_NEWER: u64 = 31
+const ON_TRUST: u64 = 32
 
 fn start_engine(mut b:Browser) needs { Sys } {
     if b.environment!=0 || b.starting || b.engine_failed { return }
@@ -103,7 +104,7 @@ fn view_ready(mut b:Browser,id:u64,hr:i32,controller:u64) needs { Sys } {
     b.tabs[i].life=.Awake
     release_engine(mut b)
     b.tabs[i].ready=false
-    web_attach(b,i)
+    web_attach(mut b,i)
     if !b.synced { sync_extras(mut b) }
     if b.tabs[i].muted { web_mute(c,view,true) }
     place_view(b,i)
@@ -177,6 +178,9 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
     b.tabs[i].going=0
     b.tabs[i].shown=false
     b.tabs[i].broken=false
+    b.tabs[i].trust=0
+    b.tabs[i].told=false
+    b.tabs[i].hears=false
     b.tabs[i].trip=0
     b.tabs[i].seen=Trail {}
     b.tabs[i].asks=0

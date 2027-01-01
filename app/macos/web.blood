@@ -402,7 +402,7 @@ fn web_watched(view:u64) -> Vec<str> needs { Sys } {
     if web_knows(view,"_isPlayingAudio") { all.push("_isPlayingAudio") }
     all
 }
-fn web_attach(b:Browser,i:u64) needs { Sys } {
+fn web_attach(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let view=b.tabs[i].view
     let page=page_with(c,view)

@@ -13,6 +13,9 @@ struct Tab {
     going:u64=0           // 1 when the engine has been asked for a page and has not begun, 2 while it is on its way to `wanted`
     trip:u64=0            // the engine's number for the way to the next page
     broken:bool=false     // the engine shows its own error page
+    trust:u64=0           // what the engine says about the connection to `url`: 0 nothing, 1 it is sound, 2 it is not
+    told:bool=false       // it has said so since it began on the page
+    hears:bool=false      // VYRE listens to what it says about that
     warned:bool=false     // told about a stopped window on this page
     controller:u64=0
     view:u64=0
@@ -153,7 +156,6 @@ struct Browser {
     fresh:Vec<Visit> =[]
     closed:Vec<Kept> =[]
     notice:str=""
-    doubted:Vec<str> =[]  // hosts whose certificate was wrong since VYRE started
     notice_until:u64=0
     page_full:bool=false
     window_full:bool=false
@@ -238,8 +240,9 @@ fn set_out(mut t:Tab,goal:str) {
 // another page opened starts out as about:blank, and that page can write in it.
 fn still_blank(t:Tab) -> bool { own_page(t.url) || !t.shown && t.url!="about:blank" }
 // The lock says that the page came from the site in the address over a
-// connection that nobody else could change.
-fn locked(b:Browser,t:Tab) -> bool { t.shown && !t.broken && secure(t.url) && !b.doubted.contains(host_of(t.url)) }
+// connection that nobody else could change. Only the engine knows that, so there
+// is no lock before it has said so about this page.
+fn locked(t:Tab) -> bool { t.shown && !t.broken && secure(t.url) && t.trust==1 }
 fn can_back(t:Tab) -> bool { t.can_back || !t.before.is_empty() }
 fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
 // An empty page is no site, and so no pause is for it.

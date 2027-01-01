@@ -557,7 +557,7 @@ fn write_state(b:Browser) needs { Sys } {
         let unsaved=t.unsaved
         let url=t.url.clone()
         let title=title_of(b,t)
-        let lock=locked(b,t)
+        let lock=locked(t)
         let wanted=if leaving(t) {t.wanted.clone()} else {""}
         let host=host_of(url)
         out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted host=$host\t$url\t$title\n")
@@ -637,6 +637,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         let goal=web_goal(c,e,view)
         set_out(mut b.tabs[i],goal)
         b.tabs[i].trip=trip
+        b.tabs[i].told=false
         b.tabs[i].warned=false
         b.tabs[i].loading=true
         b.tabs[i].started=Sys.ticks()
@@ -660,9 +661,12 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         b.tabs[i].url=url
         b.tabs[i].shown=true
         b.tabs[i].broken=false
+        // The engine tells about the connection just before the address.
+        if !b.tabs[i].told { b.tabs[i].trust=web_trust(mut b,i) }
         touch(mut b)
         redraw_bar(b)
     }
+    else if kind==ON_TRUST { on_trust(mut b,i,e) }
     else if kind==ON_HISTORY {
         b.tabs[i].can_back=web_can(c,view,true)
         b.tabs[i].can_forward=web_can(c,view,false)
@@ -679,10 +683,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
             b.tabs[i].loading=false
             if !ok || b.tabs[i].shown { b.tabs[i].wanted="" }
         }
-        let trouble=if ok {0} else {web_trouble(c,e)}
-        b.tabs[i].broken=trouble!=0
-        let host=host_of(web_url(c,view))
-        if trouble==2 && !host.is_empty() && !b.doubted.contains(host) && b.doubted.len()<200 { b.doubted.push(host) }
+        b.tabs[i].broken=!ok && web_trouble(c,e)!=0
         if ok { let url=b.tabs[i].url.clone(); let title=b.tabs[i].title.clone(); remember(mut b,url,title) }
         if b.tabs[i].resume && ok {
             b.tabs[i].resume=false

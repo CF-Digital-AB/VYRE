@@ -51,3 +51,14 @@ test "a window that another page opened goes where it was asked to" {
     set_out(mut t,"https://other.example/")
     assert !leaving(t) && aim_of(t)=="about:blank"
 }
+test "the lock waits for the engine" {
+    let t=sample_tab()
+    assert !locked(t)
+    t.trust=2
+    assert !locked(t)
+    t.trust=1
+    assert locked(t)
+    t.broken=true
+    assert !locked(t)
+    assert !locked(Tab { id:3, url:"http://a.example/", shown:true, trust:1 }) && !locked(Tab { id:4, url:"https://a.example/", trust:1 })
+}

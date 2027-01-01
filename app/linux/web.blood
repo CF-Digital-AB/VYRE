@@ -341,7 +341,7 @@ fn web_view_of(_c:u64,controller:u64) -> u64 needs { Sys } { if controller==0 {0
 fn web_hold(_c:u64,object:u64) needs { Sys } { if object!=0 { let _=Sys.web_ref(object) } }
 fn web_drop(_c:u64,object:u64) needs { Sys } { if object!=0 { Sys.web_unref(object) } }
 
-fn web_attach(b:Browser,i:u64) needs { Sys } {
+fn web_attach(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let id=b.tabs[i].id
     let view=b.tabs[i].view

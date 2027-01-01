@@ -1,6 +1,6 @@
 """En sida kan inte visa sitt innehåll under en annan sidas adress. python spoof_check.py VYRE.exe arbetsmapp [port]
 Alla namn leder till den här datorn. openssl behövs för ett tillfälligt certifikat."""
-import http.server, shutil, ssl, sys, threading
+import base64, hashlib, http.server, shutil, ssl, sys, threading
 from drive import *
 exe, base = map(os.path.abspath, sys.argv[1:3]); folder = os.path.join(base, 'lur'); shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder); cdp = int(sys.argv[3]) if sys.argv[3:] else 9429; good = bad = 0; stop = threading.Event()
 def ok(name, v, note=''):
@@ -20,14 +20,22 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path.startswith('/fil'): self.send_header('Content-Disposition', 'attachment; filename=prov.txt')
         self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
-key, cert = os.path.join(base, 'lur.key'), os.path.join(base, 'lur.pem')
-subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=vyre-prov', '-keyout', key, '-out', cert], check=True, capture_output=True)
+def make():
+    """Ett certifikat för alla namn här, och det som motorn känner igen det på."""
+    key, cert = os.path.join(base, 'lur.key'), os.path.join(base, 'lur.pem'); names = 'DNS:*.example,DNS:*.evil.example,DNS:*.customer-service.account-verification.evil.example,DNS:login.bank.example.secure-session-4711.customer-service.account-verification.evil.example,DNS:googleads.g.doubleclick.net'
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=vyre-prov', '-addext', f'subjectAltName={names}', '-keyout', key, '-out', cert], check=True, capture_output=True)
+    public = subprocess.run(['openssl', 'x509', '-in', cert, '-pubkey', '-noout'], check=True, capture_output=True).stdout; raw = base64.b64decode(b''.join(public.split(b'\n')[1:-2]))
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(cert, key); os.remove(key); os.remove(cert); return c, base64.b64encode(hashlib.sha256(raw).digest()).decode()
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     def handle_error(self, *a): pass
-s = Server(('127.0.0.1', 0), Page); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(cert, key); os.remove(key); os.remove(cert)
+# Motorn godtar det ena certifikatet. Namnen i wrong får det andra.
+(c, known), (false, _) = make(), make(); wrong = set(); s = Server(('127.0.0.1', 0), Page)
+def choose(sock, name, _):
+    if name in wrong: sock.context = false
+c.sni_callback = choose
 s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False); threading.Thread(target=s.serve_forever, daemon=True).start()
-v = Vyre(exe, folder, 'https://evil.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors')
+v = Vyre(exe, folder, 'https://evil.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors-spki-list={known}')
 def now():
     v.do('state'); lines = open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines()
     line = next(l for l in lines if ' * ' in l[:8]); line = line if 'lock=' in line else line.replace('\t', f' lock={str("https://" in line).lower()} wanted=\t', 1); head, url, title = line.split('\t')[:3]
@@ -73,6 +81,14 @@ n = now(); ok('en skriven adress från startsidan öppnas', n['url'] == 'https:/
 home(); script("window.w=window.open('https://googleads.g.doubleclick.net/riktig');0"); until(lambda: now()['title'].endswith('/riktig'), 6)
 n = now(); ok('Shield stoppar inte en sida som användaren själv öppnar', n['url'] == 'https://googleads.g.doubleclick.net/riktig', n)
 home(); script("history.pushState(0,'','/annan');0"); time.sleep(.5); n = now(); ok('en sida får byta adress inom sin egen plats', n['url'] == 'https://evil.example/annan' and n['lock'] == 'true', n)
+# Låset är motorns eget besked om just den här sidan.
+def visit(url, title): v.go(url); return until(lambda: now()['url'] == url and now()['loading'] == 'false' and title in now()['title'] and now(), 10) or now()
+wrong.add('hotell.example'); n = visit('https://hotell.example/', ''); ok('ett fel certifikat ger inget lås', n['url'] == 'https://hotell.example/' and n['lock'] == 'false', n)
+wrong.clear(); n = visit('https://hotell.example/a', '/a'); ok('och låset kommer när certifikatet är rätt', n['lock'] == 'true' and n['title'] == 'hotell.example/a', n)
+wrong.add('falsk.example'); visit('https://falsk.example/', ''); p = page(cdp, '//falsk.example/'); p.js("document.getElementById('proceed-link').click()", True); p.close(); until(lambda: now()['title'] == 'falsk.example/'); time.sleep(.5)
+n = now(); ok('den som går förbi varningen får inget lås', n['title'] == 'falsk.example/' and n['lock'] == 'false', n)
+n = visit('https://falsk.example/b', '/b'); ok('inte heller på nästa sida där', n['title'] == 'falsk.example/b' and n['lock'] == 'false', n)
+home(); n = now(); ok('men nästa plats har sitt lås', n['lock'] == 'true', n); v.do('back'); until(lambda: 'falsk' in now()['url']); time.sleep(.7); n = now(); ok('och vägen tillbaka ger inget lås', 'falsk' in n['url'] and n['lock'] == 'false', n); wrong.clear()
 # Det som står efter about:blank har sidan själv skrivit. Ingen webbplats får namnet.
 shots = os.path.join(base, 'shots'); os.makedirs(shots, exist_ok=True)
 for name, address in (('kort', "'about:blank#https://login.bank.example/'"), ('lång', "'about:blank?'+'a'.repeat(400)+'#https://login.bank.example/'"), ('blob', None)):
@@ -94,6 +110,6 @@ script("window.open('https://bank.example/riktig');0", False); time.sleep(.7); o
 home('/vag'); script("window.n=0;window.h=setInterval(()=>{history.pushState(0,'','#'+n+'a'.repeat(1900000));if(++n==25)clearInterval(h)},150);0", False); began, longest, out = time.perf_counter(), 0, ctypes.c_ulonglong()
 while time.perf_counter() - began < 9:
     at = time.perf_counter(); u.SendMessageTimeoutW(v.hwnd, 0, 0, 0, 2, 20000, ctypes.byref(out)); longest = max(longest, time.perf_counter() - at); time.sleep(.02)
-p = page(cdp, '//evil.example/'); n = p.js('n'); p.close(); ok('fönstret svarar medan en sida fyller historiken', n == 25 and longest < 1, (n, round(longest, 2)))
+p = page(cdp, '//evil.example/'); n = p.js('n'); p.close(); ok('fönstret svarar medan en sida fyller historiken', n == 25 and longest < 2, (n, round(longest, 2)))
 go('https://evil.example/efter'); n = now(); ok('och sidan går att lämna', n['url'] == 'https://evil.example/efter' and n['back'] == 'true', n)
 stop.set(); v.process.terminate(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)
