@@ -1006,10 +1006,10 @@ fn web_seen(page:u64) -> bool needs { Sys } { page!=0 && !win_yes(get64(page+PAG
 // the name of the whole.
 fn web_asker(c:u64,view:u64,frame:u64) -> str needs { Sys } {
     let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
-    if !host.is_empty() { return host }
+    if !host.is_empty() { return loose(host) }
     if !win_yes(frame,"isMainFrame") { return web_say(c,["En inbäddad sida","An embedded page","嵌入的页面","Halaman yang disematkan"]) }
     host=host_of(web_url(c,view))
-    if host.is_empty() {web_say(c,["Sidan","This page","此页面","Halaman ini"])} else {host}
+    if host.is_empty() {web_say(c,["Sidan","This page","此页面","Halaman ini"])} else {loose(host)}
 }
 // From the second question of a page on, the user can say no to more of them.
 struct Said { yes:bool=false, text:str="" }
@@ -1097,7 +1097,7 @@ pub fn vyre_page_login(_o:u64,_s:u64,view:u64,challenge:u64,done:u64) {
     }
 }
 fn web_name(c:u64,host:str,realm:str) -> u64 needs { Sys } {
-    let box_=web_box(c,host,realm,true)
+    let box_=web_box(c,loose(host),realm,true)
     let both=web_later(Sys.msg_with_rect(win_call(win_class("NSView"),"alloc"),win_sel("initWithFrame:"),NSRect { x:0.0, y:0.0, w:260.0, h:56.0 },0,0,0))
     let name=web_field("NSTextField",32.0,"",web_say(c,["Namn","Name","用户名","Nama"]))
     let secret=web_field("NSSecureTextField",0.0,"",web_say(c,["Lösenord","Password","密码","Kata sandi"]))

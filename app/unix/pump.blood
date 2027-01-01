@@ -285,10 +285,14 @@ fn asking(b:Browser,i:u64) -> str { if i!=b.current || !b.tabs[i].shown || own_p
 // asks, "?" when that part has none, or "" when the engine does not tell. Another
 // site inside the page must not get a yes that was meant for the page itself.
 fn wish_text(b:Browser,host:str,from:str,thing:str) -> str {
-    if from=="?" { return fill(tr(b,"Vill du låta en okänd sida använda %1? Den är inbäddad på %2."),[thing.clone(),host.clone()]) }
-    if !from.is_empty() && from!=host { return fill(tr(b,"Vill du låta %1 använda %2? Innehållet är inbäddat på %3."),[from.clone(),thing.clone(),host.clone()]) }
-    fill(tr(b,"Vill du låta %1 använda %2?"),[host.clone(),thing.clone()])
+    if from=="?" { return fill(tr(b,"Vill du låta en okänd sida använda %1? Den är inbäddad på %2."),[thing.clone(),loose(host)]) }
+    if !from.is_empty() && from!=host { return fill(tr(b,"Vill du låta %1 använda %2? Innehållet är inbäddat på %3."),[loose(from),thing.clone(),loose(host)]) }
+    fill(tr(b,"Vill du låta %1 använda %2?"),[loose(host),thing.clone()])
 }
+// A name for a box with a question. A line can break after each full stop in it,
+// so that the end of a long name is never outside the box. It is only for the
+// eye: the mark is a character of its own, and no name with it is compared.
+fn loose(host:str) -> str { host.replace(".",".\u{200B}") }
 // Asks before a page may use the camera and the like, or save many files.
 fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
     let c=b.core
@@ -299,7 +303,7 @@ fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
         let tab=b.tabs[i].id
         // One answer is for all files that wait.
         if save_first(c,tab)==0 { return }
-        let yes=asks && sure(b,fill(tr(b,"Vill du låta %1 spara fler filer?"),[host]),"VYRE")
+        let yes=asks && sure(b,fill(tr(b,"Vill du låta %1 spara fler filer?"),[loose(host)]),"VYRE")
         if asks && deeds!=0 { put32(deeds+(if yes {DEED_MANY} else {DEED_ENOUGH}),1) }
         save_told(c,tab,yes)
         return

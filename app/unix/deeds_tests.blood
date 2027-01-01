@@ -89,8 +89,14 @@ test "a question has the whole name of the site, and only the page that is shown
 }
 test "a question names the site inside the page that asks, and the page around it" {
     let b=Browser { core:0, shield:Shield { rules:Map.new() }, words:words_for("en") }
-    assert wish_text(b,"someone.github.io","","the screen")=="Do you want to let someone.github.io use the screen?"
-    assert wish_text(b,"someone.github.io","someone.github.io","the screen")=="Do you want to let someone.github.io use the screen?"
-    assert wish_text(b,"someone.github.io","other.github.io","the screen")=="Do you want to let other.github.io use the screen? It is embedded on someone.github.io."
-    assert wish_text(b,"someone.github.io","?","the screen")=="Do you want to let an unknown page use the screen? It is embedded on someone.github.io."
+    assert wish_text(b,"someone.github.io","","the screen")=="Do you want to let someone.\u{200B}github.\u{200B}io use the screen?"
+    assert wish_text(b,"someone.github.io","someone.github.io","the screen")=="Do you want to let someone.\u{200B}github.\u{200B}io use the screen?"
+    assert wish_text(b,"someone.github.io","other.github.io","the screen")=="Do you want to let other.\u{200B}github.\u{200B}io use the screen? It is embedded on someone.\u{200B}github.\u{200B}io."
+    assert wish_text(b,"someone.github.io","?","the screen")=="Do you want to let an unknown page use the screen? It is embedded on someone.\u{200B}github.\u{200B}io."
+}
+test "a long name can break in a question, and is the same name as before" {
+    let host="login.bank.example.someone.github.io"
+    assert loose(host)=="login.\u{200B}bank.\u{200B}example.\u{200B}someone.\u{200B}github.\u{200B}io"
+    assert loose(host).replace("\u{200B}","")==host
+    assert loose("localhost")=="localhost"
 }
