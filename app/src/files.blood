@@ -53,16 +53,19 @@ fn save_next(mut b:Browser) needs { Sys } {
     while !b.saves.is_empty() {
         if b.saving==0 { b.saving=save_start(b.hwnd,b.saves[0]) }
         if !save_done(b.saving) { return }
-        save_over(mut b)
+        let _=save_over(mut b)
     }
 }
-fn save_over(mut b:Browser) needs { Sys } {
+// About a minute.
+const LAST_TRY: u64 = 60
+fn save_over(mut b:Browser) -> bool needs { Sys } {
     let ok=save_end(b.saving)
     b.saving=0
     let s=b.saves.remove(0) ?? Save { path:"", text:"", how:SAVE_SURE }
-    if ok || s.how==SAVE_MORE { return }
-    for x in b.saves { if x.path==s.path { return } }
-    if s.how==SAVE_OFTEN { touch(mut b) } else if s.tries<4 { s.tries=s.tries+1; b.saves.push(s) }
+    if ok || s.how==SAVE_MORE { return ok }
+    for x in b.saves { if x.path==s.path { return false } }
+    if s.how==SAVE_OFTEN { touch(mut b) } else if s.tries<LAST_TRY { s.tries=s.tries+1; b.saves.push(s) }
+    false
 }
 // What a file holds, or will hold when it has been written.
 fn as_saved(b:Browser,path:str) -> str needs { Sys } {
@@ -74,11 +77,17 @@ fn as_saved(b:Browser,path:str) -> str needs { Sys } {
 // before a file is read again, and before VYRE or Windows ends. What can't be
 // written is not tried for ever.
 fn finish_saves(mut b:Browser) needs { Sys } {
+    let held:Vec<Save> = []
     while !b.saves.is_empty() {
-        b.saves[0].tries=4
-        if b.saving==0 { b.saving=save_start(b.hwnd,b.saves[0]) }
-        save_over(mut b)
+        let s=b.saves[0].clone()
+        b.saves[0].tries=LAST_TRY
+        if b.saving==0 { b.saving=save_start(b.hwnd,s) }
+        if save_over(mut b) || s.how!=SAVE_SURE { continue }
+        let newer_=false
+        for x in b.saves { if x.path==s.path { newer_=true } }
+        if !newer_ { held.push(s) }
     }
+    b.saves=held
 }
 
 // What the thread needs is in a block of memory, because the values of the
@@ -125,10 +134,14 @@ fn save_end(job:u64) -> bool needs { Sys } {
     ok
 }
 
+// Waits for the file, and tries for as long as the thread does.
+fn save_now(b:Browser,path:str,text:str) -> bool needs { Sys } { save_end(save_start(b.hwnd,Save { path:path.clone(), text:text.clone(), how:SAVE_SURE })) }
+
 const VISIT_CAP: u64 = 4000
 fn load_all(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     b.settings=settings_read(read_file("$f\\installningar.txt"))
+    b.settled=settings_write(b.settings)
     learn_words(mut b)
     b.shield=shield_new(read_file("$f\\shield-egna.txt"))
     let marks=read_file("$f\\favoriter.txt")
@@ -149,20 +162,32 @@ fn read_log(mut b:Browser) -> Vec<Visit> needs { Sys } {
 }
 // This one waits for the disk. What the user has cleared is gone when VYRE says
 // so, and nothing that was visited before may be added after it.
-fn write_log(mut b:Browser,log:[Visit]) needs { Sys } {
-    if b.private_mode { return }
+fn write_log(mut b:Browser,log:[Visit]) -> bool needs { Sys } {
+    if b.private_mode { return true }
     finish_saves(mut b)
     let f=b.folder.clone()
     let text=log_write(log)
+    if !save_now(b,"$f\\historik.txt",text) { return false }
     b.fresh=[]
     b.visits=visits_read(text,VISIT_CAP)
-    let _=write_file("$f\\historik.txt",text)
+    true
 }
 fn save_settings(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     let path="$f\\installningar.txt"
-    let s=if b.private_mode {without_trace(b.settings,settings_read(as_saved(b,path)))} else {b.settings.clone()}
-    save_soon(mut b,path,settings_write(s),SAVE_SURE)
+    let there=as_saved(b,path)
+    let saved=settings_read(there)
+    let s=if b.private_mode {without_trace(b.settings,saved)} else {b.settings.clone()}
+    let mine=settings_write(s)
+    let text=if there.is_empty() {mine.clone()} else {own_changes(mine,b.settled,settings_write(saved))}
+    b.settled=settings_write(b.settings)
+    save_soon(mut b,path,text,SAVE_SURE)
+}
+// Another window may have changed the favourites since.
+fn renew_marks(mut b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    let text=as_saved(b,"$f\\favoriter.txt")
+    if !text.is_empty() { b.marks=marks_read(text) }
 }
 fn save_marks(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()

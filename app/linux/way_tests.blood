@@ -273,3 +273,24 @@ test "two addresses have the same root when a page can go between them by itself
     assert way_root("about:blank#x")=="about:blank"
     assert way_root("")==""
 }
+// What the engine says is on its way when WebKit begins with a page.
+fn wk_goal(e:Engine) -> str needs { Sys } {
+    let ev=Event { source:0, a:ON_START, b:0, c:0, d:0, held:raw_text(e.told) }
+    let goal=web_goal(0,ev,0)
+    raw_drop(ev.held)
+    goal
+}
+test "a typed address on another site is on its way while the old page is there" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        let t=Tab { id:1, url:way_here(p), shown:true, wanted:"https://b.se/", going:1 }
+        wk_asks(mut e,p,"https://b.se/",true)
+        wk_begins(mut e,p,"https://b.se/")
+        set_out(mut t,wk_goal(e))
+        assert way_here(p)=="https://a.se/" && leaving(t) && keep_tab(t).url=="https://b.se/"
+        way_end(p)
+        raw_drop(p)
+    }
+}

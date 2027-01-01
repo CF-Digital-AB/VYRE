@@ -74,7 +74,7 @@ onclick="document.documentElement.requestFullscreen()">Full screen</button>"""
 PAGES = {
     "/foralder": """<button id=b style="top:40px" onclick="w=open('/barn','x','width=300,height=200')">Open</button>
 <script>onmessage=e=>document.title='Svar '+e.data</script>""",
-    "/tom": """<button id=t style="top:40px" onclick="w=open('about:blank#https://bank.example/');w.document.write('Not the bank')">Open</button>""",
+    "/tom": """<button id=t style="top:40px" onclick="w=window.open('about:blank#https://bank.example/');w.document.body.innerHTML='Not the bank'">Open</button>""",
     "/barn": "<script>opener&&opener.postMessage('hej','*');setTimeout(()=>close(),900)</script>",
     "/form": """<form action="/sokt" style="top:40px"><input id=q name=q size=30></form>
 <textarea id=t style="top:120px" rows=4 cols=40></textarea>""",
@@ -863,6 +863,7 @@ def check_way_to_a_page(t):
     try:
         s = waits(lambda: write(slow))
         t.ok("a page keeps its address while a typed one is on its way", s and s.now["loading"] and s.now["url"] == here, s and s.now["url"] or "")
+        t.ok("and the typed one is known", s and s.now["wanted"] == slow, s and s.now["wanted"] or "")
         t.desk.click(x - 25, y + high / 2)
         t.when(lambda s: not s.now["loading"], 4)
         time.sleep(0.5)

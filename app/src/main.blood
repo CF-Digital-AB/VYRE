@@ -101,8 +101,7 @@ fn forget_line(mut b:Browser) needs { Sys } {
         let left:Vec<Visit> = []
         for v in log { if v.url!=url { left.push(v.clone()) } }
         if left.len()==log.len() { return }
-        forget(mut b,log,left)
-        suggest(mut b)
+        if forget(mut b,log,left) { suggest(mut b) }
     }
 }
 
@@ -314,7 +313,9 @@ fn on_other_button(mut b:Browser,msg:u64,wp:u64,x:i32,y:i32) -> bool needs { Sys
             let i=code-HOT_MARK
             let name=b.marks[i].title.clone()
             if Sys.message(b.hwnd,wide(fill(tr(b,"Vill du ta bort favoriten %1?"),[name.clone()])),wide(tr(b,"Favoriter")),0x124)==6 {
-                let _=b.marks.remove(i) ?? Mark { url:"", title:"" }
+                let url=b.marks[i].url.clone()
+                renew_marks(mut b)
+                for k in 0..b.marks.len() { if b.marks[k].url==url { let _=b.marks.remove(k) ?? Mark { url:"", title:"" }; break } }
                 save_marks(mut b)
                 redraw(b)
             }
@@ -640,7 +641,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         let trip=web_trip(c,e,true)
         if trip!=b.tabs[i].trip && b.tabs[i].trip!=0 { b.tabs[i].wanted="" }
         let goal=web_goal(c,e,view)
-        set_out(mut b.tabs[i],goal)
+        set_out(mut b.tabs[i],goal,trip!=0 && trip==b.tabs[i].trip)
         b.tabs[i].trip=trip
         b.tabs[i].told=false
         b.tabs[i].warned=false
@@ -660,6 +661,8 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         let url=web_arrived(c,view,e)
         // Before the first page the engine shows an empty one.
         if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
+        // Another page came first, so the address that was typed is still to come.
+        if b.tabs[i].going==1 && !b.tabs[i].shown && b.tabs[i].wanted.is_empty() { b.tabs[i].wanted=b.tabs[i].url.clone() }
         url=take_over(mut b,i,url)
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
         if b.tabs[i].going!=1 && host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }

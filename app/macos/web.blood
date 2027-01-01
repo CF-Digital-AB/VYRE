@@ -50,7 +50,8 @@ const PAGE_BOXES: u64 = 84         // how many questions the page has asked
 const PAGE_QUIET: u64 = 88         // the user wants no more of them
 const PAGE_DEEDS: u64 = 92         // see deeds.blood
 const PAGE_ICON: u64 = 120         // where its icon is, until the logic has looked at it
-const PAGE_SIZE: u64 = 128
+const PAGE_SORRY: u64 = 128       // the text about an error is what the tab shows
+const PAGE_SIZE: u64 = 136
 
 // ------------------------------------------------------------- Small helpers
 fn web_knows(o:u64,what:str) -> bool needs { Sys } { o!=0 && win_yes(o,"respondsToSelector:",win_sel(what)) }
@@ -750,6 +751,7 @@ pub fn vyre_page_arrived(_o:u64,_s:u64,view:u64,_go:u64) {
         put32(page+PAGE_OWN,0)
         // An error page comes instead of the page that was there, and asks nothing.
         if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) } else { deed_turn(page+PAGE_DEEDS) }
+        put32(page+PAGE_SORRY,if get32(page+PAGE_WRONG)!=0 {1} else {0})
         web_told(c,view,true)
         if get32(page+PAGE_WRONG)!=0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,2) }
     }
@@ -772,7 +774,10 @@ fn web_ended(c:u64,view:u64) needs { Sys } {
     let page=page_with(c,view)
     if page==0 || win_yes(view,"isLoading") && get32(page+PAGE_OWN)==0 { return }
     put32(page+PAGE_OWN,0)
-    let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,1)
+    let tab=get64(page+PAGE_TAB)
+    // The text about an error is still there. The address clears that, so it goes first.
+    if get32(page+PAGE_SORRY)!=0 { web_told(c,view,true); let _=web_event(c,ON_LOADED,tab,0,2); return }
+    let _=web_event(c,ON_LOADED,tab,0,1)
     web_told(c,view,true)
 }
 @c_fn("vyre_page_broke")
