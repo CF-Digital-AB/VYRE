@@ -18,6 +18,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tools/cf-auth-pass.lock"
 PREFIX = "VYRE/tillagg/cf-auth-pass/"
+# The licence of the extension and those of the code in it.
+EXTENSION_TEXTS = ("LICENSE", "THIRD-PARTY-NOTICES.txt")
 SETUP_MARK = b"VYRE-PAKET-1\r\n\0\0"
 BLOOD_NOTICES = ("Blood-LICENSE", "Blood-THIRD-PARTY-NOTICES.md", "Blood-UNICODE-LICENSE.txt")
 # ZIP cannot store an earlier day than this, so the other archives use it too.
@@ -38,7 +40,7 @@ def extension_files(folder):
             if rel not in ("assets", "icons", "wasm", "_locales", "_locales/sv", "_locales/en"):
                 raise ValueError(f"Unreviewed directory: {rel}")
             continue
-        if not re.fullmatch(r"[a-zA-Z0-9_/-]+\.(js|css|html|json|wasm|png)", rel):
+        if rel not in EXTENSION_TEXTS and not re.fullmatch(r"[a-zA-Z0-9_/-]+\.(js|css|html|json|wasm|png)", rel):
             raise ValueError(f"Unexpected extension file: {rel}")
         if path.stat().st_size > 16 * 1024 * 1024 or len(files) >= 100:
             raise ValueError("Unexpected extension size")
