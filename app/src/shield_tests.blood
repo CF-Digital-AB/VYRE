@@ -26,6 +26,8 @@ test "a site may load itself" {
     let own=shield_new("github.io")
     assert !shield_blocks(own,"https://alice.github.io/a.js","https://www.alice.github.io/")
     assert shield_blocks(own,"https://bob.github.io/a.js","https://alice.github.io/")
+    // An empty page is nobody's, whatever stands in its address.
+    for page in ["about:blank","about:blank#https://www.criteo.com/","data:text/html,https://www.criteo.com/"] { assert shield_blocks(s,"https://www.criteo.com/app.js",page) }
 }
 test "own rules are added and nonsense is ignored" {
     let s=shield_new("! mina regler\nannons.example\nexempel.se/reklam/\n*\nhej\n  \nhttp://x\n")

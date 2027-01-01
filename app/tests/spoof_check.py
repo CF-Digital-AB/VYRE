@@ -36,6 +36,7 @@ def home(path='/'):
 def tabs_now(): v.do('state'); return [l for l in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines() if '\t' in l and not l.startswith('window')]
 def script(text, click=True):
     p = page(cdp, '//evil.example/'); r = p.js(text, click); p.close(); return r
+def window(): v.do('state'); return dict(x.split('=', 1) for x in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines()[-1].split('\t')[0].split() if '=' in x)
 honest = lambda n: 'bank.example' not in n['url'] and n['lock'] == str(n['url'].startswith('https://evil.example/')).lower()
 
 until(lambda: v.title().startswith('evil.example')); until(lambda: now()['loading'] == 'false' and now()['title'] == 'evil.example/'); time.sleep(.3)
@@ -64,6 +65,14 @@ n = now(); ok('en skriven adress från startsidan öppnas', n['url'] == 'https:/
 home(); script("window.w=window.open('https://googleads.g.doubleclick.net/riktig');0"); until(lambda: now()['title'].endswith('/riktig'), 6)
 n = now(); ok('Shield stoppar inte en sida som användaren själv öppnar', n['url'] == 'https://googleads.g.doubleclick.net/riktig', n)
 home(); script("history.pushState(0,'','/annan');0"); time.sleep(.5); n = now(); ok('en sida får byta adress inom sin egen plats', n['url'] == 'https://evil.example/annan' and n['lock'] == 'true', n)
+# Det som står efter about:blank har sidan själv skrivit. Ingen webbplats får namnet.
+shots = os.path.join(base, 'shots'); os.makedirs(shots, exist_ok=True)
+for name, address in (('kort', "'about:blank#https://login.bank.example/'"), ('lång', "'about:blank?'+'a'.repeat(400)+'#https://login.bank.example/'"), ('blob', None)):
+    home(); script(f"window.w=window.open({address});0" if address else "window.w=window.open(URL.createObjectURL(new Blob(['<h1>falsk inloggning'],{type:'text/html'}))+'#https://login.bank.example/');0"); time.sleep(1)
+    if address: script("w.document.title='Bank - Logga in';w.document.body.innerHTML='<h1>falsk inloggning';0", False); time.sleep(.5)
+    n = now(); ok(f'en sida utan egen plats får ingen annans namn ({name})', n['host'] == ('' if address else 'evil.example') and n['lock'] == 'false' and 'login.bank.example' in n['url'], n); v.shot(os.path.join(shots, f'tom-{name}.png'))
+    p = page(cdp, '#https://login.bank.example/'); p.js('document.documentElement.requestFullscreen().then(()=>0)', True); t = until(lambda: window()['toast'], 5) or ''; p.js('document.exitFullscreen().then(()=>0)'); p.close(); until(lambda: window()['full'] == 'false')
+    ok('och inte i helskärm heller', t and 'bank' not in t and ('evil.example' in t) == (not address), t)
 home(); before = len(tabs_now()); script("window.open('vyre://settings');window.open('VYRE://history');0"); time.sleep(1); ok('en sida kan inte öppna VYRE:s egna sidor', len(tabs_now()) == before, tabs_now())
 script("window.open('https://bank.example/riktig');0", False); time.sleep(.7); ok('ett fönster utan klick stoppas', len(tabs_now()) == before and 'Shield' in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read())
 stop.set(); v.process.terminate(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

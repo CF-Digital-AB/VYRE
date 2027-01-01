@@ -74,6 +74,7 @@ onclick="document.documentElement.requestFullscreen()">Full screen</button>"""
 PAGES = {
     "/foralder": """<button id=b style="top:40px" onclick="w=open('/barn','x','width=300,height=200')">Open</button>
 <script>onmessage=e=>document.title='Svar '+e.data</script>""",
+    "/tom": """<button id=t style="top:40px" onclick="w=open('about:blank#https://bank.example/');w.document.write('Not the bank')">Open</button>""",
     "/barn": "<script>opener&&opener.postMessage('hej','*');setTimeout(()=>close(),900)</script>",
     "/form": """<form action="/sokt" style="top:40px"><input id=q name=q size=30></form>
 <textarea id=t style="top:120px" rows=4 cols=40></textarea>""",
@@ -857,6 +858,10 @@ def check_new_windows(t):
     t.ok("a window that a click opens becomes a tab", t.when(lambda s: len(s.tabs) == 2, 4))
     t.ok("it can talk to the page that opened it", t.when(lambda s: s.tabs[0]["title"] == "Svar hej", 5))
     t.ok("it can close itself", t.when(lambda s: len(s.tabs) == 1 and s.now["url"].endswith("/foralder"), 5))
+    page = t.fresh("/tom")
+    t.hit_in(page, "#t")
+    s = t.when(lambda s: len(s.tabs) == 2 and "#" in s.now["url"], 4) or t.state()
+    t.ok("an empty window does not get the name of the site in its address", len(s.tabs) == 2 and s.now["host"] == "", str(s))
     page = t.fresh("/ett")
     page.js("void open('/pop')")
     time.sleep(1)

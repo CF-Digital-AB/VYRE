@@ -34,6 +34,19 @@ test "the host is found even when the address tries to hide it" {
     assert host_of("https://a.se?x=https://b.se/")=="a.se"
     assert host_of("about:blank")==""
 }
+test "only an address that starts with a server has a host" {
+    // An empty page keeps what the page that opened it has written there.
+    for url in ["about:blank#https://bank.example/","about:blank?https://bank.example/","about:blank?aaa#://bank.example/","about://bank.example/","data://bank.example/,x","data:text/html,https://bank.example/",
+        "javascript://bank.example/%0a1","file:///C:/https://bank.example/","file://bank.example/a.html","blob:null/https://bank.example/","blob:about://bank.example/","https:bank.example","x https://bank.example/","://bank.example/","vyre://start","räv://bank.example/"] {
+        assert host_of(url)=="" && authority(url)==""
+    }
+    assert host_of("blob:https://bank.example/1-2")=="bank.example" && host_of("blob:https://evil.example/#https://bank.example/")=="evil.example"
+    assert host_of("HTTPS://Bank.example")=="bank.example" && host_of("http://[::1]/")=="[::1]" && host_of("")=="" && host_of("https://")==""
+    // Shield, the pages of extensions and the patterns they write.
+    assert host_of("wss://a.example/x")=="a.example" && host_of("ws://a.example")=="a.example" && host_of("chrome-extension://abcdefgh/p.html")=="abcdefgh" && host_of("*://*.bank.example/*")=="*.bank.example"
+    for url in ["about:blank","about:blank#https://bank.example/","about:blank?x#https://bank.example/"] { assert display(url)=="about:blank" && short_name(url)=="about:blank" && !can_pause(url) }
+    assert !is_blank("about:blanket") && !is_blank("https://about:blank#") && display("data://bank.example/")=="data://bank.example/"
+}
 test "a site is what one owner has" {
     assert site_of("ads.news.bbc.co.uk")=="bbc.co.uk" && site_of("www.svt.se")=="svt.se" && site_of("svt.se")=="svt.se"
     // Different people have the sites below these.

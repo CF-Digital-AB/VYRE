@@ -157,7 +157,7 @@ fn start_typing(mut b:Browser,kind:Kind,folder:u64=0) needs { Sys } {
     b.editing=true
     b.typed_at=Sys.ticks()
     b.panel=Panel { kind, folder }
-    let text=if kind==.Past {b.query.clone()} else if kind==.Find || kind==.Name || kind==.Seek || url==START {""} else {url}
+    let text=if kind==.Past {b.query.clone()} else if kind==.Find || kind==.Name || kind==.Seek || url==START {""} else if is_blank(url) {display(url)} else {url}
     let _=Sys.set_text(b.edit,wide(text))
     place_edit(b)
     let _=Sys.focus(b.edit)

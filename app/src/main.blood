@@ -551,7 +551,8 @@ fn write_state(b:Browser) needs { Sys } {
         let title=title_of(b,t)
         let lock=locked(b,t)
         let wanted=t.wanted.clone()
-        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted\t$url\t$title\n")
+        let host=host_of(url)
+        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted host=$host\t$url\t$title\n")
     }
     let use=memory_use(b)
     let bytes=use.bytes
@@ -561,7 +562,9 @@ fn write_state(b:Browser) needs { Sys } {
     let editing=b.editing
     let whole=full(b)
     let notice=b.notice.clone()
-    out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole\t$notice\n")
+    let toast_=""
+    if kind==.Toast { for l in b.panel.lines { toast_.push("|"); toast_.push(l.title.replace(" ","_")) } }
+    out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole toast=$toast_\t$notice\n")
     let f=b.folder.clone()
     let _=write_file("$f\\state.txt",out)
 }
@@ -678,7 +681,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     }
     else if kind==ON_TITLE {
         let title=clean(web_title(c,view),300)
-        b.tabs[i].title=if title.is_empty() {short_name(b.tabs[i].url)} else {title}
+        b.tabs[i].title=if title.is_empty() || is_blank(title) {short_name(b.tabs[i].url)} else {title}
         if !b.fresh.is_empty() && b.fresh[b.fresh.len()-1].url==b.tabs[i].url {
             b.fresh[b.fresh.len()-1].title=b.tabs[i].title.clone()
             if !b.visits.is_empty() { b.visits[0].title=b.tabs[i].title.clone() }
@@ -796,7 +799,7 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     t.deferral=deferral
     // It is empty until the engine says otherwise, and the page that opened it
     // can write in it. The address it asked for says nothing about that.
-    if url.is_empty() || url=="about:blank" { t.title=tr(b,"Ny flik") } else { t.wanted=url }
+    if url.is_empty() || is_blank(url) { t.title=tr(b,"Ny flik") } else { t.wanted=url }
     t.url="about:blank"
     add_tab(mut b,t,true)
 }

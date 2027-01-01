@@ -220,7 +220,11 @@ fn still_blank(t:Tab) -> bool { own_page(t.url) || !t.shown && t.url!="about:bla
 fn locked(b:Browser,t:Tab) -> bool { t.shown && !t.broken && secure(t.url) && !b.doubted.contains(host_of(t.url)) }
 fn can_back(t:Tab) -> bool { t.can_back || !t.before.is_empty() }
 fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
-fn site_paused(b:Browser,url:str) -> bool { !b.settings.paused.is_empty() && b.settings.paused.contains(pause_name(host_of(url))) }
+// An empty page is no site, and so no pause is for it.
+fn site_paused(b:Browser,url:str) -> bool {
+    let host=host_of(url)
+    !host.is_empty() && !b.settings.paused.is_empty() && b.settings.paused.contains(pause_name(host))
+}
 fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
 
 // The whole way to a tab as one list, for saving and for putting it away.
