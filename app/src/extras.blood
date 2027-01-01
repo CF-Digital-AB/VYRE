@@ -357,10 +357,8 @@ fn close_box(mut b:Browser) needs { Sys } {
     b.pane.controller=0
     b.pane.view=0
     let _=Sys.show(b.pane.window,0)
-    if controller!=0 {
-        if !keep_engine(mut b,controller,view) { shut_view(b.core,controller); com_drop(b.core,controller) }
-        com_drop(b.core,view)
-    }
+    if controller!=0 { let_go(mut b,controller,view,BOX_ID,b.pane.ready) }
+    b.pane.ready=false
     redraw_bar(b)
 }
 fn make_box(b:Browser) needs { Sys } {
@@ -370,18 +368,18 @@ fn make_box(b:Browser) needs { Sys } {
     com_drop(b.core,options)
     handler_drop(handler)
 }
+// Asks the view to say when its scripts are in place. See view_started.
+fn await_view(b:Browser,view:u64,script:u64=0) -> bool needs { Sys } {
+    let handler=handler_new(b.core,ON_SCRIPT,view)
+    let hr=com(b.core,view,27,[if script==0 {b.script} else {script},handler])
+    handler_drop(handler)
+    hr>=0
+}
 fn box_ready(mut b:Browser,hr:i32,controller:u64) needs { Sys } {
     let c=b.core
     if hr<0 { close_box(mut b); return }
-    if !b.pane.open || b.pane.view!=0 {
-        let _=com(c,controller,4,[0])
-        com_hold(c,controller)
-        b.orphans.push(Orphan { controller, at:Sys.ticks() })
-        return
-    }
-    let base=com_object(c,controller,25)
-    let view=com_as(c,base,VIEW)
-    com_drop(c,base)
+    if !b.pane.open || b.pane.view!=0 { take_orphan(mut b,controller,BOX_ID); return }
+    let view=web_view_of(c,controller)
     if view==0 { close_box(mut b); return }
     com_hold(c,controller)
     b.pane.controller=controller
@@ -399,9 +397,7 @@ fn box_ready(mut b:Browser,hr:i32,controller:u64) needs { Sys } {
     listen(c,controller,19,ON_KEY,BOX_ID)
     let script=raw_text(box_script(on_start(b)))
     b.pane.ready=false
-    let handler=handler_new(c,ON_SCRIPT,BOX_ID)
-    let _=com(c,view,27,[script,handler])
-    handler_drop(handler)
+    let _=await_view(b,view,script)
     raw_drop(script)
     place_box(b)
     let _=com(c,controller,4,[1])

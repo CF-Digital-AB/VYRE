@@ -86,6 +86,15 @@ v.do('switch', 0); time.sleep(.4); v.hit('tillagg'); r = target('vyre=ruta'); ti
 v.do('switch', 0); time.sleep(.4); v.hit('tillagg'); r = target('vyre=ruta'); time.sleep(.6); opened('öppnar en flik åt webbsidan från rutan', r, f'chrome.tabs.create({{url:"sida.html?av=ruta2",openerTabId:{page_tab}}})', 'av=ruta2')
 v.do('switch', 0); time.sleep(.4); q.js(f'new Promise(r=>{{const f=document.createElement("iframe");f.src="{own}ram.html";f.onload=()=>r(1);document.body.append(f)}})'); f = target('ram.html')
 opened('öppnar en flik från sin ram i webbsidan', f, 'chrome.tabs.create({url:"sida.html?av=ram"})', 'av=ram')
+v.do('switch', 0); time.sleep(.4); alone = count()
+for ms in (0, 30, 70, 100, 130, 30, 70):
+    # Rutan stängs medan den startar, och öppnas igen på en gång.
+    if v.process.poll() is not None: break
+    for _ in range(4): v.hit('tillagg'); time.sleep(ms / 1000)
+    time.sleep(.3)
+    if not v.box(): v.hit('tillagg')
+    ok(f'rutan fungerar när den har stängts efter {ms} ms', v.process.poll() is None and until(v.box, 5) and until(lambda: target('vyre=ruta').js('document.title') == 'ruta', 5), v.process.poll()); v.hit('tillagg'); time.sleep(.2); v.box() and v.hit('tillagg'); until(lambda: not v.box(), 3)
+ok('och inga rutor blir kvar', until(lambda: not [x for x in targets() if 'vyre=ruta' in x['url']], 10) and count() == alone)
 first = key(); time.sleep(2.5); ok('stängs rent', v.close() == 0); time.sleep(1.5)
 def holds(path):
     try: return first.encode() in open(path, 'rb').read() or first.encode('utf-16-le') in open(path, 'rb').read()

@@ -604,7 +604,8 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw(b)
         return
     }
-    if id==BOX_ID && (kind<ON_EXTRAS || kind==ON_SCRIPT) { on_box(mut b,kind,e); return }
+    if kind==ON_SCRIPT { view_started(mut b,e); return }
+    if id==BOX_ID && kind<ON_EXTRAS { on_box(mut b,kind,e); return }
     if kind==ON_VIEW {
         view_ready(mut b,id,(e.b%4294967296).to_u32().to_i32(),e.c)
         animate(mut b)
@@ -618,8 +619,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     let i=tab_index(b,id)
     if i==b.tabs.len() || b.tabs[i].view==0 { return }
     let view=b.tabs[i].view
-    if kind==ON_SCRIPT { first_page(mut b,i) }
-    else if kind==ON_START {
+    if kind==ON_START {
         // A page that goes somewhere else by itself takes over from the user.
         let trip=web_trip(c,e,true)
         if trip!=b.tabs[i].trip && b.tabs[i].trip!=0 { b.tabs[i].wanted="" }
@@ -806,11 +806,11 @@ fn page_failed(mut b:Browser,i:u64,what:i32) needs { Sys } {
         // The whole engine stopped. It starts again with the visible page.
         close_box(mut b)
         b.synced=false
-        shut_orphans(mut b,0)
         // Nothing in the stopped engine is worth keeping.
         let used=b.pane.used
         b.pane.used=false
         for k in 0..b.tabs.len() { put_away(mut b,k) }
+        shut_orphans(mut b,0)
         release_engine(mut b)
         b.pane.used=used
         web_engine_drop(b.core,b.environment)

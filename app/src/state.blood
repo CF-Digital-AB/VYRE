@@ -87,9 +87,9 @@ struct Box {
 // The view in the box has a number of its own. Tabs start at 2.
 const BOX_ID: u64 = 1
 
-// A page that was finished after its tab had closed.
+// A page without a tab, which is closed when it can be. See let_go.
 @derive(Copy)
-struct Orphan { controller:u64, at:u64 }
+struct Orphan { controller:u64, view:u64, tab:u64, at:u64, ready:bool=false }
 
 struct Browser {
     core:u64
