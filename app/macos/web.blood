@@ -47,7 +47,9 @@ const PAGE_OWN: u64 = 76           // VYRE asked for the page, not a page
 const PAGE_WRONG: u64 = 80         // 1 the text about an error is on its way, 2 it is shown
 const PAGE_BOXES: u64 = 84         // how many questions the page has asked
 const PAGE_QUIET: u64 = 88         // the user wants no more of them
-const PAGE_SIZE: u64 = 96
+const PAGE_DEEDS: u64 = 92         // see deeds.blood
+const PAGE_ICON: u64 = 120         // where its icon is, until the logic has looked at it
+const PAGE_SIZE: u64 = 128
 
 // ------------------------------------------------------------- Small helpers
 fn web_knows(o:u64,what:str) -> bool needs { Sys } { o!=0 && win_yes(o,"respondsToSelector:",win_sel(what)) }
@@ -308,6 +310,7 @@ fn web_hand_new(c:u64) -> bool needs { Sys } {
     win_method(k,"download:decideDestinationUsingResponse:suggestedFilename:completionHandler:","v@:@@@@?",Sys.file_named_entry().raw())
     win_method(k,"downloadDidFinish:","v@:@",Sys.file_ready_entry().raw())
     win_method(k,"download:didFailWithError:resumeData:","v@:@@@",Sys.file_broke_entry().raw())
+    win_method(k,"URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:","v@:@@@@@?",Sys.icon_moved_entry().raw())
     win_method(k,"URLSession:dataTask:didReceiveData:","v@:@@@",Sys.icon_part_entry().raw())
     win_method(k,"URLSession:task:didCompleteWithError:","v@:@@@",Sys.icon_ready_entry().raw())
     win_method(k,"vyreFocus:","v@:@",Sys.page_focused_entry().raw())
@@ -318,16 +321,17 @@ fn web_hand_new(c:u64) -> bool needs { Sys } {
     put64(c+WEB_HAND,win_new("VyreWeb"))
     get64(c+WEB_HAND)!=0
 }
-// Sites that look at the name of the browser know Safari. The version is the
-// one that is installed, since the engine is the same.
+// Sites that look at the name of the browser know Safari. An older macOS has an
+// older engine than the Safari that is installed there, see age.blood.
 fn web_agent() -> str needs { Sys } {
-    let safari=win_call(win_class("NSBundle"),"bundleWithPath:",win_string("/Applications/Safari.app"))
-    let version=win_text(win_call(safari,"objectForInfoDictionaryKey:",win_string("CFBundleShortVersionString")))
-    let sound=!version.is_empty() && version.len()<12
-    for x in version.chars() { if x!=46 && (x<48 || x>57) { sound=false } }
-    if !sound { version="18.0" }
+    let safari=web_safari()
+    let version=safari_like(web_about(web_kit(),"CFBundleVersion"),web_about(safari,"CFBundleVersion"),web_about(safari,"CFBundleShortVersionString"))
     "Version/$version Safari/605.1.15"
 }
+fn web_safari() -> u64 needs { Sys } { win_call(win_class("NSBundle"),"bundleWithPath:",win_string("/Applications/Safari.app")) }
+// The engine that VYRE runs.
+fn web_kit() -> u64 needs { Sys } { win_call(win_class("NSBundle"),"bundleForClass:",win_class("WKWebView")) }
+fn web_about(bundle:u64,what:str) -> str needs { Sys } { win_text(win_call(bundle,"objectForInfoDictionaryKey:",win_string(what))) }
 fn web_form(c:u64) -> u64 needs { Sys } {
     let form=web_later(win_new("WKWebViewConfiguration"))
     let _=win_call(form,"setWebsiteDataStore:",get64(c+WEB_STORE))
@@ -381,6 +385,7 @@ fn web_open(c:u64,tab:u64,given:u64) needs { Sys } {
     put64(p+PAGE_FRAME,frame)
     put64(p+PAGE_VIEW,view)
     put64(p+PAGE_TAB,tab)
+    deed_go(p+PAGE_DEEDS)
     list_add(c+WEB_PAGES,p)
     let _=web_event(c,ON_VIEW,tab,frame)
 }
@@ -414,7 +419,7 @@ fn web_attach(b:Browser,i:u64) needs { Sys } {
 fn prepare_view(b:Browser,_view:u64) needs { Sys } { web_notes(b) }
 // Pages are light or dark as the window is, and the window follows the setting.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
-fn web_worry(_c:u64) -> str { "" }
+fn web_worry(_c:u64) -> str needs { Sys } { if webkit_behind(web_about(web_kit(),"CFBundleVersion"),web_about(web_safari(),"CFBundleVersion")) {"Den här versionen av macOS har en äldre webbmotor än Safari. Uppdatera macOS."} else {""} }
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
     if !on { web_small(page_in(c,controller)) }
     let _=win_call(controller,"setHidden:",if on {0} else {1})
@@ -456,10 +461,12 @@ fn shut_view(c:u64,controller:u64) needs { Sys } {
         let _=win_call(view,"setNavigationDelegate:",0)
         let _=win_call(view,"setUIDelegate:",0)
     }
+    save_told(c,get64(page+PAGE_TAB),false)
     list_drop(c+WEB_PAGES,page)
     raw_drop(get64(page+PAGE_ASKED))
     raw_drop(get64(page+PAGE_TOLD))
     raw_drop(get64(page+PAGE_FIND))
+    raw_drop(get64(page+PAGE_ICON))
     raw_drop(page)
     let _=win_call(view,"stopLoading")
     let _=win_call(view,"removeFromSuperview")
@@ -475,6 +482,7 @@ fn web_go(c:u64,view:u64,url:str) needs { Sys } {
     let to=web_address(url)
     put32(page+PAGE_OWN,1)
     put32(page+PAGE_WRONG,0)
+    deed_go(page+PAGE_DEEDS)
     keep_text(page+PAGE_ASKED,url)
     if to==0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,1); return }
     if scheme_of(url)=="file" { let _=win_call(view,"loadFileURL:allowingReadAccessToURL:",to,win_call(to,"URLByDeletingLastPathComponent")); return }
@@ -485,9 +493,13 @@ fn web_go(c:u64,view:u64,url:str) needs { Sys } {
 fn web_url(_c:u64,view:u64) -> str needs { Sys } { web_link(win_call(view,if web_knows(view,"_committedURL") {"_committedURL"} else {"URL"})) }
 fn web_title(_c:u64,view:u64) -> str needs { Sys } { win_text(win_call(view,"title")) }
 fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { win_yes(view,if back {"canGoBack"} else {"canGoForward"}) }
-fn web_step(_c:u64,view:u64,back:bool) needs { Sys } { let _=win_call(view,if back {"goBack"} else {"goForward"}) }
+fn web_step(c:u64,view:u64,back:bool) needs { Sys } {
+    deed_go(deeds_of(c,view))
+    let _=win_call(view,if back {"goBack"} else {"goForward"})
+}
 fn web_reload(c:u64,view:u64) needs { Sys } {
     let page=page_with(c,view)
+    deed_go(deeds_of(c,view))
     if page!=0 && get32(page+PAGE_WRONG)!=0 { web_go(c,view,text_at(get64(page+PAGE_ASKED))) } else { let _=win_call(view,"reload") }
 }
 fn web_stop(_c:u64,view:u64) needs { Sys } { let _=win_call(view,"stopLoading") }
@@ -611,7 +623,12 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.b==0 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.b==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
-fn web_word(_c:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+// What a page says to VYRE, or what the engine is called when it has started.
+fn web_word(_c:u64,e:Event) -> str needs { Sys } {
+    if e.a!=ON_ENGINE { return text_at(e.held) }
+    let build=web_about(web_kit(),"CFBundleVersion")
+    if build.is_empty() {""} else {"WebKit $build"}
+}
 // Only the process of the page stops. The rest of the engine is VYRE itself.
 fn web_crash(_c:u64,_e:Event) -> i32 needs { Sys } { 1 }
 fn web_place_of(e:Event) -> u64 needs { Sys } { e.c }
@@ -661,6 +678,7 @@ pub fn vyre_page_may_go(_o:u64,_s:u64,view:u64,action:u64,decide:u64) {
         let scheme=scheme_of(url)
         let file=win_yes(action,"shouldPerformDownload") && (is_web(url) || scheme=="blob" || scheme=="data")
         let yes=file || web_may(c,page,view,url,top,kind)
+        if top && web_clicked(action) { deed_goes(page+PAGE_DEEDS) }
         web_answer(decide,if file {2} else if yes {3} else {0})
         if !yes && top && target!=0 { web_ended(c,view) }
     }
@@ -717,6 +735,7 @@ pub fn vyre_page_arrived(_o:u64,_s:u64,view:u64,_go:u64) {
         let page=page_with(c,view)
         if page==0 { return }
         put32(page+PAGE_OWN,0)
+        if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) }
         web_told(c,view,true)
         if get32(page+PAGE_WRONG)!=0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,2) }
     }
@@ -900,18 +919,19 @@ fn ask_keep(_c:u64,args:u64) -> u64 needs { Sys } {
 fn ask_answer(c:u64,args:u64,_deferral:u64,view:u64) needs { Sys } {
     put64(args+ASK_VIEW,view)
     if view!=0 && (get64(args+ASK_FORM)==0 || get32(args+ASK_OVER)!=0) { web_go(c,view,ask_url(c,args)) }
+    if !ask_by_hand(c,args) { deed_none(deeds_of(c,view)) }
     ask_let_go(args)
 }
+// A script can click on a link too, so that alone is not enough.
+fn web_clicked(action:u64) -> bool needs { Sys } { if web_knows(action,"_isUserInitiated") {win_yes(action,"_isUserInitiated")} else {win_call(action,"navigationType")==0} }
 @c_fn("vyre_page_opens")
 pub fn vyre_page_opens(_o:u64,_s:u64,view:u64,form:u64,action:u64,_features:u64) -> u64 {
     provide { Sys } {
         let c=root()
         let page=page_with(c,view)
         if page==0 || web_deaf(c) { return 0 }
-        // A script can click on a link too, so that alone is not enough. The
-        // context menu is not counted as a click.
-        let clicked=if web_knows(action,"_isUserInitiated") {win_yes(action,"_isUserInitiated")} else {win_call(action,"navigationType")==0}
-        let ask=ask_new(web_link(win_call(win_call(action,"request"),"URL")),clicked || get64(page+PAGE_MENU)+2000>Sys.ticks(),form)
+        // The context menu is not counted as a click.
+        let ask=ask_new(web_link(win_call(win_call(action,"request"),"URL")),web_clicked(action) || get64(page+PAGE_MENU)+2000>Sys.ticks(),form)
         let _=web_event(c,ON_WINDOW,get64(page+PAGE_TAB),ask)
         let made=get64(ask+ASK_VIEW)
         put32(ask+ASK_OVER,1)
@@ -968,14 +988,25 @@ fn web_field(class:str,y:f64,text:str,hint:str) -> u64 needs { Sys } {
     let _=win_call(f,"setPlaceholderString:",win_string(hint))
     f
 }
-// The site is in the title, so that a page cannot speak for VYRE. From its
-// second question on, the user can say no to more of them.
+// The page is on the screen. Nobody can tell which page a box belongs to when
+// it is another one that is shown.
+fn web_seen(page:u64) -> bool needs { Sys } { page!=0 && !win_yes(get64(page+PAGE_FRAME),"isHidden") }
+// The title of a box, so that a page cannot speak for VYRE. A page can be shut
+// off from its own site and then has no name. A part of a page must not borrow
+// the name of the whole.
+fn web_asker(c:u64,view:u64,frame:u64) -> str needs { Sys } {
+    let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
+    if !host.is_empty() { return host }
+    if !win_yes(frame,"isMainFrame") { return web_say(c,["En inbäddad sida","An embedded page","嵌入的页面","Halaman yang disematkan"]) }
+    host=host_of(web_url(c,view))
+    if host.is_empty() {web_say(c,["Sidan","This page","此页面","Halaman ini"])} else {host}
+}
+// From the second question of a page on, the user can say no to more of them.
 struct Said { yes:bool=false, text:str="" }
 fn web_ask(c:u64,view:u64,frame:u64,text:str,choice:bool,line:Option<str>) -> Said needs { Sys } {
     let page=page_with(c,view)
-    if page==0 || get32(c+WEB_TESTS)!=0 || get32(page+PAGE_QUIET)!=0 { return Said {} }
-    let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
-    let box_=web_box(c,if host.is_empty() {"VYRE"} else {host},text,choice)
+    if !web_seen(page) || get32(c+WEB_TESTS)!=0 || get32(page+PAGE_QUIET)!=0 { return Said {} }
+    let box_=web_box(c,web_asker(c,view,frame),text,choice)
     let field:u64=0
     if line is .Some(first) {
         field=web_field("NSTextField",0.0,first,"")
@@ -1011,14 +1042,14 @@ pub fn vyre_page_reads(_o:u64,_s:u64,view:u64,text:u64,first:u64,frame:u64,done:
         web_answer(done,if said.yes {win_string(said.text)} else {0})
     }
 }
-// The page has something that is not saved. Whoever wants no more questions, or
-// is a test, leaves at once.
+// The page has something that is not saved. Whoever wants no more questions, is
+// hidden or is a test leaves at once.
 @c_fn("vyre_page_leaves")
 pub fn vyre_page_leaves(_o:u64,_s:u64,view:u64,_text:u64,frame:u64,done:u64) {
     provide { Sys } {
         let c=root()
         let page=page_with(c,view)
-        let asks=page!=0 && get32(c+WEB_TESTS)==0 && get32(page+PAGE_QUIET)==0
+        let asks=web_seen(page) && get32(c+WEB_TESTS)==0 && get32(page+PAGE_QUIET)==0
         let stays=asks && !web_ask(c,view,frame,web_say(c,["Vill du lämna sidan? Det du har skrivit kan gå förlorat.","Do you want to leave the page? What you have written may be lost.","要离开此页面吗？您输入的内容可能会丢失。","Tinggalkan halaman ini? Yang Anda tulis mungkin hilang."]),true,.None).yes
         web_answer(done,if stays {0} else {1})
         // WebKit does not tell that the next page never began.
@@ -1026,9 +1057,10 @@ pub fn vyre_page_leaves(_o:u64,_s:u64,view:u64,_text:u64,frame:u64,done:u64) {
     }
 }
 @c_fn("vyre_page_files")
-pub fn vyre_page_files(_o:u64,_s:u64,_view:u64,wish:u64,_frame:u64,done:u64) {
+pub fn vyre_page_files(_o:u64,_s:u64,view:u64,wish:u64,_frame:u64,done:u64) {
     provide { Sys } {
-        if get32(root()+WEB_TESTS)!=0 { web_answer(done); return }
+        let c=root()
+        if get32(c+WEB_TESTS)!=0 || !web_seen(page_with(c,view)) { web_answer(done); return }
         let box_=win_call(win_class("NSOpenPanel"),"openPanel")
         let folders=win_yes(wish,"allowsDirectories")
         let _=win_call(box_,"setCanChooseFiles:",1)
@@ -1038,7 +1070,8 @@ pub fn vyre_page_files(_o:u64,_s:u64,_view:u64,wish:u64,_frame:u64,done:u64) {
     }
 }
 // Only a name and a password are asked for. Certificates are left to the
-// system, which stops a page with a bad one.
+// system, which stops a page with a bad one. A hidden page gets the answer of
+// the site to somebody without a name, and asks when it is loaded again.
 @c_fn("vyre_page_login")
 pub fn vyre_page_login(_o:u64,_s:u64,view:u64,challenge:u64,done:u64) {
     provide { Sys } {
@@ -1046,7 +1079,7 @@ pub fn vyre_page_login(_o:u64,_s:u64,view:u64,challenge:u64,done:u64) {
         let place=win_call(challenge,"protectionSpace")
         let how=win_text(win_call(place,"authenticationMethod"))
         let asks=how=="NSURLAuthenticationMethodHTTPBasic" || how=="NSURLAuthenticationMethodHTTPDigest" || how=="NSURLAuthenticationMethodNTLM"
-        if asks && win_call(challenge,"previousFailureCount")<5 && page_with(c,view)!=0 && get32(c+WEB_TESTS)==0 {
+        if asks && win_call(challenge,"previousFailureCount")<5 && web_seen(page_with(c,view)) && get32(c+WEB_TESTS)==0 {
             let who=web_name(c,win_text(win_call(place,"host")),win_text(win_call(place,"realm")))
             if who!=0 { web_answer(done,0,who); return }
         }
@@ -1069,6 +1102,15 @@ fn web_name(c:u64,host:str,realm:str) -> u64 needs { Sys } {
 }
 
 // ------------------------------------------------------------- Downloads
+fn deeds_of(c:u64,view:u64) -> u64 needs { Sys } {
+    let page=page_with(c,view)
+    if page==0 {0} else {page+PAGE_DEEDS}
+}
+fn deeds_shown(c:u64) -> u64 needs { Sys } {
+    let page=get64(c+WEB_PAGES)
+    while page!=0 && !web_seen(page) { page=get64(page) }
+    if page==0 {0} else {page+PAGE_DEEDS}
+}
 fn web_file(c:u64,view:u64,file:u64) needs { Sys } {
     let _=win_call(file,"setDelegate:",get64(c+WEB_HAND))
     let p=raw_new(32)
@@ -1084,16 +1126,30 @@ pub fn vyre_file_wanted(_o:u64,_s:u64,view:u64,file:u64) { provide { Sys } { web
 pub fn vyre_file_named(_o:u64,_s:u64,file:u64,_answer:u64,wanted:u64,done:u64) {
     provide { Sys } {
         let c=root()
-        let folder=text_at(get64(c+WEB_FOLDER))
-        make_folder(folder)
-        let path=free_name(folder,win_text(wanted))
-        web_answer(done,win_call(win_class("NSURL"),"fileURLWithPath:isDirectory:",win_string(path),0))
         let p=list_find(c+WEB_FILES,8,file)
-        if p==0 { return }
-        let name=cut(path,folder.len()+1,path.len())
-        keep_text(p+24,name)
-        let _=web_event(c,ON_DOWNLOAD,get64(p+16),0,0,raw_text(name))
+        let tab=if p==0 {0} else {get64(p+16)}
+        // The page can be gone already, and then there is nobody to ask about.
+        let page=list_find(c+WEB_PAGES,PAGE_TAB,tab)
+        let may=if page==0 {deed_save(c+DEED_LOST,false)} else {deed_save(page+PAGE_DEEDS,web_seen(page))}
+        if may==2 { save_later(c,tab,win_keep(file),win_keep(wanted),Sys.block_copy(done)) } else { web_name_file(c,file,wanted,done,may==1) }
     }
+}
+fn save_answer(c:u64,file:u64,wanted:u64,done:u64,yes:bool) needs { Sys } {
+    web_name_file(c,file,wanted,done,yes)
+    for o in [file,wanted,done] { win_free(o) }
+}
+// WebKit waits until the file has got a place, and no place is no.
+fn web_name_file(c:u64,file:u64,wanted:u64,done:u64,yes:bool) needs { Sys } {
+    if !yes { web_answer(done,0); web_file_end(file,false); return }
+    let folder=text_at(get64(c+WEB_FOLDER))
+    make_folder(folder)
+    let path=free_name(folder,win_text(wanted))
+    web_answer(done,win_call(win_class("NSURL"),"fileURLWithPath:isDirectory:",win_string(path),0))
+    let p=list_find(c+WEB_FILES,8,file)
+    if p==0 { return }
+    let name=cut(path,folder.len()+1,path.len())
+    keep_text(p+24,name)
+    let _=web_event(c,ON_DOWNLOAD,get64(p+16),0,0,raw_text(name))
 }
 // The button in WebKit's own view of a PDF. The whole file comes at once.
 @c_fn("vyre_file_given")
@@ -1134,7 +1190,8 @@ pub fn vyre_file_broke(_o:u64,_s:u64,file:u64,_error:u64,_rest:u64) { provide { 
 // WebKit does not tell what icon a page has. The page is asked for its best
 // link, close to 32 points, and VYRE fetches it without cookies and without
 // leaving anything on the disk. Drawings in SVG are passed over, since macOS
-// cannot open them as pictures.
+// cannot open them as pictures. WebKit does not see any of it, so Shield is
+// asked here.
 const ICON_LINK: str = r#"(()=>{let best='',most=0;for(const l of document.querySelectorAll('link[rel~="icon" i],link[rel="apple-touch-icon" i]')){const h=l.href||'';
 if(!/^https?:/.test(h)||/\.svg([?#]|$)/i.test(h)||/svg/i.test(l.type||''))continue;const n=parseInt(l.sizes&&l.sizes.value)||16;const p=/apple/i.test(l.rel)?20:n<32?n+30:200-Math.min(n,150);if(p>most){most=p;best=h}}
 return best||(/^http/.test(location.protocol)?location.origin+'/favicon.ico':'')})()"#
@@ -1143,6 +1200,13 @@ fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
     let t=b.tabs[i]
     let page=page_with(b.core,t.view)
     if page==0 { return }
+    let link=text_at(get64(page+PAGE_ICON))
+    raw_drop(get64(page+PAGE_ICON))
+    put64(page+PAGE_ICON,0)
+    if !link.is_empty() && icon_wanted(b.core,t.id,t.stamp) {
+        if !shielded(b,t.url) || !shield_blocks(b.shield,link,t.url) { icon_fetch(b.core,t.id,t.stamp,link) }
+        return
+    }
     put64(page+PAGE_STAMP,t.stamp)
     let block=win_block(Sys.icon_link_entry().raw(),t.id,t.stamp)
     web_script(t.view,ICON_LINK,block)
@@ -1160,18 +1224,43 @@ pub fn vyre_icon_link(block:u64,result:u64,_error:u64) {
         let tab=get64(block+32)
         let stamp=get64(block+40)
         let url=if web_is(result,"NSString") {win_text(result)} else {""}
-        let to=if is_web(url) && icon_wanted(c,tab,stamp) {web_address(url)} else {0}
-        if to==0 { return }
-        let task=win_call(web_net(c),"dataTaskWithURL:",to)
-        if task==0 { return }
-        let p=raw_new(40)
-        put64(p+8,win_keep(task))
-        put64(p+16,tab)
-        put64(p+24,stamp)
-        put64(p+32,win_new("NSMutableData"))
-        list_add(c+WEB_ICONS,p)
-        let _=win_call(task,"resume")
+        if !is_web(url) || !icon_wanted(c,tab,stamp) { return }
+        // The logic has the rules, so it goes there and back to ask_icon.
+        keep_text(list_find(c+WEB_PAGES,PAGE_TAB,tab)+PAGE_ICON,url)
+        let _=web_event(c,ON_ICON,tab)
     }
+}
+fn icon_fetch(c:u64,tab:u64,stamp:u64,url:str) needs { Sys } {
+    let to=web_address(url)
+    let task=if to==0 {0} else {win_call(web_net(c),"dataTaskWithURL:",to)}
+    if task==0 { return }
+    let p=raw_new(40)
+    put64(p+8,win_keep(task))
+    put64(p+16,tab)
+    put64(p+24,stamp)
+    put64(p+32,win_new("NSMutableData"))
+    list_add(c+WEB_ICONS,p)
+    let _=win_call(task,"resume")
+}
+// Shield has only seen the first address, so another site gets no visit.
+@c_fn("vyre_icon_moved")
+pub fn vyre_icon_moved(_o:u64,_s:u64,_net:u64,task:u64,_answer:u64,next:u64,done:u64) {
+    provide { Sys } {
+        let from=web_link(win_call(win_call(task,"originalRequest"),"URL"))
+        let to=web_link(win_call(next,"URL"))
+        web_answer(done,if is_web(to) && site_of(host_of(from))==site_of(host_of(to)) {next} else {0})
+    }
+}
+// PNG, JPEG and ICO. The picture is opened in the process of VYRE, so kinds
+// that hardly any site uses are not worth the risk.
+fn icon_known(b:[u8]) -> bool {
+    let kinds:Vec<Vec<u8>> = [[137,80,78,71,13,10,26,10],[255,216,255],[0,0,1,0]]
+    for k in kinds {
+        let same=b.len()>=k.len()
+        for i in 0..k.len() { if same && b[i]!=k[i] { same=false } }
+        if same { return true }
+    }
+    false
 }
 fn web_net(c:u64) -> u64 needs { Sys } {
     if get64(c+WEB_NET)!=0 { return get64(c+WEB_NET) }
@@ -1209,7 +1298,10 @@ pub fn vyre_icon_ready(_o:u64,_s:u64,_net:u64,task:u64,error:u64) {
         let data=get64(p+32)
         raw_drop(p)
         let answer_=win_call(task,"response")
-        let found=error==0 && web_is(answer_,"NSHTTPURLResponse") && win_call(answer_,"statusCode")==200 && win_call(data,"length")>0
+        let first:Vec<u8> = Vec.filled(std.num.min(8,win_call(data,"length")),0)
+        let n=first.len()
+        if n>0 { let _=Sys.load8(mut first,win_call(data,"bytes"),n) }
+        let found=error==0 && web_is(answer_,"NSHTTPURLResponse") && win_call(answer_,"statusCode")==200 && icon_known(first)
         let _=web_later(task)
         // The one who makes the picture frees the data.
         if found && icon_wanted(c,tab,stamp) { let _=report(c,Event { source:FROM_WEB, a:ON_ICON_DATA+tab*256, b:0, c:data, d:stamp }) } else { win_free(data) }

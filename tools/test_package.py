@@ -276,6 +276,35 @@ class Packaging(unittest.TestCase):
             # The setup program reads three numbers and nothing else.
             self.assertEqual(self.read_setup(path.read_bytes())[0], "VYRE " + version)
 
+    def test_macos_rights(self):
+        """The app may only use what a page can ask for, and every such thing has a reason that macOS shows."""
+        folder = package.ROOT / "app/macos"
+        rights = plistlib.loads((folder / "entitlements.plist").read_bytes())
+        info = plistlib.loads((folder / "Info.plist").read_bytes())
+        reasons = {"com.apple.security.device.camera": "NSCameraUsageDescription",
+                   "com.apple.security.device.audio-input": "NSMicrophoneUsageDescription",
+                   "com.apple.security.personal-information.location": "NSLocationWhenInUseUsageDescription"}
+        self.assertEqual(rights, dict.fromkeys(reasons, True))
+        self.assertLessEqual(set(reasons.values()), info.keys())
+        self.assertIs(info["LSFileQuarantineEnabled"], True)
+        # macOS reads this file in a simpler way than other lists, and a comment in it can be too much.
+        self.assertNotIn(b"<!--", (folder / "entitlements.plist").read_bytes())
+
+    def test_macos_signature(self):
+        rights = (package.ROOT / "app/macos/entitlements.plist").read_bytes()
+        hard, plain = "CodeDirectory v=20500 flags=0x10002(adhoc,runtime) hashes=9", "CodeDirectory v=20400 flags=0x2(adhoc) hashes=9"
+        for flags, given, good in ((hard, rights, True), (plain, rights, False), (hard, b"", False), (hard, plistlib.dumps({}), False)):
+            calls = []
+
+            def run(command, **_):
+                calls.append([str(part) for part in command])
+                return subprocess.CompletedProcess(command, 0, given, flags)
+            with self.subTest(flags=flags, given=given), patch.object(ci.subprocess, "run", run):
+                with contextlib.nullcontext() if good else self.assertRaises(SystemExit):
+                    ci.sign_macos(self.root / "VYRE.app")
+            self.assertEqual(calls[0][:4], ["codesign", "--force", "--options", "runtime"])
+            self.assertIn("--entitlements", calls[0])
+
     def test_desktop_file(self):
         text = (package.ROOT / "app/linux/vyre.desktop").read_text(encoding="utf-8")
         entry = configparser.RawConfigParser(strict=True)

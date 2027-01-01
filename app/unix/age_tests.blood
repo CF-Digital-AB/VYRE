@@ -1,0 +1,26 @@
+namespace vyre
+
+test "the engine of the system is compared with that of Safari" {
+    assert webkit_number("20621.3.11.11.4")=="621.3"
+    assert webkit_number("22626.1.17")=="626.1"
+    for bad in ["","621","x.1","20621.x","1.2"] { assert webkit_number(bad)=="" }
+    assert webkit_behind("20621.3.11.11.4","20625.2.8")
+    assert webkit_behind("20621.2.5","20621.3.11")
+    assert !webkit_behind("20621.3.11.11.4","20621.3.11.11.7")
+    assert !webkit_behind("20621.3.11","20621.1.15")
+    assert !webkit_behind("","20625.2.8")
+    assert !webkit_behind("20621.3.11","")
+}
+test "sites are not told about a newer Safari than the engine" {
+    assert safari_like("22626.1.17","22626.1.17","27.3")=="27.3"
+    assert safari_like("22626.1.17","22626.1.18","27.3.1")=="27.3.1"
+    assert safari_like("20621.3.11.11.4","20625.2.8","27.2")=="18.6"
+    // One that is not in the list counts as the one before it.
+    assert safari_like("20624.3.1","20626.1.17","27.3")=="26.5"
+    assert safari_like("29701.1.1","","")=="27.3"
+    // Newer than the list, but the same as Safari.
+    assert safari_like("22630.1.2","22630.1.2","28.0")=="28.0"
+    assert safari_like("20618.1.15","20626.1.17","27.3")=="18.0"
+    assert safari_like("","20626.1.17","27.3")=="18.0"
+    assert safari_like("22626.1.17","22626.1.17","27.3 beta")=="27.3"
+}

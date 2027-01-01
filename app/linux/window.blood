@@ -571,6 +571,12 @@ fn win_watch(c:u64,e:u64) -> bool needs { Sys } {
             return true
         }
     }
+    // Files that a page saves are counted against these, see deeds.blood. A
+    // question has a window of its own.
+    if kind==4 || kind==37 || kind==8 && win_enters(get32(e+28)) {
+        let widget=Sys.event_widget(e)
+        if widget!=0 && Sys.widget_top(widget)==get64(c+HWND) { user_pressed(c) }
+    }
     // Another window has the keyboard now, and keys are released there.
     if kind==12 && get32(e+16).to_u32()/65536==0 { put32(c+HELD_KEYS,0) }
     if kind==35 && get32(c+GRABBED)!=0 {
@@ -579,6 +585,7 @@ fn win_watch(c:u64,e:u64) -> bool needs { Sys } {
     }
     false
 }
+fn win_enters(name:i32) -> bool { name==0xff0d || name==0xff8d || name==0x20 }
 fn win_modifier(name:i32) -> i32 { if name==0xffe1 || name==0xffe2 {1} else if name==0xffe3 || name==0xffe4 {2} else if name==0xffe9 || name==0xffea {4} else {0} }
 @c_fn("vyre_every")
 pub fn vyre_every(e:u64,_data:u64) {

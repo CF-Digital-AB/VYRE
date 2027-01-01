@@ -1,0 +1,85 @@
+namespace vyre
+
+// What a page may do because of the user, on Linux and macOS. Neither engine
+// counts the files that a page saves or remembers what the user said no to, so
+// that is kept here. Every page has a small block for it, five whole numbers.
+const DEED_LEFT: u64 = 0      // files that it may save without a question
+const DEED_MANY: u64 = 4      // the user lets it save as many as it likes
+const DEED_ENOUGH: u64 = 8    // the user has said no to more files
+const DEED_DENIED: u64 = 12   // a bit for every kind of thing that got a no
+const DEED_GOES: u64 = 16     // the user is on the way to another page
+const DEED_SIZE: u64 = 24
+
+const SAVES: u64 = 1             // the question is about files, and not about what permission_kind knows
+const DEED_LOST: u64 = KIT+480   // the block of files whose page is gone
+const DEED_LIST: u64 = KIT+504   // files that wait for the user: next, tab, three things for the engine
+
+// Something was pressed in the window of VYRE while the page was shown. A file
+// can take its time, so another press or two may come before it.
+fn deed_press(p:u64) needs { Sys } {
+    put32(p+DEED_LEFT,std.num.min(2,get32(p+DEED_LEFT)+1))
+    put32(p+DEED_ENOUGH,0)
+}
+fn user_pressed(c:u64) needs { Sys } {
+    deed_press(c+DEED_LOST)
+    let p=deeds_shown(c)
+    if p!=0 { deed_press(p) }
+}
+// The user goes somewhere with VYRE: an address, back or once more. A click on
+// a link has been counted as a press already, so it only needs deed_goes.
+fn deed_go(p:u64) needs { Sys } {
+    if p==0 { return }
+    put32(p+DEED_LEFT,std.num.max(1,get32(p+DEED_LEFT)))
+    deed_goes(p)
+}
+fn deed_goes(p:u64) needs { Sys } { if p!=0 { put32(p+DEED_GOES,1) } }
+// The next page is here. A page that loads itself again keeps its answers.
+fn deed_come(p:u64) needs { Sys } {
+    put32(p+DEED_MANY,0)
+    if get32(p+DEED_GOES)!=0 { put32(p+DEED_DENIED,0); put32(p+DEED_ENOUGH,0) }
+    put32(p+DEED_GOES,0)
+}
+// A page has opened this one without a click.
+fn deed_none(p:u64) needs { Sys } { if p!=0 { put32(p+DEED_LEFT,0) } }
+fn deed_deny(p:u64,kind:i32) needs { Sys } { if p!=0 && kind>0 { put32(p+DEED_DENIED,get32(p+DEED_DENIED)|(1<<kind)) } }
+fn deed_denied(p:u64,kind:i32) -> bool needs { Sys } { p!=0 && get32(p+DEED_DENIED)&(1<<kind)!=0 }
+
+// 1 the page may save the file, 0 it may not, 2 the user decides. Only the page
+// that is shown gets to ask.
+fn deed_save(p:u64,seen:bool) -> i32 needs { Sys } {
+    let left=get32(p+DEED_LEFT)
+    if left>0 { put32(p+DEED_LEFT,left-1); return 1 }
+    if get32(p+DEED_MANY)!=0 {1} else if !seen || get32(p+DEED_ENOUGH)!=0 {0} else {2}
+}
+fn save_later(c:u64,tab:u64,x:u64,y:u64,z:u64) needs { Sys } {
+    let p=raw_new(40)
+    put64(p+8,tab)
+    put64(p+16,x)
+    put64(p+24,y)
+    put64(p+32,z)
+    let last=c+DEED_LIST
+    while get64(last)!=0 { last=get64(last) }
+    put64(last,p)
+    let _=web_event(c,ON_PERMISSION,tab,0,SAVES)
+}
+fn save_first(c:u64,tab:u64) -> u64 needs { Sys } {
+    let p=get64(c+DEED_LIST)
+    while p!=0 && get64(p+8)!=tab { p=get64(p) }
+    p
+}
+// The answer is for all the files of the page that wait. The engine may tell
+// about the next one meanwhile, so the list is read again every time.
+fn save_told(c:u64,tab:u64,yes:bool) needs { Sys } {
+    while true {
+        let p=save_first(c,tab)
+        if p==0 { return }
+        let at=c+DEED_LIST
+        while get64(at)!=p { at=get64(at) }
+        put64(at,get64(p))
+        let x=get64(p+16)
+        let y=get64(p+24)
+        let z=get64(p+32)
+        raw_drop(p)
+        save_answer(c,x,y,z,yes)
+    }
+}

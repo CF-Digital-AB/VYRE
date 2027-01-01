@@ -4,6 +4,8 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -175,10 +177,25 @@ def finish_macos(built, output, temp):
     if names.is_dir():
         shutil.copytree(names, fresh(output / "VYRE.dSYM"))
         subprocess.run(["strip", "-S", "-x", program], check=True)
-    # An own signature. Apple silicon runs nothing that is unsigned.
-    subprocess.run(["codesign", "--force", "-s", "-", app], check=True)
-    subprocess.run(["codesign", "--verify", "--strict", app], check=True)
+    sign_macos(app)
     return app
+
+
+def sign_macos(app):
+    """An own signature, since Apple silicon runs nothing that is unsigned.
+
+    The hardened runtime keeps other programs from putting their code into VYRE and using the camera, the microphone or
+    the place that the user has given it. VYRE itself only gets what the entitlements list.
+    """
+    rights = APP / "macos/entitlements.plist"
+    subprocess.run(["codesign", "--force", "--options", "runtime", "--entitlements", rights, "-s", "-", app], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", app], check=True)
+    told = subprocess.run(["codesign", "-d", "-v", app], check=True, stderr=subprocess.PIPE, text=True).stderr
+    given = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", app], check=True, stdout=subprocess.PIPE).stdout
+    if not re.search(r"flags=\w+\([\w,-]*\bruntime\b", told):
+        raise SystemExit("The app did not get the hardened runtime:\n" + told)
+    if not given or plistlib.loads(given) != plistlib.loads(rights.read_bytes()):
+        raise SystemExit("The app did not get the entitlements in " + rights.name)
 
 
 def main():

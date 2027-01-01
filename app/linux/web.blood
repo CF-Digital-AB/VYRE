@@ -20,6 +20,7 @@ const W_FRONT: u64 = 792      // the page that is shown
 const W_RULES: u64 = 800      // 0 none, 1 being built, 2 ready, 3 failed
 const W_TOLD: u64 = 804
 const W_BOX: u64 = 808        // the sandbox: 0 not tried, 1 on, 2 does not work here
+const W_PRIVATE: u64 = 812
 
 const V_TAB: u64 = 0
 const V_WAITS: u64 = 8        // a load has begun but nothing has arrived
@@ -33,6 +34,7 @@ const V_CALL: u64 = 36        // may use the camera or the microphone
 const V_MENU: u64 = 40        // when its menu was closed
 const V_SPOT: u64 = 48        // place and size, four numbers
 const V_KEY: u64 = 64         // the time of the last key that it got
+const V_DEEDS: u64 = 72       // see deeds.blood
 
 // ------------------------------------------------------------- Helpers
 fn web_on(o:u64,signal:str,f:u64,data:u64) needs { Sys } {
@@ -90,6 +92,7 @@ fn web_tells(block:u64,kind:u64,what:u64=0) needs { Sys } { let _=web_event(root
 // ------------------------------------------------------------- The engine
 fn web_start(b:Browser) -> bool needs { Sys } {
     let c=b.core
+    put32(c+W_PRIVATE,if b.private_mode {1} else {0})
     web_note_folder(b)
     let folder=b.folder.clone()
     let given=raw_text(disk_path("$folder\\WebKitGTK"))
@@ -249,7 +252,11 @@ pub fn vyre_web_built(store:u64,result:u64,turn:u64) {
     provide { Sys } {
         let filter=Sys.web_filter_saved(store,result,0)
         let c=root()
-        if turn==get64(c+W_TURN) && filter!=0 { web_sweep(c) }
+        if turn==get64(c+W_TURN) && filter!=0 {
+            // The rules tell where Shield is paused. A private window must not
+            // leave that behind. What WebKit has built stays in memory.
+            if get32(c+W_PRIVATE)!=0 { Sys.web_filter_remove(store,get64(c+W_NAME),0,Sys.web_done_entry().raw(),0) } else { web_sweep(c) }
+        }
         web_rules_came(c,turn,filter)
     }
 }
@@ -306,8 +313,9 @@ fn make_view(b:Browser,i:u64) needs { Sys } {
     let view=if beside {Sys.web_view_beside(get64(ask+ASK_OPENER))} else {web_new_view(c,b.environment)}
     if view==0 { let _=web_event(c,ON_VIEW,id,0,0x80004005); return }
     Sys.web_put(get64(c+PAGES),view,0,0)
-    let block=raw_new(72)
+    let block=raw_new(V_DEEDS+DEED_SIZE)
     put64(block+V_TAB,id)
+    deed_go(block+V_DEEDS)
     put32(block+V_BESIDE,if beside {1} else {0})
     web_fasten(view,"vyre",block,Sys.web_free_entry().raw())
     let _=web_event(c,ON_VIEW,id,view)
@@ -394,7 +402,20 @@ fn web_note_folder(b:Browser) needs { Sys } {
 // Pages follow the theme that tint_windows asks GTK for.
 fn web_theme(_b:Browser,_view:u64) needs { Sys } {}
 
-fn web_worry(c:u64) -> str needs { Sys } { if get32(c+W_BOX)==2 {"Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den."} else {""} }
+// Raised for every release of VYRE, see docs/RELEASE.md. The packages of a
+// system can have repairs that the number does not show, so an older one is a
+// reason to look at the updates and no proof that something is missing.
+const WEB_LEAST: str = "2.52.0"
+fn web_version() -> str needs { Sys } {
+    let major=Sys.web_major()
+    let minor=Sys.web_minor()
+    let micro=Sys.web_micro()
+    "$major.$minor.$micro"
+}
+fn web_worry(c:u64) -> str needs { Sys } {
+    if get32(c+W_BOX)==2 { return "Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den." }
+    if newer(WEB_LEAST,web_version()) {"WebKitGTK är äldre än när VYRE släpptes. Kontrollera att systemet fortfarande får uppdateringar."} else {""}
+}
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
     if on { put64(c+W_FRONT,controller); Sys.web_reveal(controller); return }
     if get64(c+W_FRONT)==controller { put64(c+W_FRONT,0) }
@@ -426,6 +447,7 @@ fn web_place(c:u64,controller:u64,left:i32,top:i32,right:i32,bottom:i32) needs {
 fn shut_view(c:u64,controller:u64) needs { Sys } {
     let block=web_block(controller)
     if block!=0 {
+        save_told(c,get64(block+V_TAB),false)
         let _=Sys.web_disconnect(controller,16,0,0,0,0,block)
         let _=Sys.web_disconnect(Sys.web_past_of(controller),16,0,0,0,0,block)
     }
@@ -442,7 +464,7 @@ pub fn vyre_web_end(view:u64) -> i32 { provide { Sys } { web_end(view); 0 } }
 
 fn web_go(_c:u64,view:u64,url:str) needs { Sys } {
     let block=web_block(view)
-    if block!=0 { put32(block+V_OURS,1); put32(block+V_ERROR,0) }
+    if block!=0 { put32(block+V_OURS,1); put32(block+V_ERROR,0); deed_go(block+V_DEEDS) }
     let p=raw_text(url)
     Sys.web_load(view,p)
     raw_drop(p)
@@ -450,8 +472,8 @@ fn web_go(_c:u64,view:u64,url:str) needs { Sys } {
 fn web_url(_c:u64,view:u64) -> str needs { Sys } { text_at(Sys.web_url_of(view)) }
 fn web_title(_c:u64,view:u64) -> str needs { Sys } { text_at(Sys.web_title_of(view)) }
 fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { (if back {Sys.web_can_back(view)} else {Sys.web_can_forward(view)})!=0 }
-fn web_step(_c:u64,view:u64,back:bool) needs { Sys } { if back { Sys.web_go_back(view) } else { Sys.web_go_forward(view) } }
-fn web_reload(_c:u64,view:u64) needs { Sys } { Sys.web_load_again(view) }
+fn web_step(c:u64,view:u64,back:bool) needs { Sys } { deed_go(deeds_of(c,view)); if back { Sys.web_go_back(view) } else { Sys.web_go_forward(view) } }
+fn web_reload(c:u64,view:u64) needs { Sys } { deed_go(deeds_of(c,view)); Sys.web_load_again(view) }
 fn web_stop(_c:u64,view:u64) needs { Sys } { Sys.web_load_stop(view) }
 fn web_full(_c:u64,view:u64) -> bool needs { Sys } { let block=web_block(view); block!=0 && get32(block+V_FULL)!=0 }
 fn web_sounds(_c:u64,view:u64) -> bool needs { Sys } { Sys.web_plays(view)!=0 }
@@ -582,6 +604,7 @@ fn web_loads(view:u64,step_:i32,block:u64) needs { Sys } {
         put32(block+V_WAITS,0)
         put32(block+V_OURS,0)
         put32(block+V_CALL,0)
+        if error!=2 { deed_come(block+V_DEEDS) }
         web_tells(block,ON_ADDRESS)
         web_tells(block,ON_HISTORY)
         if error==2 { web_tells(block,ON_LOADED,2) }
@@ -654,7 +677,12 @@ pub fn vyre_web_word(content:u64,result:u64,id:u64) {
         if !word.is_empty() && word.len()<=16 { let _=web_event(c,ON_WORD,tab,0,0,raw_text(word)) }
     }
 }
-fn web_word(_c:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+// What a page says to VYRE, or what the engine is called when it has started.
+fn web_word(_c:u64,e:Event) -> str needs { Sys } {
+    if e.a!=ON_ENGINE { return text_at(e.held) }
+    let version=web_version()
+    "WebKitGTK $version"
+}
 
 // WebKit makes the window as large as the screen itself, unless it already is.
 // The logic does the same when it hears about it, and that does no harm.
@@ -778,6 +806,7 @@ fn web_decides(view:u64,decision:u64,kind:i32,block:u64) -> bool needs { Sys } {
         Sys.web_choice_refuse(decision)
         return true
     }
+    if Sys.web_deed_by_hand(deed)!=0 { deed_goes(block+V_DEEDS) }
     false
 }
 
@@ -835,6 +864,7 @@ fn ask_answer(c:u64,args:u64,_deferral:u64,view:u64) needs { Sys } {
         let url=ask_url(c,args)
         if !url.is_empty() { web_go(c,view,url) }
     }
+    if !ask_by_hand(c,args) { deed_none(deeds_of(c,view)) }
     web_ask_done(args)
 }
 
@@ -876,6 +906,11 @@ fn permission_answer(ask:u64,yes:bool) needs { Sys } {
 }
 
 // ------------------------------------------------------------- Downloads
+fn deeds_of(_c:u64,view:u64) -> u64 needs { Sys } {
+    let block=web_block(view)
+    if block==0 {0} else {block+V_DEEDS}
+}
+fn deeds_shown(c:u64) -> u64 needs { Sys } { deeds_of(c,get64(c+W_FRONT)) }
 const F_TAB: u64 = 0
 const F_NAME: u64 = 8         // set when VYRE has been told about it
 const F_FAILED: u64 = 16
@@ -892,7 +927,23 @@ pub fn vyre_web_fetch(_engine:u64,fetch:u64,_data:u64) {
     }
 }
 @c_fn("vyre_web_fetch_name")
-pub fn vyre_web_fetch_name(fetch:u64,wanted:u64,p:u64) -> i32 { provide { Sys } { if web_names(fetch,text_at(wanted),p) {1} else {0} } }
+pub fn vyre_web_fetch_name(fetch:u64,wanted:u64,p:u64) -> i32 { provide { Sys } { if web_may_save(fetch,text_at(wanted),p) {1} else {0} } }
+// The page can be gone already, and then there is nobody to ask about.
+fn web_may_save(fetch:u64,wanted:str,p:u64) -> bool needs { Sys } {
+    let c=root()
+    let view=Sys.web_fetch_view(fetch)
+    let deeds=deeds_of(c,view)
+    let may=if deeds==0 {deed_save(c+DEED_LOST,false)} else {deed_save(deeds,view==get64(c+W_FRONT))}
+    if may==1 { return web_names(fetch,wanted,p) }
+    // WebKit waits until the file has got a name or is stopped.
+    if may==0 { Sys.web_fetch_stop(fetch) } else { save_later(c,get64(p+F_TAB),Sys.web_ref(fetch),raw_text(wanted),p) }
+    true
+}
+fn save_answer(_c:u64,fetch:u64,wanted:u64,p:u64,yes:bool) needs { Sys } {
+    if !yes || !web_names(fetch,text_at(wanted),p) { Sys.web_fetch_stop(fetch) }
+    raw_drop(wanted)
+    Sys.web_unref(fetch)
+}
 fn web_names(fetch:u64,wanted:str,p:u64) -> bool needs { Sys } {
     let c=root()
     let folder=text_at(get64(c+W_FOLDER))
