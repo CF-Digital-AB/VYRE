@@ -47,12 +47,21 @@ public final class Main extends Activity {
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
     private Test test;
+    /** What another app asked for, as long as nothing has been done with it. */
+    private Intent waits;
+    /** Nobody sees VYRE. */
+    boolean unseen;
 
+    @SuppressWarnings("deprecation")
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         look = new Look(this);
-        core = new Core(this, state != null);
+        // An activity that Android rebuilds, or opens again from the list of apps, has already seen its intent.
+        if (state != null) waits = state.getParcelable("waits");
+        else if ((getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) waits = getIntent();
+        // Some links make Android start over in the middle of everything, and that is not the user starting VYRE either.
+        core = new Core(this, state != null || Core.ran() && !Intent.ACTION_MAIN.equals(getIntent().getAction()));
         // Pages are told the theme that stands when they are made.
         app = core.card("app");
         theme();
@@ -68,21 +77,21 @@ public final class Main extends Activity {
         root = new Root(this);
         setContentView(root);
         core.start();
-        // An activity that Android rebuilds, or opens again from the list of apps, has already seen its intent.
-        if ((state == null || state.getBoolean("waits")) && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
+        if (waits != null) take(waits);
+        waits = null;
         if (Test.wanted(this)) test = new Test(this);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (root != null) take(intent);
-        else if (intent.getAction() != null && !intent.getAction().equals(Intent.ACTION_MAIN)) setIntent(intent);
+        else if (intent.getAction() != null && !intent.getAction().equals(Intent.ACTION_MAIN)) waits = intent;
     }
 
-    /** Without WebView nothing was done with the link yet. */
+    /** Without WebView nothing can be done with a link. Any other has been opened, and Android would hand it over once more. */
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("waits", root == null);
+        if (waits != null) out.putParcelable("waits", waits);
     }
 
     /** What another app or a shortcut asks for. Everything in it can be made up, so the core looks at it as typed text. */
@@ -256,6 +265,7 @@ public final class Main extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        unseen = false;
         if (root == null) return;
         pages.away(false);
         core.turn(Core.line("!away", 0));
@@ -300,6 +310,7 @@ public final class Main extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        unseen = true;
         if (root == null) return;
         core.turn(Core.line("!away", 1));
         pages.away(true);

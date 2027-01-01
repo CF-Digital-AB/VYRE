@@ -55,6 +55,8 @@ final class Core {
 
     // One for the whole process: what an activity wrote last is on the disk before the next one reads.
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
+    /** The user has seen tabs since the process began. */
+    private static boolean ran;
     /** The core that is in use. An activity that Android has ended must not write over the files of a new one. */
     private static Core now;
     private static long guard;
@@ -197,8 +199,14 @@ final class Core {
         start();
     }
 
+    static boolean ran() {
+        return ran;
+    }
+
     void start() {
-        turn(line("!start", m.pages.canBePrivate() ? 1 : 0, m.pages.engine()));
+        ran = true;
+        // A core that stopped on a line about a page may do it while nobody looks.
+        turn(line("!away", m.unseen ? 1 : 0), line("!start", m.pages.canBePrivate() ? 1 : 0, m.pages.engine()));
         if (damaged) turn("!damaged");
         damaged = false;
     }
