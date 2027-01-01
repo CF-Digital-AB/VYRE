@@ -149,6 +149,19 @@ python3 tools/ci.py macos --bootstrap
 open build/macos-arm64/VYRE.app
 ```
 
+### Android
+
+Nothing to install yet: the app is built and tested, but there is no signed APK on Releases. On Android the rules and the tabs are Blood, the window is a small Java shell around them, and Android System WebView shows the pages.
+
+Use Python 3.11+, Java 21 and the Android SDK with platform 36, build-tools 36.0.0 and NDK 27. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME`. There is no Gradle. The one library, androidx.webkit, is checked against its SHA-256 before use.
+
+```sh
+python3 tools/ci.py android --bootstrap
+python3 tools/android.py --name mine    # a build of your own, with Blood installed
+```
+
+The first command leaves an unsigned APK in `build/android/release/apk`, and beside it two that only tests use. The second makes an APK for a phone with Android 10 or later and a 64-bit ARM processor.
+
 ### What CI runs
 
 The public build needs no private repository, access token or extension. See [packaging](docs/RELEASE.md) for the separation between browser source and official bundles. After a push to main, a separate job has GitHub sign a statement of which commit the packages were built from.
@@ -158,8 +171,9 @@ The public build needs no private repository, access token or extension. See [pa
 | Windows x64 | Compile the browser, run Blood and packaging tests, use the browser in a real window, install, update and remove it with the setup program, upload the developer packages and checksums |
 | Linux x64 and ARM64 | Compile the browser, run Blood and packaging tests, use the browser in a real window, upload the archive and checksum |
 | macOS Apple silicon | Compile the browser, run Blood and packaging tests, use the browser in a real window, upload the ZIP and checksum |
+| Android | Compile the browser twice in different folders and compare, run Blood, Java and packaging tests, use the browser with touches on emulators, upload the unsigned APK and checksum |
 
-Most of the code is shared. `app/src` holds the shared code and the Windows host, `app/unix` what Linux and macOS have in common, and `app/linux` and `app/macos` the window, the drawing and the web engine of each system.
+Most of the code is shared. `app/src` holds the shared code and the Windows host, `app/unix` what Linux and macOS have in common, and `app/linux`, `app/macos` and `app/android` the window, the drawing and the web engine of each system.
 
 ## Contribute
 
