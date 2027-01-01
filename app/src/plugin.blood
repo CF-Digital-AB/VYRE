@@ -280,8 +280,8 @@ fn slug_of(name:str) -> str {
     if s.is_empty() { "tillagg" } else { s }
 }
 
-// One line per extension: folder, version, id, on, removed, size of its box.
-// Without an id it still has to be handed to the engine.
+// One line per extension: folder, version, id, on, removed, size of its box and
+// whether the engine has read the files that are there now.
 struct Extra {
     slug:str
     name:str=""
@@ -291,11 +291,15 @@ struct Extra {
     popup:str=""
     on:bool=true
     gone:bool=false
+    handed:bool=false
     icon:u64=0
     w:i32=400
     h:i32=600
 }
 fn id_of(x:Extra) -> str { if x.own.is_empty() {x.id.clone()} else {x.own.clone()} }
+fn has_id(x:Extra,id:str) -> bool { !id.is_empty() && (x.id==id || x.own==id) }
+// The engine keeps what it has read until it is given the folder again.
+fn is_due(x:Extra) -> bool { x.id.is_empty() || !x.handed }
 // Where a new extension belongs in the list. The name gives its folder, the key
 // gives its id, and whoever has the id gets all that was saved under it. When
 // only one of them is taken, it is another extension that wants the place.
@@ -322,7 +326,8 @@ fn extras_write(list:[Extra]) -> str {
         let gone=if x.gone {1u64} else {0u64}
         let w=x.w
         let h=x.h
-        out.push("$slug\t$version\t$id\t$on\t$gone\t$w\t$h\n")
+        let handed=if x.handed {1u64} else {0u64}
+        out.push("$slug\t$version\t$id\t$on\t$gone\t$w\t$h\t$handed\n")
     }
     out
 }
@@ -333,7 +338,7 @@ fn extras_read(text:str) -> Vec<Extra> {
     for i in 1..lines.len() {
         let p=lines[i].split("\t")
         if p.len()<5 || p[0].is_empty() || slug_of(p[0])!=p[0] || out.len()>=50 { continue }
-        let x=Extra { slug:p[0].clone(), version:safe_version(p[1]), id:p[2].clone(), on:p[3]=="1", gone:p[4]=="1" }
+        let x=Extra { slug:p[0].clone(), version:safe_version(p[1]), id:p[2].clone(), on:p[3]=="1", gone:p[4]=="1", handed:field(p,7)=="1" }
         x.w=box_size(number(field(p,5)),400,800)
         x.h=box_size(number(field(p,6)),600,600)
         out.push(x)

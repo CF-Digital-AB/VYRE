@@ -93,7 +93,7 @@ for ms in (0, 30, 70, 100, 130, 30, 70):
     for _ in range(4): v.hit('tillagg'); time.sleep(ms / 1000)
     time.sleep(.3)
     if not v.box(): v.hit('tillagg')
-    ok(f'rutan fungerar när den har stängts efter {ms} ms', v.process.poll() is None and until(v.box, 5) and until(lambda: target('vyre=ruta').js('document.title') == 'ruta', 5), v.process.poll()); v.hit('tillagg'); time.sleep(.2); v.box() and v.hit('tillagg'); until(lambda: not v.box(), 3)
+    ok(f'rutan fungerar när den har stängts efter {ms} ms', v.process.poll() is None and until(v.box, 5) and until(lambda: target('vyre=ruta').js('document.readyState==="complete"&&!!chrome.runtime.id'), 5), v.process.poll()); v.hit('tillagg'); time.sleep(.2); v.box() and v.hit('tillagg'); until(lambda: not v.box(), 3)
 ok('och inga rutor blir kvar', until(lambda: not [x for x in targets() if 'vyre=ruta' in x['url']], 10) and count() == alone)
 first = key(); time.sleep(2.5); ok('stängs rent', v.close() == 0); time.sleep(1.5)
 def holds(path):

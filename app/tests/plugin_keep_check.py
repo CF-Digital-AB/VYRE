@@ -1,0 +1,89 @@
+"""Det användaren har valt för ett tillägg gäller, även efter en uppdatering. python plugin_keep_check.py VYRE.exe arbetsmapp val|byte [port]
+val: av, på och borttaget når motorn, även om VYRE stängs innan en sida har öppnats. byte: en uppdatering som går fel.
+Tillägget är påhittat. Ligger CF Auth Pass i tillagg bredvid VYRE.exe provas även det som VYRE uppdaterar själv."""
+import shutil, sys, urllib.request
+from drive import *
+exe, base, part = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]; cdp = int(sys.argv[4]) if sys.argv[4:] else {'val': 9478, 'byte': 9479}[part]; good = bad = 0
+folder, made, home = (os.path.join(base, f'{x}-{part}') for x in ('behall', 'behall-prov', 'behall-program')); [shutil.rmtree(x, ignore_errors=True) for x in (folder, made, home)]
+os.makedirs(folder); os.makedirs(home); beside = os.path.join(os.path.dirname(exe), 'tillagg', 'cf-auth-pass'); shutil.copy(exe, home); exe = home + r'\VYRE.exe'
+open(folder + r'\installningar.txt', 'w', encoding='utf-8').write('version=2\nspråk=sv-SE\n')
+def ok(name, v, note=''):
+    global good, bad
+    print(f'{"ok   " if v else "FEL  "}{name} {str(note)[:300]!r}', flush=True)
+    if v: good += 1
+    else: bad += 1
+def make(version='1.0', name='Valv'):
+    """Ett tillägg som märker varje sida och kan spara."""
+    shutil.rmtree(made, ignore_errors=True); os.makedirs(made)
+    json.dump({'manifest_version': 3, 'name': name, 'version': version, 'background': {'service_worker': 'bg.js'}, 'action': {'default_popup': 'ruta.html'}, 'permissions': ['storage'],
+               'content_scripts': [{'matches': ['http://127.0.0.1/*'], 'js': ['cs.js'], 'run_at': 'document_start'}]}, open(made + r'\manifest.json', 'w'))
+    open(made + r'\bg.js', 'w').write('chrome.runtime.onMessage.addListener(()=>{})'); open(made + r'\ruta.html', 'w').write('<!doctype html><title>ruta</title><body>ruta'); open(made + r'\cs.js', 'w').write("document.documentElement.dataset.id=chrome.runtime.id;chrome.runtime.sendMessage(1)")
+def read(name):
+    try: return open(os.path.join(folder, name), encoding='utf-8').read()
+    except OSError: return ''
+registry = lambda slug='valv': next((l.split('\t') for l in read('tillagg.txt').split('\n')[1:] if l.startswith(slug + '\t')), [''] * 8)
+def write(**change):
+    """Listan som en äldre VYRE lämnade den, utan uppgiften om vad motorn har läst."""
+    row = registry(change.pop('slug', 'valv'))[:7]
+    for name, text in change.items(): row[['version', 'id', 'on', 'gone'].index(name) + 1] = text
+    open(folder + r'\tillagg.txt', 'w', encoding='utf-8', newline='\n').write('VYRE tillägg 1\n' + '\t'.join(row) + '\n')
+def notice(): v.do('places', more=1); return read('state.txt').rstrip('\n').split('\t')[-1]
+def targets():
+    try: return json.load(urllib.request.urlopen(f'http://127.0.0.1:{cdp}/json/list', timeout=3))
+    except OSError: return []
+def worker(ident):
+    x = until(lambda: [x for x in targets() if x['type'] == 'service_worker' and ident in x['url']], 10); assert x, f'bakgrunden saknas: {ident} ' + str([t['url'][:80] for t in targets()])
+    p = Page(x[0]['webSocketDebuggerUrl']); until(lambda: p.js('!!(globalThis.chrome&&chrome.storage)'), 5); return p
+port, seen = server(lambda p: None if p == '/favicon.ico' else f'<title>{p[1:]}</title><h1>{p}</h1>'); here = f'http://127.0.0.1:{port}'; step = 0
+def visit():
+    """Öppnar en sida, väntar på att motorn har fått veta allt, och säger om tillägget märkte nästa sida."""
+    global step
+    for _ in range(2): step += 1; v.go(f'{here}/s{step}'); page(cdp, f'/s{step}').close(); time.sleep(1.2)
+    p = page(cdp, f'/s{step}'); marked = p.js('document.documentElement.dataset.id||""'); p.close(); return marked
+def open_start():
+    """Bara startsidan, så att motorn inte har startat."""
+    [os.path.exists(folder + x) and os.remove(folder + x) for x in (r'\flikar.txt', r'\flikar.txt.ny', r'\flikar.txt.gammal')]; v = Vyre(exe, folder, port=cdp); time.sleep(.8); return v
+def leave(): code = v.close(20); time.sleep(1.2); return code
+def add(): open(folder + r'\prov-mapp.txt', 'w').write(made); v.do('add', timeout=20000)
+helper = lambda: next(os.path.join(d, x) for d, _, fs in os.walk(folder + r'\tillagg\valv') for x in fs if x == 'vyre-help.js')
+def old_worker():
+    """Motorn får en bakgrund med en äldre hjälp, som i en profil från en äldre VYRE."""
+    global v, text
+    text = open(helper(), encoding='utf-8', newline='').read(); write(id='')
+    v = open_start(); open(helper(), 'w').write('globalThis.__gammal=1;'); visit(); p = worker(ident); assert p.js('!!globalThis.__gammal'), 'den gamla hjälpen används inte'; p.close(); leave(); write()
+new_help = lambda: (lambda p: (p.js('!!globalThis.__vyreHelp&&!globalThis.__gammal'), p.close())[0])(worker(ident))
+
+if part == 'val':
+    make(); v = Vyre(exe, folder, here + '/ett', port=cdp); page(cdp, '/ett').close(); add(); until(lambda: registry()[2], 10); ident = registry()[2]; ok('tillägget märker sidor', visit() == ident)
+    p = worker(ident); p.js('chrome.storage.local.set({x:"valvet"}).then(()=>1)'); p.close(); leave(); kept = lambda: (lambda p: (p.js('chrome.storage.local.get("x").then(x=>String(x.x))'), p.close())[0])(worker(ident))
+    old_worker(); v = open_start(); ok('hjälpen byts vid start', open(helper(), encoding='utf-8').read() == text); leave(); v = open_start(); visit(); ok('motorn får den nya även om VYRE stängdes innan en sida öppnades', new_help()); ok('det sparade finns kvar', kept() == 'valvet'); leave()
+    old_worker(); open(helper(), 'w', encoding='utf-8', newline='').write(text); v = open_start(); visit(); ok('en profil där motorn har kvar den gamla hjälpen lagar sig själv', new_help() and kept() == 'valvet'); leave()
+    v = open_start(); visit(); before = registry(); ok('sedan lämnas den i fred', before[7:] == ['1'] and new_help(), before); leave()
+    old_worker(); v = open_start(); v.do('extra', more=1); ok('avstängt direkt efter bytet', visit() == ''); leave(); v = open_start(); ok('även efter en omstart', visit() == '' and registry()[3] == '0', registry())
+    v.do('extra', more=1); time.sleep(1); ok('på igen, med den nya hjälpen och det sparade', visit() == ident and new_help() and kept() == 'valvet'); leave()
+    write(id='', on='0'); v = open_start(); ok('en profil där det aldrig stängdes av lagar sig själv', visit() == '', registry()); v.do('extra', more=1); time.sleep(1); ok('och det går att slå på', visit() == ident and kept() == 'valvet'); leave()
+    write(id='', gone='1'); v = open_start(); ok('en profil där det aldrig togs bort lagar sig själv', visit() == '' and until(lambda: not os.path.exists(folder + r'\tillagg\valv'), 6), registry()); ok('ett borttaget har inget namn kvar hos motorn', registry()[2] == '' and registry()[4] == '1', registry())
+    add(); until(lambda: registry()[2], 10); ok('tillagt igen börjar det från noll', visit() == ident and kept() == 'undefined', registry()); p = worker(ident); p.js('chrome.storage.local.set({x:"nytt"}).then(()=>1)'); p.close(); leave()
+    old_worker(); v = open_start(); v.do('extra', more=2); ok('borttaget direkt efter bytet', registry()[2:5] == [ident, '1', '1'], registry()); leave(); v = open_start(); ok('når motorn efter en omstart', visit() == '' and until(lambda: not os.path.exists(folder + r'\tillagg\valv'), 6), registry()); leave(); v = open_start(); ok('och kommer inte tillbaka', visit() == ''); leave()
+
+if part == 'byte':
+    make(); v = Vyre(exe, folder, here + '/ett', port=cdp); page(cdp, '/ett').close(); add(); until(lambda: registry()[2], 10); ident = registry()[2]; visit(); p = worker(ident); p.js('chrome.storage.local.set({x:"valvet"}).then(()=>1)'); p.close(); kept = lambda i=None: (lambda p: (p.js('chrome.storage.local.get("x").then(x=>String(x.x))'), p.close())[0])(worker(i or ident))
+    def locked(slug, version): f = os.path.join(folder, 'tillagg', slug, version); os.makedirs(f, exist_ok=True); return open(f + r'\fast', 'w')
+    make('2.0'); hold = locked('valv', '2.0'); before = registry(); add(); ok('ett byte som går fel säger till', 'kunde inte kopieras' in notice(), notice()); ok('och den gamla versionen är kvar', registry() == before and before[1] == '1.0', registry()); ok('den fungerar som förut', visit() == ident and kept() == 'valvet')
+    ok('inget halvfärdigt ligger kvar', sorted(os.listdir(folder + r'\tillagg\valv')) == ['1.0', '2.0'], os.listdir(folder + r'\tillagg\valv')); hold.close(); add(); ok('nästa försök går bra', until(lambda: registry()[1] == '2.0' and registry()[7:] == ['1'], 8), registry()); ok('med det sparade kvar', visit() == ident and kept() == 'valvet')
+    ok('och den gamla mappen är borta', until(lambda: os.listdir(folder + r'\tillagg\valv') == ['2.0'], 5), os.listdir(folder + r'\tillagg\valv')); add(); time.sleep(1.5); ok('samma version kan läggas till igen', visit() == ident and kept() == 'valvet' and os.listdir(folder + r'\tillagg\valv') == ['2.0'], os.listdir(folder + r'\tillagg\valv'))
+    os.makedirs(home + r'\tillagg'); shutil.copytree(made, home + r'\tillagg\valv'); leave(); [os.remove(os.path.join(d, x)) for d, _, fs in os.walk(folder + r'\tillagg\valv') for x in fs]; write(id='')
+    v = open_start(); ok('ett tillägg utan filer erbjuds från mappen bredvid', 'bredvid VYRE' in notice(), notice()); open(folder + r'\prov-svar.txt', 'w').write('ja'); v.do('extra', more=1000); ok('och lagas med det sparade kvar', visit() == ident and kept() == 'valvet', registry()); leave(); shutil.rmtree(home + r'\tillagg\valv')
+    if not os.path.exists(beside): print('     CF Auth Pass ligger inte bredvid VYRE.exe, så det som VYRE uppdaterar själv provas inte')
+    else:
+        slug = 'cf-auth-pass'; shutil.copytree(beside, home + rf'\tillagg\{slug}'); v = open_start(); visit(); until(lambda: registry(slug)[2], 10); vault = registry(slug)[2]; newest = registry(slug)[1]; own = os.path.join(folder, 'tillagg', slug); k = [l.split('\t')[0] for l in read('tillagg.txt').split('\n')[1:]].index(slug)
+        p = worker(vault); p.js('chrome.storage.local.set({x:"valvet"}).then(()=>1)'); p.close(); leave()
+        def older():
+            os.rename(os.path.join(own, newest), own + r'\0.0.1'); f = own + r'\0.0.1\manifest.json'; m = json.load(open(f, encoding='utf-8')); m['version'] = '0.0.1'; json.dump(m, open(f, 'w', encoding='utf-8'))
+            t = read('tillagg.txt').replace(f'{slug}\t{newest}', f'{slug}\t0.0.1'); open(folder + r'\tillagg.txt', 'w', encoding='utf-8', newline='\n').write(t)
+        older(); hold = locked(slug, newest); v = open_start(); ok('VYRE säger till när en egen uppdatering går fel', 'kunde inte uppdateras' in notice(), notice()); visit(); ok('den gamla fungerar och är på', registry(slug)[1] == '0.0.1' and registry(slug)[3] == '1' and kept(vault) == 'valvet', registry(slug)); leave(); hold.close()
+        v = open_start(); ok('nästa start uppdaterar den', registry(slug)[1] == newest and not notice().startswith('CF'), [registry(slug), notice()]); visit(); ok('med valvet kvar', kept(vault) == 'valvet' and until(lambda: os.listdir(own) == [newest], 5), os.listdir(own))
+        v.do('extra', more=k * 10 + 1); time.sleep(1); leave(); older(); v = open_start(); visit(); ok('en som är avstängd uppdateras utan att slås på', registry(slug)[1] == newest and registry(slug)[3] == '0', registry(slug)); v.do('extra', more=k * 10 + 1); time.sleep(1); visit(); ok('och har kvar sitt när den slås på', kept(vault) == 'valvet' and registry(slug)[3] == '1', registry(slug)); leave()
+        [os.remove(os.path.join(d, x)) for d, _, fs in os.walk(own) for x in fs]; t = read('tillagg.txt').replace(vault, ''); open(folder + r'\tillagg.txt', 'w', encoding='utf-8', newline='\n').write(t)
+        v = open_start(); ok('en halv uppdatering från en äldre VYRE lagas vid start', os.path.exists(os.path.join(own, newest, 'manifest.json')), registry(slug)); visit(); ok('även då med valvet kvar', registry(slug)[2] == vault and kept(vault) == 'valvet', registry(slug)); leave()
+print(f'{good} ok, {bad} fel'); [shutil.rmtree(x, ignore_errors=True) for x in (folder, home, made)]; sys.exit(bad > 0)

@@ -78,6 +78,12 @@ test "the list of extensions survives" {
     assert l.len()==1 && l[0].slug=="cf-auth-pass" && l[0].id=="abc" && !l[0].on && !l[0].gone && l[0].w==380 && l[0].h==600
     assert extras_read("VYRE tillägg 1\n..\\x\t1\t\t1\t0\n\n").is_empty()
 }
+test "the engine is given an extension again until it has read it" {
+    let l=extras_read("VYRE tillägg 1\na\t1.0\tx\t1\t0\t400\t600\nb\t1.0\tx\t1\t0\t400\t600\t1\nc\t1.0\t\t1\t0\t400\t600\t1\n")
+    // A list from an older VYRE does not say what the engine has read.
+    assert is_due(l[0]) && !is_due(l[1]) && is_due(l[2]) && !is_due(extras_read(extras_write(l))[1])
+    assert has_id(l[0],"x") && !has_id(l[2],"") && has_id(Extra { slug:"d", own:"y" },"y") && !has_id(Extra { slug:"d", own:"y" },"z")
+}
 fn meeting(list:[Extra],slug:str,id:str) -> str { let m=plugin_meets(list,slug,id); let at=m.at; let same=m.same; "$at $same" }
 test "one extension can't take the place of another" {
     let l:Vec<Extra> = [Extra { slug:"alfa-valv", id:"a", own:"a" },Extra { slug:"borttagen", gone:true },Extra { slug:"tas-bort", id:"c", gone:true }]
