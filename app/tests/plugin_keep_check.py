@@ -1,9 +1,10 @@
-"""Det användaren har valt för ett tillägg gäller, även efter en uppdatering. python plugin_keep_check.py VYRE.exe arbetsmapp val|byte [port]
+"""Det användaren har valt för ett tillägg gäller, även efter en uppdatering. python plugin_keep_check.py VYRE.exe arbetsmapp val|byte|adress [port]
 val: av, på och borttaget når motorn, även om VYRE stängs innan en sida har öppnats. byte: en uppdatering som går fel.
+adress: en webbsida kan inte få VYRE att öppna tilläggets sidor senare, men tilläggets egna flikar kommer tillbaka.
 Tillägget är påhittat. Ligger CF Auth Pass i tillagg bredvid VYRE.exe provas även det som VYRE uppdaterar själv."""
 import shutil, sys, urllib.request
 from drive import *
-exe, base, part = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]; cdp = int(sys.argv[4]) if sys.argv[4:] else {'val': 9478, 'byte': 9479}[part]; good = bad = 0
+exe, base, part = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]; cdp = int(sys.argv[4]) if sys.argv[4:] else {'val': 9478, 'byte': 9479, 'adress': 9480}[part]; good = bad = 0
 folder, made, home = (os.path.join(base, f'{x}-{part}') for x in ('behall', 'behall-prov', 'behall-program')); [shutil.rmtree(x, ignore_errors=True) for x in (folder, made, home)]
 os.makedirs(folder); os.makedirs(home); beside = os.path.join(os.path.dirname(exe), 'tillagg', 'cf-auth-pass'); shutil.copy(exe, home); exe = home + r'\VYRE.exe'
 open(folder + r'\installningar.txt', 'w', encoding='utf-8').write('version=2\nspråk=sv-SE\n')
@@ -86,4 +87,42 @@ if part == 'byte':
         v.do('extra', more=k * 10 + 1); time.sleep(1); leave(); older(); v = open_start(); visit(); ok('en som är avstängd uppdateras utan att slås på', registry(slug)[1] == newest and registry(slug)[3] == '0', registry(slug)); v.do('extra', more=k * 10 + 1); time.sleep(1); visit(); ok('och har kvar sitt när den slås på', kept(vault) == 'valvet' and registry(slug)[3] == '1', registry(slug)); leave()
         [os.remove(os.path.join(d, x)) for d, _, fs in os.walk(own) for x in fs]; t = read('tillagg.txt').replace(vault, ''); open(folder + r'\tillagg.txt', 'w', encoding='utf-8', newline='\n').write(t)
         v = open_start(); ok('en halv uppdatering från en äldre VYRE lagas vid start', os.path.exists(os.path.join(own, newest, 'manifest.json')), registry(slug)); visit(); ok('även då med valvet kvar', registry(slug)[2] == vault and kept(vault) == 'valvet', registry(slug)); leave()
+if part == 'adress':
+    import http.server, threading
+    ways = {}
+    class Way(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            b = f'<title>{self.path[1:]}</title>{self.path}'.encode(); there = ways.get(self.path)
+            self.send_response(302 if there else 200); there and self.send_header('Location', there); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+        def log_message(self, *a): pass
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Way); threading.Thread(target=s.serve_forever, daemon=True).start(); here = f'http://127.0.0.1:{s.server_port}'
+    make(); m = json.load(open(made + r'\manifest.json')); m['permissions'] = ['storage', 'tabs']; m['web_accessible_resources'] = [{'resources': ['ute.html', 'ute.js'], 'matches': ['<all_urls>']}]; json.dump(m, open(made + r'\manifest.json', 'w'))
+    for n in ('inne', 'ute', 'annan'): open(made + rf'\{n}.html', 'w').write(f'<!doctype html><title>{n}-titel</title>{n}<script src="{n}.js"></script>'); open(made + rf'\{n}.js', 'w').write("if(location.search.includes('byt'))history.pushState(1,'','/annan.html')")
+    v = Vyre(exe, folder, here + '/ren', port=cdp); page(cdp, '/ren').close(); add(); until(lambda: registry()[2], 10); ident = registry()[2]; ext = f'chrome-extension://{ident}/'
+    ways.update({'/inne': ext + 'inne.html?w=1', '/ute': ext + 'ute.html?w=2', '/byt': ext + 'ute.html?byt'})
+    def tabs(): v.do('state'); return [l.split('\t')[1:] for l in read('state.txt').splitlines() if not l.startswith('window')]
+    def traces(): return [n for n in ('flikar.txt', 'flikar.txt.gammal', 'flikar.txt.ny', 'historik.txt') if 'chrome-extension' in read(n)]
+    runs = lambda: [x['url'] for x in targets() if x['type'] == 'page' and x['url'].startswith('chrome-extension') and not (lambda p: (p.js('location.href.startsWith("chrome-error")'), p.close())[0])(Page(x['webSocketDebuggerUrl']))]
+    def again(): leave(); return Vyre(exe, folder, port=cdp)
+    def clean():
+        while count(v) > 1: v.do('close'); time.sleep(.4)
+        v.go(here + '/ren'); until(lambda: tabs()[0][0] == here + '/ren', 5); time.sleep(.5)
+    count = lambda v: sum(x[0] == 'flik' for x in v.places())
+    for name, run in (('ett fönster till sin egen adress, som leder till en sluten sida', lambda p: p.js(f'void open("{here}/inne")', True)), ('ett fönster som leder till en öppen sida', lambda p: p.js(f'void open("{here}/ute")', True)),
+                      ('sin egen flik dit', lambda p: p.js(f'setTimeout(()=>location.href="{here}/inne",50)')), ('fliken rakt till en öppen sida', lambda p: p.js(f'setTimeout(()=>location.href="{ext}ute.html?rakt",50)')), ('fliken till en öppen sida som byter adress', lambda p: p.js(f'setTimeout(()=>location.href="{here}/byt",50)'))):
+        clean(); p = page(cdp, '/ren'); run(p); p.close(); time.sleep(1.5); ok(f'en webbsida tar {name}', 'chrome-extension' not in str(tabs()) and ident not in str(tabs()), tabs()); time.sleep(1.8); ok('inget sparas', not traces(), traces())
+        v.do('close'); time.sleep(.5); v.do('reopen'); time.sleep(1.5); ok('inget öppnas när fliken öppnas igen', not runs() and not traces(), runs())
+        v.do('new'); time.sleep(.3); v.do('free'); time.sleep(1); v.do('close'); time.sleep(1.5); ok('inte heller när den har lagts undan', not runs(), runs())
+        v = again(); time.sleep(2); ok('och inte efter en omstart', not runs() and not traces(), runs())
+    clean(); v.go(here + '/inne'); time.sleep(1.5); ok('inte heller när användaren öppnar en sida som leder dit', 'chrome-extension' not in str(tabs()), tabs())
+    clean(); work = worker(ident); work.js('chrome.tabs.create({url:"inne.html?eget=1"}).then(()=>1)'); until(lambda: 'inne.html?eget=1' in str(tabs()), 5); time.sleep(.5); ok('tilläggets egen flik har sin adress och titel', tabs()[-1] == [ext + 'inne.html?eget=1', 'inne-titel'], tabs())
+    p = page(cdp, 'inne.html?eget=1'); p.js('setTimeout(()=>location.href="annan.html?lank",50)'); p.close(); time.sleep(1); ok('den kan gå vidare till en annan av sina sidor', tabs()[-1][0] == ext + 'annan.html?lank', tabs())
+    p = page(cdp, 'annan.html?lank'); p.js('setTimeout(()=>location.href="ute.html?egen",50)'); p.close(); time.sleep(1); ok('även till en som är öppen för webbsidor', tabs()[-1][0] == ext + 'ute.html?egen', tabs()); work.close(); v = again(); ok('fliken kommer tillbaka efter en omstart', until(lambda: any('ute.html?egen' in x for x in runs()), 8), runs())
+    v.do('back'); time.sleep(1.2); v.do('back'); time.sleep(1.2); ok('med vägen dit', tabs()[-1][0] == ext + 'inne.html?eget=1' and any('eget=1' in x for x in runs()), tabs())
+    take = lambda part, name: work.js('chrome.tabs.query({}).then(t=>chrome.tabs.update(t.find(x=>x.url.endsWith("%s")).id,{url:"%s"})).then(()=>1)' % (part, name))
+    clean(); work = worker(ident); take('/ren', 'inne.html?byt'); time.sleep(1.5); ok('tillägget tar webbsidans flik till sin sida, som byter adress', tabs()[-1][0] == ext + 'annan.html', tabs())
+    v.do('new'); v.go(here + '/ny'); until(lambda: tabs()[-1][0] == here + '/ny', 5); p = page(cdp, '/ny'); p.js('1', True); p.call('Input.dispatchMouseEvent', type='mousePressed', x=5, y=5, button='left', clickCount=1); p.call('Input.dispatchMouseEvent', type='mouseReleased', x=5, y=5, button='left', clickCount=1); p.close()
+    take('/ny', 'inne.html?upp'); time.sleep(1.5); ok('och till en som inte gör det', tabs()[-1] == [ext + 'inne.html?upp', 'inne-titel'], tabs())
+    v.do('back'); time.sleep(1); ok('bakåt till webbsidan', tabs()[-1][0] == here + '/ny', tabs()); v.do('forward'); time.sleep(1); ok('och framåt igen', tabs()[-1][0] == ext + 'inne.html?upp', tabs())
+    work.close(); v = again(); ok('även den kommer tillbaka', until(lambda: any(ext in x for x in runs()), 8), runs()); ok('stängs rent', leave() == 0)
 print(f'{good} ok, {bad} fel'); [shutil.rmtree(x, ignore_errors=True) for x in (folder, home, made)]; sys.exit(bad > 0)

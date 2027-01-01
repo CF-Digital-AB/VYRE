@@ -641,6 +641,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         let url=web_url(c,view)
         // Before the first page the engine shows an empty one.
         if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
+        url=take_over(mut b,i,url)
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
         if host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
         b.tabs[i].url=url
@@ -666,6 +667,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         b.tabs[i].broken=trouble!=0
         let host=host_of(web_url(c,view))
         if trouble==2 && !host.is_empty() && !b.doubted.contains(host) && b.doubted.len()<200 { b.doubted.push(host) }
+        if ok { trust_loaded(mut b,i) }
         if ok { let url=b.tabs[i].url.clone(); let title=b.tabs[i].title.clone(); remember(mut b,url,title) }
         if b.tabs[i].resume && ok {
             b.tabs[i].resume=false
@@ -678,7 +680,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     }
     else if kind==ON_TITLE {
         let title=clean(web_title(c,view),300)
-        b.tabs[i].title=if title.is_empty() {short_name(b.tabs[i].url)} else {title}
+        b.tabs[i].title=if title.is_empty() || !b.tabs[i].strange.is_empty() {short_name(b.tabs[i].url)} else {title}
         if !b.fresh.is_empty() && b.fresh[b.fresh.len()-1].url==b.tabs[i].url {
             b.fresh[b.fresh.len()-1].title=b.tabs[i].title.clone()
             if !b.visits.is_empty() { b.visits[0].title=b.tabs[i].title.clone() }

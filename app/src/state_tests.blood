@@ -1,0 +1,20 @@
+namespace vyre
+
+fn way(t:Tab) -> str { let r=full_trail(t); let list=std.text.join(r.urls," "); let at=r.at; "$at $list" }
+test "a page of an extension that is not the tab's own is never saved" {
+    let a="https://a.se/"
+    let b="https://b.se/"
+    let own="chrome-extension://abc/egen.html"
+    let other="chrome-extension://abc/annan.html"
+    let t=Tab { id:2, url:"about:blank", life:.Awake, shown:true, strange:other.clone(), trusted:[own.clone()] }
+    t.seen=Trail { urls:[a.clone(),other.clone(),own.clone(),other.clone(),b.clone(),other.clone()], at:3 }
+    assert way(t)=="2 $a $own about:blank $b" && keep_tab(t).url=="about:blank"
+    // One that VYRE itself opened, or that was saved before, is.
+    t.url=other.clone()
+    assert way(t)=="3 $a $other $own $other $b $other" && keep_tab(t).url==other
+    t.url=b.clone()
+    t.trusted=[]
+    t.before=[own.clone()]
+    t.seen=Trail { urls:[own.clone(),other.clone(),b.clone()], at:2 }
+    assert way(t)=="2 $own $own $b"
+}

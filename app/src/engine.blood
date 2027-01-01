@@ -133,6 +133,36 @@ fn first_page(mut b:Browser,i:u64) needs { Sys } {
     if b.forgetting { b.forgetting=false; forget_view(b,i) }
 }
 
+// The address that the tab gets when the engine shows this one. A page of an
+// extension is the tab's own if VYRE opened it or if it comes from the same
+// extension. Otherwise the tab is empty until it is known who led there.
+fn take_over(mut b:Browser,i:u64,url:str) -> str {
+    let t=b.tabs[i]
+    if !is_plugin_page(url) { b.tabs[i].strange=""; b.tabs[i].lured=false; return url.clone() }
+    if url==t.url || url==t.wanted || t.shown && is_plugin_page(t.url) && host_of(t.url)==host_of(url) { return trust(mut b,i,url) }
+    let lured=t.lured || plugin_open(b.extras,url)
+    b.tabs[i].lured=lured
+    b.tabs[i].strange=url.clone()
+    b.tabs[i].wanted=""
+    b.tabs[i].title=short_name("about:blank")
+    "about:blank"
+}
+fn trust(mut b:Browser,i:u64,url:str) -> str {
+    b.tabs[i].strange=""
+    b.tabs[i].lured=false
+    if !b.tabs[i].trusted.contains(url) { b.tabs[i].trusted.push(url.clone()) }
+    url.clone()
+}
+// It loaded. The engine only lets web pages lead to those that the extension
+// has opened to them, so any other was opened by the extension.
+fn trust_loaded(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].strange.is_empty() || b.tabs[i].lured { return }
+    let url=b.tabs[i].strange.clone()
+    b.tabs[i].url=trust(mut b,i,url)
+    let title=clean(web_title(b.core,b.tabs[i].view),300)
+    if !title.is_empty() { b.tabs[i].title=title }
+}
+
 fn view_top(b:Browser) -> i32 { if full(b) {0} else {bar_height(b)} }
 
 fn place_view(b:Browser,i:u64) needs { Sys } {
@@ -180,6 +210,8 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
     let ready=b.tabs[i].ready
     b.tabs[i].life=.Away
     b.tabs[i].ready=false
+    b.tabs[i].strange=""
+    b.tabs[i].lured=false
     b.tabs[i].controller=0
     b.tabs[i].view=0
     b.tabs[i].before=[]

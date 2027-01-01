@@ -35,6 +35,9 @@ struct Tab {
     seen:Trail=Trail {}   // what the engine knows about the way here
     before:Vec<str> =[]   // older addresses, from before the page was put away
     after:Vec<str> =[]
+    strange:str=""        // shows a page of an extension that is not its own yet
+    lured:bool=false      // and a web page can have led there
+    trusted:Vec<str> =[]  // the pages of extensions that are its own
     icon:u64=0
     blocked:u64=0
     opener:u64=0
@@ -223,6 +226,11 @@ fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
 fn site_paused(b:Browser,url:str) -> bool { !b.settings.paused.is_empty() && b.settings.paused.contains(pause_name(host_of(url))) }
 fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
 
+// A web page can lead a tab to a page of an extension. VYRE must not open that
+// address by itself later, so such a page is not the tab's own.
+fn is_strange(t:Tab,url:str) -> bool {
+    is_plugin_page(url) && url!=t.url && url!=t.wanted && !t.trusted.contains(url) && !t.before.contains(url) && !t.after.contains(url)
+}
 // The whole way to a tab as one list, for saving and for putting it away.
 fn full_trail(t:Tab) -> Trail {
     let r=Trail {}
@@ -230,8 +238,12 @@ fn full_trail(t:Tab) -> Trail {
     r.at=r.urls.len()
     if t.seen.urls.is_empty() || t.life==.Away { r.urls.push(t.url.clone()) }
     else {
-        r.at=r.at+t.seen.at
-        for u in t.seen.urls { r.urls.push(u.clone()) }
+        for k in 0..t.seen.urls.len() {
+            let u=t.seen.urls[k].clone()
+            if k==t.seen.at { r.at=r.urls.len(); if is_strange(t,u) { u=t.url.clone() } }
+            else if is_strange(t,u) { continue }
+            r.urls.push(u)
+        }
     }
     for u in t.after { r.urls.push(u.clone()) }
     while r.urls.len()>TRAIL_CAP && r.at>0 {

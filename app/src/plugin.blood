@@ -350,6 +350,7 @@ struct Extra {
     id:str=""
     own:str=""            // the id its key gives, also before the engine has it
     popup:str=""
+    open:Vec<str> =[]     // patterns for the files that web pages can use
     on:bool=true
     gone:bool=false
     handed:bool=false
@@ -408,6 +409,25 @@ fn extras_read(text:str) -> Vec<Extra> {
 }
 fn box_size(n:u64,usual:i32,most:i32) -> i32 { if n==0 {usual} else {std.num.max(120,std.num.min(n.to_i32(),most))} }
 
+// The files that the manifest opens to web pages.
+fn plugin_opens(json:str) -> Vec<str> {
+    let list=json_at(std.json.Value.parse(json) ?? std.json.Value.Null,["web_accessible_resources"])
+    let out:Vec<str> = []
+    for i in 0..list.len() { for s in texts_at(list.at(i) ?? std.json.Value.Null,["resources"]) { out.push(s.replace("?","*").replace("\\","*")) } }
+    out
+}
+// True when a web page may have led to this address, so also when in doubt.
+fn plugin_open(list:[Extra],url:str) -> bool {
+    let at=url.find("://") ?? 0
+    let path=cut(url,std.num.min(at+3+host_of(url).len()+1,url.len()),url.len())
+    for sign in ["?","#"] { path=cut(path,0,path.find(sign) ?? path.len()) }
+    for x in list {
+        if !has_id(x,host_of(url)) { continue }
+        for p in x.open { if fits(p,path) { return true } }
+        return path.contains("%")
+    }
+    true
+}
 fn is_plugin_page(url:str) -> bool { url.starts_with("chrome-extension://") }
 // Any web page can ask for a page of an extension. The engine only says that
 // the page shown asks, also when it was the extension's worker. The helper in

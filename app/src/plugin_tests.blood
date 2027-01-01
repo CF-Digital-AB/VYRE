@@ -45,6 +45,13 @@ test "web pages can't read the file with the secret" {
     assert plugin_adapted(m,"x",["a.js",KEY_FILE])==m
 }
 fn shown(l:Listed) -> str { let names=names_of(l); let more=l.more; "$names+$more" }
+test "the pages that a web page can lead to are known" {
+    let list=[Extra { slug:"a", id:"abc", open:plugin_opens("{\"web_accessible_resources\":[{\"resources\":[\"ute.html\",\"/bild/*\"]},{\"resources\":[\"s?da.html\"]}]}") },Extra { slug:"b", own:"def" }]
+    for path in ["ute.html","ute.html?a=1#b","UTE.html","bild/a/b.html","sida.html","in%6ee.html","ute.html#inne.html"] { assert plugin_open(list,"chrome-extension://abc/$path") }
+    for path in ["inne.html","inne.html?ute.html","inne.html#/bild/x","","bild","en/ute.html"] { assert !plugin_open(list,"chrome-extension://abc/$path") }
+    assert !plugin_open(list,"chrome-extension://def/ute.html") && plugin_open(list,"chrome-extension://invalid/") && plugin_open([],"chrome-extension://abc/inne.html")
+    assert plugin_opens("skräp").is_empty() && !plugin_open(list,"chrome-extension://abc")
+}
 const EVERYWHERE: str = "Det kan läsa och ändra det du ser på alla webbplatser."
 const SOMEWHERE: str = "Det kan läsa och ändra det du ser på vissa webbplatser."
 test "the user is told what an extension can read" {

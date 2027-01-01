@@ -81,6 +81,7 @@ fn describe_extra(mut b:Browser,k:u64) needs { Sys } {
     b.extras[k].name=plugin_name(folder,json)
     if b.extras[k].name.is_empty() { b.extras[k].name=b.extras[k].slug.clone() }
     b.extras[k].popup=p.popup.clone()
+    b.extras[k].open=plugin_opens(json)
     b.extras[k].own=own_id(json,b.extras[k].slug)
     if b.extras[k].icon!=0 { let _=Sys.plus_drop_image(b.extras[k].icon); b.extras[k].icon=0 }
     if p.icon.is_empty() { return }
