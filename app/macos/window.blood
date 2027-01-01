@@ -210,7 +210,7 @@ fn win_helper_class() needs { Sys } {
     for name in [
         "windowDidResize:","windowDidMove:","windowDidBecomeKey:","windowDidResignKey:","windowDidMiniaturize:","windowDidDeminiaturize:","windowDidChangeBackingProperties:",
         "windowWillEnterFullScreen:","windowDidEnterFullScreen:","windowWillExitFullScreen:","windowDidExitFullScreen:","windowDidFailToEnterFullScreen:","windowDidFailToExitFullScreen:",
-        "controlTextDidChange:","controlTextDidEndEditing:","vyreSize:","vyreFollow:","vyreTurn:","vyreLeft:","vyreTyped:","vyreTheme:","vyreOpen:","vyreDraw:","vyreStop:","menuSetup:","menuFull:"
+        "controlTextDidChange:","controlTextDidEndEditing:","vyreSize:","vyreFollow:","vyreTurn:","vyreLeft:","vyreTyped:","vyreTheme:","vyreOpen:","vyreDraw:","vyreStop:","vyreNote:","vyreNoted:","menuSetup:","menuFull:"
     ] { win_method(k,name,"v@:@",Sys.notice_entry().raw()) }
     win_method(k,"observeValueForKeyPath:ofObject:change:context:","v@:@@@^v",Sys.notice_entry().raw())
     let question=Sys.question_entry().raw()
@@ -486,6 +486,8 @@ fn win_notice(c:u64,name:str,what:u64) needs { Sys } {
     let view=get64(c+HWND)
     let edit=get64(c+EDIT)
     if name=="vyreDraw:" { let _=win_call(what,"setNeedsDisplay:",1); return }
+    if name=="vyreNote:" { web_note(c,what); return }
+    if name=="vyreNoted:" { if get64(c+WEB_NOTE)==what { web_note_end(c) }; return }
     // The logic would not hear it now.
     if name.starts_with("vyre") && win_busy(c) { win_later(c,name,what,0.1); return }
     if name=="windowDidResize:" { win_lights(c); let _=window_event(c,view,5,0,0) }

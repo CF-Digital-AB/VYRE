@@ -118,6 +118,9 @@ fn web_event(c:u64,kind:u64,tab:u64,what:u64=0,more:u64=0,held:u64=0) -> bool ne
     report(c,Event { source:FROM_WEB, a:kind+tab*256, b:more, c:what, d:0, held })
 }
 
+// The address of the page that has arrived, as it was when the event was sent.
+fn web_arrived(_c:u64,_view:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+
 fn run(mut b:Browser) needs { Sys } {
     let c=b.core
     if b.testing {
@@ -285,11 +288,23 @@ fn asking(b:Browser,i:u64) -> str { if i!=b.current || !b.tabs[i].shown || own_p
 // asks, "?" when that part has none, or "" when the engine does not tell. Another
 // site inside the page must not get a yes that was meant for the page itself.
 fn wish_text(b:Browser,host:str,from:str,thing:str) -> str {
-    if from=="?" { return fill(tr(b,"Vill du låta en okänd sida använda %1? Den är inbäddad på %2."),[thing.clone(),host.clone()]) }
-    if !from.is_empty() && from!=host { return fill(tr(b,"Vill du låta %1 använda %2? Innehållet är inbäddat på %3."),[from.clone(),thing.clone(),host.clone()]) }
-    fill(tr(b,"Vill du låta %1 använda %2?"),[host.clone(),thing.clone()])
+    if from=="?" { return fill(tr(b,"Vill du låta en okänd sida använda %1? Den är inbäddad på %2."),[thing.clone(),loose(host)]) }
+    if !from.is_empty() && from!=host { return fill(tr(b,"Vill du låta %1 använda %2? Innehållet är inbäddat på %3."),[loose(from),thing.clone(),loose(host)]) }
+    fill(tr(b,"Vill du låta %1 använda %2?"),[loose(host),thing.clone()])
 }
-// Asks before a page may use the camera and the like, or save many files.
+// The same about files. `from` is who sends them, see sender in deeds.blood.
+fn files_text(b:Browser,host:str,from:str) -> str {
+    if from=="?" { return fill(tr(b,"Vill du låta en okänd sida spara fler filer? Den är inbäddad på %1."),[loose(host)]) }
+    if from!=host { return fill(tr(b,"Vill du låta %1 spara fler filer? Innehållet är inbäddat på %2."),[loose(from),loose(host)]) }
+    fill(tr(b,"Vill du låta %1 spara fler filer?"),[loose(host)])
+}
+// A name for a box with a question. A line can break after each full stop in it,
+// so that the end of a long name is never outside the box. It is only for the
+// eye: the mark is a character of its own, and no name with it is compared.
+fn loose(host:str) -> str { host.replace(".",".\u{200B}") }
+// Asks before a page may use the camera and the like, or save many files. Time
+// passes while the question is shown, and the tab can have another page when the
+// answer comes. The answer is for the page that asked and for no other.
 fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
     let c=b.core
     let host=asking(b,i)
@@ -297,17 +312,24 @@ fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
     let deeds=deeds_of(c,b.tabs[i].view)
     if e.b==SAVES {
         let tab=b.tabs[i].id
-        // One answer is for all files that wait.
-        if save_first(c,tab)==0 { return }
-        let yes=asks && sure(b,fill(tr(b,"Vill du låta %1 spara fler filer?"),[host]),"VYRE")
-        if asks && deeds!=0 { put32(deeds+(if yes {DEED_MANY} else {DEED_ENOUGH}),1) }
-        save_told(c,tab,yes)
+        // One answer is for all files that wait from the same site.
+        let first=save_first(c,tab)
+        if first==0 { return }
+        let turn=get32(first+LATE_TURN)
+        let from=text_at(get64(first+LATE_FROM))
+        if from.is_empty() || !deed_same(deeds,turn) { asks=false }
+        let yes=asks && sure(b,files_text(b,host,from),"VYRE")
+        if asks && deed_same(deeds,turn) { if yes { deed_allow(deeds,from) } else { put32(deeds+DEED_ENOUGH,1) } }
+        // A no is for everything that the page wants to save.
+        save_told(c,tab,yes,turn,if yes {from} else {""})
         return
     }
     let what=permission_kind(e.c)
+    let turn=permission_turn(e.c)
     let thing=if what==1 {"kameran eller mikrofonen"} else if what==2 {"skärmen"} else if what==3 {"din plats"} else if what==4 {"aviseringar"} else if what==5 {"skyddad uppspelning"} else {""}
-    if thing.is_empty() || deed_denied(deeds,what) { asks=false }
+    if thing.is_empty() || !deed_same(deeds,turn) || deed_denied(deeds,what) { asks=false }
     let yes=asks && sure(b,wish_text(b,host,permission_from(e.c),tr(b,thing)),"VYRE")
+    if !deed_same(deeds,turn) { asks=false; yes=false }
     // Without a question nobody has said no.
     if asks && !yes { deed_deny(deeds,what) }
     permission_answer(e.c,yes)

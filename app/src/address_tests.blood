@@ -33,6 +33,10 @@ test "the host is found even when the address tries to hide it" {
     assert host_of("https://EXEMPEL.se:8443/a")=="exempel.se"
     assert host_of("https://a.se?x=https://b.se/")=="a.se"
     assert host_of("about:blank")==""
+    assert host_of("http://[::1]:8080/a")=="[::1]"
+    assert host_of("http://[::1]/")=="[::1]"
+    assert host_of("http://[::1")=="[::1"
+    assert authority("http://[::1]:8080/a")=="[::1]:8080"
 }
 test "the engine goes where it was asked to go" {
     assert goes_to("https://bank.example/%C3%A5","http://Bank.example/å") && goes_to("https://xn--rksmrgs-5wao1o.example/","https://räksmörgås.example/") && goes_to("file:///C:/a%20b.html","file:///C:/a b.html")

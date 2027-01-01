@@ -2,17 +2,26 @@ namespace vyre
 
 // What a page may do because of the user, on Linux and macOS. Neither engine
 // counts the files that a page saves or remembers what the user said no to, so
-// that is kept here. Every page has a small block for it, five whole numbers.
-const DEED_LEFT: u64 = 0      // files that it may save without a question
-const DEED_MANY: u64 = 4      // the user lets it save as many as it likes
-const DEED_ENOUGH: u64 = 8    // the user has said no to more files
-const DEED_DENIED: u64 = 12   // a bit for every kind of thing that got a no
-const DEED_GOES: u64 = 16     // the user is on the way to another page
-const DEED_SIZE: u64 = 24
+// that is kept here. Every place for a page has a small block for it, which is
+// emptied with deed_end.
+const DEED_MANY: u64 = 0      // the sites that the user lets send as many files as they like
+const DEED_LEFT: u64 = 8      // files that the page may save without a question
+const DEED_ENOUGH: u64 = 12   // the user has said no to more files
+const DEED_DENIED: u64 = 16   // a bit for every kind of thing that got a no
+const DEED_GOES: u64 = 20     // the user is on the way to another page
+const DEED_TURN: u64 = 24     // counts the pages, so that an answer stays with the one that asked
+const DEED_SIZE: u64 = 28
 
 const SAVES: u64 = 1             // the question is about files, and not about what permission_kind knows
 const DEED_LOST: u64 = KIT+480   // the block of files whose page is gone
-const DEED_LIST: u64 = KIT+504   // files that wait for the user: next, tab, three things for the engine
+const DEED_LIST: u64 = KIT+512   // files that wait for the user, see LATE below
+// A file that waits: next, tab, three things for the engine, and who it is from.
+const LATE_TAB: u64 = 8
+const LATE_X: u64 = 16
+const LATE_Y: u64 = 24
+const LATE_Z: u64 = 32
+const LATE_FROM: u64 = 40
+const LATE_TURN: u64 = 48
 
 // Something was pressed in the window of VYRE while the page was shown. A file
 // can take its time, so another press or two may come before it.
@@ -33,9 +42,19 @@ fn deed_go(p:u64) needs { Sys } {
     deed_goes(p)
 }
 fn deed_goes(p:u64) needs { Sys } { if p!=0 { put32(p+DEED_GOES,1) } }
+// What was asked before this no longer concerns the page that is shown.
+fn deed_turn(p:u64) needs { Sys } {
+    deed_end(p)
+    put32(p+DEED_TURN,(get32(p+DEED_TURN)+1)%1000000000)
+}
+fn deed_same(p:u64,turn:i32) -> bool needs { Sys } { p!=0 && get32(p+DEED_TURN)==turn }
+fn deed_end(p:u64) needs { Sys } {
+    raw_drop(get64(p+DEED_MANY))
+    put64(p+DEED_MANY,0)
+}
 // The next page is here. A page that loads itself again keeps its answers.
 fn deed_come(p:u64) needs { Sys } {
-    put32(p+DEED_MANY,0)
+    deed_turn(p)
     if get32(p+DEED_GOES)!=0 { put32(p+DEED_DENIED,0); put32(p+DEED_ENOUGH,0) }
     put32(p+DEED_GOES,0)
 }
@@ -44,41 +63,67 @@ fn deed_none(p:u64) needs { Sys } { if p!=0 { put32(p+DEED_LEFT,0) } }
 fn deed_deny(p:u64,kind:i32) needs { Sys } { if p!=0 && kind>0 { put32(p+DEED_DENIED,get32(p+DEED_DENIED)|(1<<kind)) } }
 fn deed_denied(p:u64,kind:i32) -> bool needs { Sys } { p!=0 && get32(p+DEED_DENIED)&(1<<kind)!=0 }
 
+// Who sends a file: the host of the address that it comes from, "?" when a part
+// of the page without a name has made it, and the page itself when the address
+// does not tell. Other addresses can have the name of a site in their text.
+fn sender(url:str,page:str) -> str {
+    let scheme=scheme_of(url)
+    if scheme!="http" && scheme!="https" && scheme!="blob" { return page.clone() }
+    let host=host_of(url)
+    if host.is_empty() {"?"} else {host}
+}
+// A yes is for one site. Each has a line of its own in the list, and a name
+// has neither = nor the end of a line in it.
+fn deed_allow(p:u64,from:str) needs { Sys } {
+    let list=text_at(get64(p+DEED_MANY))
+    list.push("=$from\n")
+    raw_drop(get64(p+DEED_MANY))
+    put64(p+DEED_MANY,raw_text(list))
+}
+fn deed_allows(p:u64,from:str) -> bool needs { Sys } { text_at(get64(p+DEED_MANY)).contains("=$from\n") }
 // 1 the page may save the file, 0 it may not, 2 the user decides. Only the page
 // that is shown gets to ask.
-fn deed_save(p:u64,seen:bool) -> i32 needs { Sys } {
+fn deed_save(p:u64,seen:bool,from:str) -> i32 needs { Sys } {
     let left=get32(p+DEED_LEFT)
     if left>0 { put32(p+DEED_LEFT,left-1); return 1 }
-    if get32(p+DEED_MANY)!=0 {1} else if !seen || get32(p+DEED_ENOUGH)!=0 {0} else {2}
+    if deed_allows(p,from) {1} else if !seen || get32(p+DEED_ENOUGH)!=0 {0} else {2}
 }
-fn save_later(c:u64,tab:u64,x:u64,y:u64,z:u64) needs { Sys } {
-    let p=raw_new(40)
-    put64(p+8,tab)
-    put64(p+16,x)
-    put64(p+24,y)
-    put64(p+32,z)
+fn save_later(c:u64,tab:u64,from:str,turn:i32,x:u64,y:u64,z:u64) needs { Sys } {
+    save_add(c,tab,from,turn,x,y,z)
+    let _=web_event(c,ON_PERMISSION,tab,0,SAVES)
+}
+fn save_add(c:u64,tab:u64,from:str,turn:i32,x:u64,y:u64,z:u64) needs { Sys } {
+    let p=raw_new(56)
+    put64(p+LATE_TAB,tab)
+    put64(p+LATE_X,x)
+    put64(p+LATE_Y,y)
+    put64(p+LATE_Z,z)
+    put64(p+LATE_FROM,raw_text(from))
+    put32(p+LATE_TURN,turn)
     let last=c+DEED_LIST
     while get64(last)!=0 { last=get64(last) }
     put64(last,p)
-    let _=web_event(c,ON_PERMISSION,tab,0,SAVES)
 }
-fn save_first(c:u64,tab:u64) -> u64 needs { Sys } {
+// The first file that waits: of a tab, of one page in it, or for one page from
+// one site.
+fn save_first(c:u64,tab:u64,turn:i32= -1,from:str="") -> u64 needs { Sys } {
     let p=get64(c+DEED_LIST)
-    while p!=0 && get64(p+8)!=tab { p=get64(p) }
+    while p!=0 && !(get64(p+LATE_TAB)==tab && (turn<0 || get32(p+LATE_TURN)==turn) && (from.is_empty() || text_at(get64(p+LATE_FROM))==from)) { p=get64(p) }
     p
 }
-// The answer is for all the files of the page that wait. The engine may tell
-// about the next one meanwhile, so the list is read again every time.
-fn save_told(c:u64,tab:u64,yes:bool) needs { Sys } {
+// The answer is for all those that wait. The engine may tell about the next one
+// meanwhile, so the list is read again every time.
+fn save_told(c:u64,tab:u64,yes:bool,turn:i32= -1,from:str="") needs { Sys } {
     while true {
-        let p=save_first(c,tab)
+        let p=save_first(c,tab,turn,from)
         if p==0 { return }
         let at=c+DEED_LIST
         while get64(at)!=p { at=get64(at) }
         put64(at,get64(p))
-        let x=get64(p+16)
-        let y=get64(p+24)
-        let z=get64(p+32)
+        let x=get64(p+LATE_X)
+        let y=get64(p+LATE_Y)
+        let z=get64(p+LATE_Z)
+        raw_drop(get64(p+LATE_FROM))
         raw_drop(p)
         save_answer(c,x,y,z,yes)
     }

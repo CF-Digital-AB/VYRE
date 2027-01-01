@@ -9,24 +9,24 @@ fn deed_block() -> u64 needs { Sys } {
 test "a page saves one file, and is asked about the next" {
     provide { Sys } {
         let p=deed_block()
-        assert deed_save(p,true)==1
-        assert deed_save(p,true)==2
-        assert deed_save(p,false)==0
+        assert deed_save(p,true,"a.se")==1
+        assert deed_save(p,true,"a.se")==2
+        assert deed_save(p,false,"a.se")==0
         raw_drop(p)
     }
 }
 test "every press is good for one file, but they are not saved up" {
     provide { Sys } {
         let p=deed_block()
-        assert deed_save(p,true)==1
+        assert deed_save(p,true,"a.se")==1
         deed_press(p)
         // It may have been hidden before the file came.
-        assert deed_save(p,false)==1
-        assert deed_save(p,true)==2
+        assert deed_save(p,false,"a.se")==1
+        assert deed_save(p,true,"a.se")==2
         for _ in 0..9 { deed_press(p) }
-        assert deed_save(p,true)==1
-        assert deed_save(p,true)==1
-        assert deed_save(p,true)==2
+        assert deed_save(p,true,"a.se")==1
+        assert deed_save(p,true,"a.se")==1
+        assert deed_save(p,true,"a.se")==2
         raw_drop(p)
     }
 }
@@ -34,39 +34,95 @@ test "a page that loads itself again gets nothing new" {
     provide { Sys } {
         let p=deed_block()
         deed_come(p)
-        assert deed_save(p,true)==1
+        assert deed_save(p,true,"a.se")==1
         put32(p+DEED_ENOUGH,1)
         deed_deny(p,3)
         deed_come(p)
-        assert deed_save(p,true)==0
+        assert deed_save(p,true,"a.se")==0
         assert deed_denied(p,3)
         assert !deed_denied(p,1)
         deed_go(p)
         deed_come(p)
         assert !deed_denied(p,3)
-        assert deed_save(p,true)==1
-        assert deed_save(p,true)==2
+        assert deed_save(p,true,"a.se")==1
+        assert deed_save(p,true,"a.se")==2
         raw_drop(p)
     }
 }
 test "a yes to many files is for one page" {
     provide { Sys } {
         let p=deed_block()
-        assert deed_save(p,true)==1
-        put32(p+DEED_MANY,1)
-        assert deed_save(p,true)==1
-        assert deed_save(p,false)==1
+        assert deed_save(p,true,"a.se")==1
+        deed_allow(p,"a.se")
+        assert deed_save(p,true,"a.se")==1
+        assert deed_save(p,false,"a.se")==1
         deed_come(p)
-        assert deed_save(p,true)==2
+        assert deed_save(p,true,"a.se")==2
         raw_drop(p)
+    }
+}
+test "a yes to many files is for one site" {
+    provide { Sys } {
+        let p=deed_block()
+        assert deed_save(p,true,"a.se")==1
+        deed_allow(p,"cdn.a.se")
+        assert deed_save(p,true,"cdn.a.se")==1
+        for other in ["a.se","b.se","?",""] { assert deed_save(p,true,other)==2 }
+        deed_allow(p,"a.se")
+        assert deed_save(p,true,"a.se")==1
+        assert deed_save(p,true,"cdn.a.se")==1
+        deed_end(p)
+        assert deed_save(p,true,"a.se")==2
+        raw_drop(p)
+    }
+}
+test "an answer is for the page that asked, and not for the next one" {
+    provide { Sys } {
+        let p=deed_block()
+        let asked=get32(p+DEED_TURN)
+        assert deed_same(p,asked)
+        deed_come(p)
+        assert !deed_same(p,asked)
+        let second=get32(p+DEED_TURN)
+        // An error page is not the page that was there either.
+        deed_turn(p)
+        assert !deed_same(p,second)
+        assert !deed_same(0,0)
+        raw_drop(p)
+    }
+}
+test "a file is from the site that sends it" {
+    assert sender("https://files.b.se/x.zip","a.se")=="files.b.se"
+    assert sender("http://a.se:8080/x","a.se")=="a.se"
+    assert sender("blob:https://b.se/0d3e","a.se")=="b.se"
+    assert sender("blob:null/0d3e","a.se")=="?"
+    // The name in the text of an address is not where the file comes from.
+    assert sender("data:text/plain,https://bank.se/","a.se")=="a.se"
+    assert sender("","a.se")=="a.se"
+}
+test "files that wait are told apart by page and by site" {
+    provide { Sys } {
+        let c=raw_new(CORE_SIZE)
+        save_add(c,7,"a.se",1,0,0,0)
+        save_add(c,7,"b.se",1,0,0,0)
+        save_add(c,7,"a.se",2,0,0,0)
+        save_add(c,8,"a.se",1,0,0,0)
+        let first=save_first(c,7)
+        assert get32(first+LATE_TURN)==1 && text_at(get64(first+LATE_FROM))=="a.se"
+        assert text_at(get64(save_first(c,7,1,"b.se")+LATE_FROM))=="b.se"
+        assert get32(save_first(c,7,2)+LATE_TURN)==2
+        assert save_first(c,7,2,"b.se")==0
+        assert save_first(c,9)==0
+        assert get64(save_first(c,8)+LATE_TAB)==8
+        raw_drop(c)
     }
 }
 test "a page that came without a click saves nothing by itself" {
     provide { Sys } {
         let p=deed_block()
         deed_none(p)
-        assert deed_save(p,true)==2
-        assert deed_save(p,false)==0
+        assert deed_save(p,true,"a.se")==2
+        assert deed_save(p,false,"a.se")==0
         raw_drop(p)
     }
 }
@@ -94,8 +150,20 @@ test "a question has the whole name of the site, and only the page that is shown
 }
 test "a question names the site inside the page that asks, and the page around it" {
     let b=Browser { core:0, shield:Shield { rules:Map.new() }, words:words_for("en") }
-    assert wish_text(b,"someone.github.io","","the screen")=="Do you want to let someone.github.io use the screen?"
-    assert wish_text(b,"someone.github.io","someone.github.io","the screen")=="Do you want to let someone.github.io use the screen?"
-    assert wish_text(b,"someone.github.io","other.github.io","the screen")=="Do you want to let other.github.io use the screen? It is embedded on someone.github.io."
-    assert wish_text(b,"someone.github.io","?","the screen")=="Do you want to let an unknown page use the screen? It is embedded on someone.github.io."
+    assert wish_text(b,"someone.github.io","","the screen")=="Do you want to let someone.\u{200B}github.\u{200B}io use the screen?"
+    assert wish_text(b,"someone.github.io","someone.github.io","the screen")=="Do you want to let someone.\u{200B}github.\u{200B}io use the screen?"
+    assert wish_text(b,"someone.github.io","other.github.io","the screen")=="Do you want to let other.\u{200B}github.\u{200B}io use the screen? It is embedded on someone.\u{200B}github.\u{200B}io."
+    assert wish_text(b,"someone.github.io","?","the screen")=="Do you want to let an unknown page use the screen? It is embedded on someone.\u{200B}github.\u{200B}io."
+}
+test "a question about files names who sends them, and the page around" {
+    let b=Browser { core:0, shield:Shield { rules:Map.new() }, words:words_for("en") }
+    assert files_text(b,"a.se","a.se")=="Do you want to let a.\u{200B}se save more files?"
+    assert files_text(b,"a.se","b.se")=="Do you want to let b.\u{200B}se save more files? It is embedded on a.\u{200B}se."
+    assert files_text(b,"a.se","?")=="Do you want to let an unknown page save more files? It is embedded on a.\u{200B}se."
+}
+test "a long name can break in a question, and is the same name as before" {
+    let host="login.bank.example.someone.github.io"
+    assert loose(host)=="login.\u{200B}bank.\u{200B}example.\u{200B}someone.\u{200B}github.\u{200B}io"
+    assert loose(host).replace("\u{200B}","")==host
+    assert loose("localhost")=="localhost"
 }
