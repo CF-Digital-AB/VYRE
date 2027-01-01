@@ -1,0 +1,14 @@
+# The actions are pinned to full commit ids, and GitHub sends no security alerts for such pins. This is how a fix gets
+# noticed. Each update is a pull request that a person has to read. A new version waits a week, since a harmful one is
+# often found within days.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

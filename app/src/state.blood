@@ -5,9 +5,14 @@ const QUIET: u64 = 120000
 
 struct Tab {
     id:u64
-    url:str
+    url:str               // the page that is shown, or the one to open when there is none
     title:str=""
     life:Life=.Away
+    shown:bool=false      // the engine has said that `url` is what it shows
+    wanted:str=""         // asked for while something else is still shown
+    trip:u64=0            // the engine's number for the way to the next page
+    broken:bool=false     // the engine shows its own error page
+    warned:bool=false     // told about a stopped window on this page
     controller:u64=0
     view:u64=0
     loading:bool=false
@@ -100,6 +105,8 @@ struct Browser {
     environment:u64=0
     starting:bool=false
     engine_failed:bool=false
+    engine:str=""         // its name and version, when it says so
+    engine_note:str=""    // what the user should know about it
     patterns:Vec<u64> =[]
     orphans:Vec<Orphan> =[]
     script:u64=0
@@ -136,6 +143,7 @@ struct Browser {
     fresh:Vec<Visit> =[]
     closed:Vec<Kept> =[]
     notice:str=""
+    doubted:Vec<str> =[]  // hosts whose certificate was wrong since VYRE started
     notice_until:u64=0
     page_full:bool=false
     window_full:bool=false
@@ -149,6 +157,7 @@ struct Browser {
     most:u64=200          // how many visits it shows
     focus:i64=-1          // what the keyboard has chosen on it
     forgetting:bool=false // the engine still has to forget what it has visited
+    forgotten:Vec<str> =[] // cleared addresses that a page may still have a way back to
     wiping:bool=false     // web data is to be cleared when a page is ready
     changed:bool=false
     changed_at:u64=0
@@ -201,16 +210,24 @@ fn look(b:Browser,i:u64,now:u64) -> Look {
 fn tr(b:Browser,s:str) -> str { say(b.words,s) }
 // VYRE's own pages follow the language. Other pages have names of their own.
 fn title_of(b:Browser,t:Tab) -> str { if own_page(t.url) {tr(b,short_name(t.url))} else {t.title.clone()} }
+// Where the tab is on its way, or where it is.
+fn aim_of(t:Tab) -> str { if t.wanted.is_empty() {t.url.clone()} else {t.wanted.clone()} }
+// True when nothing that a page has written can be on the screen. A window that
+// another page opened starts out as about:blank, and that page can write in it.
+fn still_blank(t:Tab) -> bool { own_page(t.url) || !t.shown && t.url!="about:blank" }
+// The lock says that the page came from the site in the address over a
+// connection that nobody else could change.
+fn locked(b:Browser,t:Tab) -> bool { t.shown && !t.broken && secure(t.url) && !b.doubted.contains(host_of(t.url)) }
 fn can_back(t:Tab) -> bool { t.can_back || !t.before.is_empty() }
 fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
-fn site_paused(b:Browser,url:str) -> bool { b.settings.paused.contains(site_of(host_of(url))) }
+fn site_paused(b:Browser,url:str) -> bool { !b.settings.paused.is_empty() && b.settings.paused.contains(pause_name(host_of(url))) }
 fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
 
 // The whole way to a tab as one list, for saving and for putting it away.
 fn full_trail(t:Tab) -> Trail { whole_trail(t.before,if t.life==.Away {Trail {}} else {t.seen.clone()},t.after,t.url) }
 fn keep_tab(t:Tab) -> Kept {
     let trail=full_trail(t)
-    Kept { url:t.url.clone(), title:t.title.clone(), scroll:t.scroll, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
+    Kept { url:if t.shown {t.url.clone()} else {aim_of(t)}, title:t.title.clone(), scroll:t.scroll, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
 }
 fn wake_tab(mut b:Browser,k:Kept) -> Tab {
     let t=new_tab(mut b,k.url)

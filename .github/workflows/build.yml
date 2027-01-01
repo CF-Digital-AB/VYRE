@@ -85,6 +85,8 @@ jobs:
             suites: names:meny names:smal names:vanster stuck
           - part: pages
             suites: past:rensa past:sida past:sprak settings:sida
+          - part: safety
+            suites: spoof pause guard:krasch guard:utifran past:flikar plugin plugin_add
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -318,3 +320,31 @@ jobs:
           path: build/android-test/*.png
           if-no-files-found: ignore
           retention-days: 14
+
+  # GitHub signs a statement that says which commit the packages were built from. Only this job has the right to ask
+  # for one, and it runs nothing from the repository or the packages. Pull requests and forks never get here.
+  attest:
+    name: Say where the packages come from
+    needs: [portable, windows, windows-suites, linux, macos]
+    if: github.repository == 'CF-Digital-AB/VYRE' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: VYRE-*
+          path: packages
+          merge-multiple: true
+      # The official Windows files are put together elsewhere around this very program, so it gets a statement of its own.
+      - name: Take out the Windows program
+        run: unzip -j packages/VYRE-*-windows-x64-developer.zip VYRE/VYRE.exe -d program
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            program/VYRE.exe
+            packages/*.zip
+            packages/*.exe
+            packages/*.tar.gz

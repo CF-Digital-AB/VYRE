@@ -1,0 +1,16 @@
+name: Question or something else
+description: You wonder about something, or nothing else here fits
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know or say?
+      description: Everything here is public. Leave out passwords and personal details.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and VYRE release, if it matters
+      placeholder: Windows 11, v0.10.0-rc.2

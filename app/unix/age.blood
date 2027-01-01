@@ -1,0 +1,36 @@
+namespace vyre
+
+// How old the web engine is. On Linux and macOS it belongs to the system, so
+// VYRE cannot renew it, only tell the user.
+
+// WebKit's own number and the Safari that came with it, oldest first. New ones
+// are in browsers/safari.json at github.com/mdn/browser-compat-data.
+const SAFARIS: str = "619.1 18.0,619.2 18.1,620.1 18.2,620.2 18.3,621.1 18.4,621.2 18.5,621.3 18.6,622.1 26.0,622.2 26.1,623.1 26.2,623.2 26.3,624.1 26.4,624.2 26.5,624.4 26.6,625.1 27.0,625.2 27.2,626.1 27.3"
+
+// "20621.3.11.11.4" is 621.3. What comes before the last three figures of the
+// first number tells the macOS it was made for. "" when it is something else.
+fn webkit_number(build:str) -> str {
+    let parts=build.split(".")
+    if parts.len()<2 || !all_digits(parts[0]) || !all_digits(parts[1]) || parts[0].len()<4 || parts[0].len()>9 { return "" }
+    let first=number(parts[0])%1000
+    let second=number(parts[1])
+    "$first.$second"
+}
+// Safari gets its engine by itself, also on a macOS that keeps the old one.
+fn webkit_behind(engine:str,safari:str) -> bool {
+    let ours=webkit_number(engine)
+    let theirs=webkit_number(safari)
+    !ours.is_empty() && !theirs.is_empty() && newer(theirs,ours)
+}
+// The Safari that sites are told about. It must not be newer than the engine,
+// or they use what is not there and think that old faults are mended.
+fn safari_like(engine:str,safari:str,version:str) -> str {
+    let ours=webkit_number(engine)
+    if !webkit_number(safari).is_empty() && !ours.is_empty() && !webkit_behind(engine,safari) && version.len()<12 && safe_version(version)==version { return version.clone() }
+    let like=""
+    for pair in SAFARIS.split(",") {
+        let p=pair.split(" ")
+        if like.is_empty() || !ours.is_empty() && !newer(p[0],ours) { like=p[1].clone() }
+    }
+    like
+}

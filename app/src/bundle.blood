@@ -124,7 +124,7 @@ fn folders_in(paths:[str]) -> Vec<str> {
 // follows is one address, whatever it looks like, so a link can never give VYRE
 // any other order.
 const FROM_LINK: str = "--adress"
-struct Order { remove:bool=false, quiet:bool=false, desktop:bool=false, wipe:bool=false, unpack:str="" }
+struct Order { remove:bool=false, quiet:bool=false, desktop:bool=false, wipe:bool=false, older:bool=false, unpack:str="" }
 fn read_order(args:[str]) -> Order {
     let o=Order {}
     if args.len()>0 && args[0]==FROM_LINK { return o }
@@ -136,10 +136,22 @@ fn read_order(args:[str]) -> Order {
         else if a=="--tyst" { o.quiet=true }
         else if a=="--skrivbord" { o.desktop=true }
         else if a=="--ta-bort-profil" { o.wipe=true }
+        else if a=="--aldre" { o.older=true }
         else if a=="--packa-upp" && i<args.len() { o.unpack=args[i].clone(); i=i+1 }
     }
     o
 }
+// True when `before`, which is installed, is newer than `now`. Both are written
+// as 0.10.0 rc.3. The finished version comes after all of its candidates.
+fn goes_back(before:str,now:str) -> bool {
+    let a=field(before.split(" "),0)
+    let b=field(now.split(" "),0)
+    if newer(a,b) || newer(b,a) { return newer(a,b) }
+    // The first two candidates for 0.10.0 did not say that they were.
+    if before=="0.10.0" { return false }
+    candidate_number(before)>candidate_number(now)
+}
+fn candidate_number(version:str) -> u64 { let p=version.split(" rc."); if p.len()<2 {std.u64.MAX} else {number(p[1])} }
 fn link_command(exe:str) -> str { "\"$exe\" $FROM_LINK \"%1\"" }
 // The program that a command starts.
 fn command_program(command:str) -> str {

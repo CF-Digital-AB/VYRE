@@ -206,17 +206,17 @@ fn ending_at(host:str) -> u64 {
     }
     at
 }
+// A name longer than this is no server, and a page can make one of any length.
+const LONGEST_HOST: u64 = 254
+fn plain_host(host:str) -> bool { host.is_empty() || host.len()>LONGEST_HOST || host.starts_with("[") || is_ipv4(host) }
+// A full stop at the end is allowed. The engines see that as another host.
+fn undotted(host:str) -> str { if host.ends_with(".") {cut(host,0,host.len()-1)} else {host.clone()} }
 // The ending itself may have a page too, which says nothing about the sites below it.
-fn is_ending(host:str) -> bool { host.contains(".") && !host.starts_with("[") && !is_ipv4(host) && ending_at(host)==0 }
+fn is_ending(host:str) -> bool { !plain_host(host) && ending_at(undotted(host))==0 }
 // What one owner has: the ending and the name before it.
 fn site_of(host:str) -> str {
-    if host.starts_with("[") || is_ipv4(host) || !host.contains(".") { return host.clone() }
-    // A full stop at the end is allowed. The engines see that as another host.
-    if host.ends_with(".") {
-        let site=site_of(cut(host,0,host.len()-1))
-        return "$site."
-    }
-    let at=ending_at(host)
+    if plain_host(host) { return host.clone() }
+    let at=ending_at(undotted(host))
     if at<2 { return host.clone() }
     let b:[u8]=host
     let from=at-1
@@ -224,8 +224,41 @@ fn site_of(host:str) -> str {
     cut(host,from,host.len())
 }
 
+// Shield is paused by name. That is the site, except where others have sites
+// below it: "linode.com" and "www.linode.com" go together, "x.linode.com" may
+// be anybody's and is paused by itself.
+fn pause_name(host:str) -> str {
+    let site=site_of(host)
+    if host==site || !listed(SUFFIXES_UNDER,undotted(site)) || host=="www.$site" { site } else { host.clone() }
+}
+// True when the pause does not reach the names below this one.
+fn pause_alone(name:str) -> bool { plain_host(name) || is_ending(name) || listed(SUFFIXES_UNDER,undotted(site_of(name))) }
+// The names that a pause with an end like that applies to.
+fn pause_hosts(name:str) -> Vec<str> { if site_of("www.$name")==name {[name.clone(),"www.$name"]} else {[name.clone()]} }
+// Names with other characters lead nowhere, and they would end up in a script.
+fn can_pause(url:str) -> bool {
+    let host=host_of(url)
+    if !is_web(url) || host.is_empty() || host.len()>LONGEST_HOST { return false }
+    let b:[u8]=host
+    for c in b { if !std.text.is_ascii_alnum(c) && c!=45 && c!=46 && c!=95 { return false } }
+    true
+}
+
 // Shown when the address field is not being edited.
-fn display(url:str) -> str {
+// A name before the host can be made to look like one: https://bank.se@evil.se
+fn without_user(url:str) -> str {
+    let from=(url.find("://") ?? 0)+3
+    let b:[u8]=url
+    let at=from
+    for i in from..b.len() {
+        if b[i]==47 || b[i]==63 || b[i]==35 || b[i]==92 { break }
+        if b[i]==64 { at=i+1 }
+    }
+    if at==from {url.clone()} else {"${cut(url,0,from)}${cut(url,at,url.len())}"}
+}
+fn short_host(host:str) -> str { if host.starts_with("www.") {cut(host,4,host.len())} else {host.clone()} }
+fn display(address:str) -> str {
+    let url=if is_web(address) {without_user(address)} else {address.clone()}
     if url==START { return "" }
     let s=if url.starts_with("https://") { cut(url,8,url.len()) } else { url.clone() }
     let t=if s.starts_with("www.") { cut(s,4,s.len()) } else { s }
@@ -239,5 +272,5 @@ fn short_name(url:str) -> str {
     if url==PAST { return "Historik" }
     let h=host_of(url)
     if h.is_empty() { return url.clone() }
-    if h.starts_with("www.") { cut(h,4,h.len()) } else { h }
+    short_host(h)
 }

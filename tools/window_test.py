@@ -16,6 +16,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import signal
@@ -200,7 +201,7 @@ class Site:
             return
         self.seen.append(path)
         plain = path.split("?")[0]
-        if plain == "/ikon.png":
+        if plain in ("/ikon.png", "/egen.png"):
             to.reply(ci_report.write_png(16, 16, [b"\xe6\x56\x44" * 16] * 16, 2), "image/png")
         elif plain == "/fil":
             to.reply(FILE, "application/octet-stream", Content_Disposition='attachment; filename="rapport.bin"')
@@ -217,6 +218,7 @@ class Site:
             body = PAGES.get(plain, PLAIN % name)
             if plain == "/annons":
                 body += f'<script src="http://127.0.0.1:{self.port}/egen.js"></script><script src="/vanlig.js"></script>'
+                body += f'<link rel=icon sizes=32x32 href="http://127.0.0.1:{self.port}/egen.png">'
                 if self.known:
                     body += f'<script src="http://{KNOWN}:{self.port}/inbyggd.js"></script>'
             text = f"<!doctype html><meta charset=utf-8><title>{name}</title><link rel=icon href=/ikon.png>{STYLE}{RING % page.number}{body}"
@@ -549,6 +551,8 @@ class Test:
         self.system, self.program, self.folder = system, program, folder
         self.profile, self.downloads = folder / "profil", folder / "downloads"
         self.profile.mkdir()
+        # As if it was made by hand. VYRE closes it to others.
+        self.profile.chmod(0o755)
         self.downloads.mkdir()
         self.site = Site(folder)
         self.desk = X11() if system == "linux" else Mac()
@@ -773,6 +777,8 @@ def check_start(t):
     t.ok("the address on the command line opens", until(lambda: t.site.count("/ett"), 10))
     s = t.when(lambda s: s.now["title"] == "Ett" and not s.now["loading"], 10)
     t.ok("the page loads and its title arrives", s and s.now["life"] == "awake", "" if s else "\n" + str(t.state()))
+    mode = t.profile.stat().st_mode & 0o777
+    t.ok("only the user can look into the profile", mode == 0o700, oct(mode))
     name = until(lambda: (lambda n: n if "Ett" in n else "")(t.desk.name()), 2) or t.desk.name()
     t.ok("the window has the title of the page", "Ett" in name, name)
     t.ok("the icon of the page arrives", t.when(lambda s: s.now["icon"], 4))
@@ -789,6 +795,22 @@ def check_address(t):
     t.ok("a click opens the address field", t.when(lambda s: s.window["editing"], 3))
     t.write_address(f"127.0.0.1:{t.site.port}/tva")
     t.ok("an address that is typed opens", t.came("/tva"))
+
+
+def check_engine(t):
+    """Safari gets new versions of WebKit without macOS, and then the one that VYRE runs is older."""
+    agent = t.fresh("/ett").js("navigator.userAgent")
+    told = re.search(r"Version/([\d.]+) Safari/", agent)
+    if sys.platform != "darwin":
+        t.ok("sites are told a version", told, agent)
+        return
+    safari, engine = (plistlib.loads(Path(p).read_bytes()) for p in (
+        "/Applications/Safari.app/Contents/Info.plist", "/System/Library/Frameworks/WebKit.framework/Resources/Info.plist"))
+    numbers = [[int(n) for n in about["CFBundleVersion"].split(".")[:2]] for about in (safari, engine)]
+    version = safari["CFBundleShortVersionString"]
+    behind = numbers[1] < numbers[0]
+    t.ok("sites are told about a Safari that is no newer than the engine", told and (told[1] != version if behind else told[1] == version),
+         f"Safari {version} has {safari['CFBundleVersion']}, VYRE runs {engine['CFBundleVersion']} and says {agent}")
 
 
 def check_history(t):
@@ -883,8 +905,13 @@ def check_shield(t):
         t.ok("Shield stops a script from a server it knows", not site.count("/inbyggd.js"))
     else:
         print(f"     {KNOWN} does not lead to this computer, so Shield's own list is not tried")
+    if sys.platform == "darwin":
+        time.sleep(1)
+        t.ok("Shield stops the icon of a page too", not site.count("/egen.png"))
     t.do("pause")
     t.ok("a paused site gets everything", until(lambda: site.count("/egen.js") and (site.count("/inbyggd.js") or not site.known), 6))
+    if sys.platform == "darwin":
+        t.ok("a paused site gets its icon", until(lambda: site.count("/egen.png"), 4))
     before, own = site.count("/vanlig.js"), site.count("/egen.js")
     t.do("pause")
     again = until(lambda: site.count("/vanlig.js") > before, 6)
@@ -921,6 +948,17 @@ def check_download(t):
         there = until(lambda: path.is_file() and path.stat().st_size == len(FILE), 6)
         t.ok(f"the download {name} is in the folder that was chosen", there and path.read_bytes() == FILE,
              "" if there else str(sorted(p.name for p in t.downloads.iterdir())))
+    # The page may have one left from the way here. Nobody answers questions in a test, so the rest get a no.
+    page.js("for (let n = 0; n < 5; n++) { const f = document.createElement('iframe'); f.hidden = true; f.src = '/fil?' + n; document.body.append(f) }")
+    until(lambda: all(t.site.count(f"/fil?{n}") for n in range(5)), 5)
+    time.sleep(1)
+    saved = sorted(p.name for p in t.downloads.iterdir())
+    t.ok("a page does not save many files by itself", 2 <= len(saved) <= 3, ", ".join(saved))
+    t.hit_in(page, "#fil")
+    t.ok("a click saves a file again", until(lambda: len(list(t.downloads.iterdir())) == len(saved) + 1, 6))
+    if t.system == "macos":
+        bare = [p.name for p in t.downloads.iterdir() if subprocess.run(["xattr", "-p", "com.apple.quarantine", p], stdout=subprocess.DEVNULL).returncode]
+        t.ok("macOS knows that the files were downloaded", not bare, ", ".join(bare))
     s = t.when(lambda s: not s.now["downloads"], 3)
     t.ok("the page stays and no download is left open", s and s.now["url"].endswith("/ett"))
 
@@ -1102,9 +1140,17 @@ def check_restore(t):
 
 
 def check_private(t):
+    rules = t.profile / ("WebKitGTK/filters" if t.system == "linux" else "Shield")
+    before = {p.name for p in rules.rglob("*")}
     t.start("--privat", t.site.here + "/osynlig")
     t.ok("a private window opens", t.came("/osynlig", 10))
     t.shot("private")
+    # The rules of Shield have the names of the sites where it is paused.
+    t.do("pause")
+    t.ok("a private window loads the page again without Shield", until(lambda: t.site.count("/osynlig") > 1, 6))
+    time.sleep(1)
+    left = {p.name for p in rules.rglob("*")} - before
+    t.ok("a private window leaves no rules of its own", before and not left, " ".join(left) if before else f"nothing in {rules}")
     leave(t, True)
     found = [p.name for p in t.profile.glob("*.txt*") if p.is_file() and b"/osynlig" in p.read_bytes() and p.name not in ("state.txt", "lage.txt")]
     t.ok("a private window leaves no trace", not found, " ".join(found))
@@ -1135,7 +1181,7 @@ def check_output(t):
         t.ok("nothing is saved outside the profile", not out, " ".join(out[:5]))
 
 
-MIDDLE = (check_address, check_history, check_tabs, check_new_windows, check_download, check_menu, check_settings, check_form,
+MIDDLE = (check_address, check_engine, check_history, check_tabs, check_new_windows, check_download, check_menu, check_settings, check_form,
           check_shield, check_scroll_and_find, check_full_screen, check_hand_over, check_alert, check_folder, check_find_tab,
           check_redirect, check_size, check_certificate, check_memory)
 

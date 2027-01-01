@@ -31,6 +31,7 @@ fn handler_id(kind:u64) -> str {
     if kind==ON_EXTRAS { return "fce16a1c-f107-4601-8b75-fc4940ae25d0" }
     if kind==ON_EXTRA { return "df1aab27-82b9-4ab6-aae8-017a49398c14" }
     if kind==ON_EXTRA_GONE { return "8e41909a-9b18-4bb1-8cdf-930f467a50be" }
+    if kind==ON_NEWER { return "f9a2976e-d34e-44fc-adee-81b6b57ca914" }
     if kind==ON_EXTRA_SET { return "30c186ce-7fad-421f-a3bc-a8eaf071ddb8" }
     if kind==ON_FOCUS { return "05ea24bd-6452-4926-9014-4b82b498135d" }
     "e9710a06-1d1d-49b2-8234-226f35846ae5"
@@ -41,8 +42,15 @@ const SETTINGS: str = "cb56846c-4168-4d53-b04f-03b6d6796ff2"
 const ENVIRONMENT: str = "ee0eb9df-6f12-46ce-b53f-3f47b9c928e0"
 
 const ENGINE_HELP: str = "Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats."
+// WebView2 takes orders from these. One of them opens a port that gives every
+// page away, and another chooses which engine is run. The tests need them, and
+// have a folder of their own.
+const STEERING: str = "ADDITIONAL_BROWSER_ARGUMENTS BROWSER_EXECUTABLE_FOLDER USER_DATA_FOLDER CHANNEL_SEARCH_KIND RELEASE_CHANNELS PIPE_FOR_SCRIPT_DEBUGGER WAIT_FOR_SCRIPT_DEBUGGER"
+fn forget_steering() needs { Sys } { for name in STEERING.split(" ") { let _=Sys.set_env(wide("WEBVIEW2_$name"),0) } }
 // Starts the engine. The answer comes later, as ON_ENGINE.
 fn web_start(b:Browser) -> bool needs { Sys } {
+    if !b.testing { forget_steering() }
+    drop_crashes(b)
     let options=options_new("",web_language(b),"120.0.2210.55")
     let folder=b.folder.clone()
     let data=raw_text("$folder\\WebView2")
@@ -51,7 +59,14 @@ fn web_start(b:Browser) -> bool needs { Sys } {
     handler_drop(handler)
     hr>=0
 }
-fn web_engine(c:u64,result:u64) -> u64 needs { Sys } { com_as(c,result,ENVIRONMENT) }
+// Windows replaces the engine while VYRE is open, but VYRE keeps the old one
+// until it is started again. The engine tells when that has happened.
+fn web_engine(c:u64,result:u64) -> u64 needs { Sys } {
+    let e=com_as(c,result,ENVIRONMENT)
+    listen(c,e,6,ON_NEWER,0)
+    put64(c+ENGINE,number(field(com_read(c,e,5).split("."),0)))
+    e
+}
 fn web_engine_drop(c:u64,engine:u64) needs { Sys } { com_drop(c,engine) }
 
 // A page has two handles: the controller is its place in the window, the view
@@ -134,7 +149,10 @@ fn web_theme(b:Browser,view:u64) needs { Sys } {
     com_drop(b.core,profile)
 }
 // Something about the engine that the user should know at every start.
-fn web_worry(_c:u64) -> str { "" }
+// WebView2 is updated by Windows, unless something has stopped that. This is
+// the version that VYRE was tested with, and is raised with every release.
+const ENGINE_TESTED: u64 = 159
+fn web_worry(c:u64) -> str needs { Sys } { if far_behind(get64(c+ENGINE),ENGINE_TESTED) {"Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge."} else {""} }
 fn web_show(c:u64,controller:u64,on:bool) needs { Sys } { let _=com(c,controller,4,[if on {1} else {0}]) }
 fn web_focus(c:u64,controller:u64) needs { Sys } { let _=com(c,controller,12,[0]) }
 fn web_moved(c:u64,controller:u64) needs { Sys } { let _=com(c,controller,23,[]) }
@@ -213,8 +231,27 @@ fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
 }
 
 // ------------------------------------------------------------- What events carry
+// The number of the way to a page. It stays the same when the address is sent on.
+fn web_trip(c:u64,e:Event,start:bool) -> u64 needs { Sys } {
+    if e.held!=0 || e.c==0 { return 0 }
+    put64(c+OUT,0)
+    if com(c,e.c,if start {9} else {5},[c+OUT])<0 { return 0 }
+    get64(c+OUT)
+}
+// Why no page came: 0 nothing to tell, 1 no contact with the site, 2 its
+// certificate is wrong. A stopped page and one that became a file are no trouble.
+fn web_trouble(c:u64,e:Event) -> i32 needs { Sys } {
+    if e.held!=0 || e.c==0 { return 0 }
+    let why=com_int(c,e.c,4)
+    if why>=1 && why<=5 && why!=3 {2} else if why==3 || why>=6 && why<=8 || why>=10 && why<=13 || why==15 {1} else {0}
+}
 fn web_loaded(c:u64,e:Event) -> bool needs { Sys } { e.held==0 && e.c!=0 && com_int(c,e.c,3)!=0 }
-fn web_word(c:u64,e:Event) -> str needs { Sys } { if e.c==0 {""} else {com_read(c,e.c,5)} }
+// What a page says to VYRE, or what the engine is called when it has started.
+fn web_word(c:u64,e:Event) -> str needs { Sys } {
+    if e.c==0 { return "" }
+    let s=com_read(c,e.c,5)
+    if e.a%256==ON_ENGINE && !s.is_empty() {"WebView2 $s"} else {s}
+}
 // 0 when the whole engine has stopped, 1 when only the page has.
 fn web_crash(c:u64,e:Event) -> i32 needs { Sys } { if e.c==0 {-1} else {com_int(c,e.c,3)} }
 // WebView2 asks the user itself. A page with a camera or a microphone stays.
@@ -277,7 +314,8 @@ fn stop_request(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let request=com_object(c,args,3)
     let url=com_read(c,request,3)
     com_drop(c,request)
-    if !shield_blocks(b.shield,url,b.tabs[i].url) || site_paused(b,b.tabs[i].url) { return }
+    let page=aim_of(b.tabs[i])
+    if !shield_blocks(b.shield,url,page) || site_paused(b,page) { return }
     let reason=raw_text("Shield")
     let none=raw_text("")
     put64(c+OUT,0)
@@ -333,7 +371,8 @@ fn memory_load() -> u32 needs { Sys } {
 // storage, workers, files and WebSQL.
 const WIPE_KINDS: u64 = 0xbf4d
 // The engine keeps a list of its own of what has been visited (0x1000) and
-// downloaded (0x200). VYRE has no use for it, so all of it goes.
+// downloaded (0x200). VYRE has no use for it, so all of it goes. The pages then
+// also lose their lists for back and forward, except for what they show.
 fn forget_view(b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let profile=com_object(c,b.tabs[i].view,105)
@@ -342,7 +381,17 @@ fn forget_view(b:Browser,i:u64) needs { Sys } {
     let _=com(c,two_,10,[0x1200,0])
     com_drop(c,two_)
 }
+// A report about a crash holds pieces of what the pages had in memory. They are
+// not sent anywhere, and nobody reads them here.
+fn drop_crashes(b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    for part in ["reports","attachments"] {
+        let place="$f\\WebView2\\EBWebView\\Crashpad\\$part"
+        for e in list_dir(place) { let name=e.name.clone(); if e.dir { drop_folder("$place\\$name") } else { drop_file("$place\\$name") } }
+    }
+}
 fn wipe(b:Browser,i:u64) needs { Sys } {
+    drop_crashes(b)
     let c=b.core
     let view=b.tabs[i].view
     let profile=com_object(c,view,105)

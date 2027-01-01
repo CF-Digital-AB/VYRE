@@ -1,6 +1,6 @@
 # Contributing to VYRE
 
-Start with one user-visible problem. Include your OS, processor architecture, the version of WebView2 or WebKitGTK, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine.
+Start with one user-visible problem. Include your OS, processor architecture, the version of WebView2 or WebKitGTK, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine. Report a security hole [in private](SECURITY.md#report-a-security-hole) and not as an issue.
 
 ## Test a change
 
@@ -11,7 +11,7 @@ python3 tools/ci.py core --bootstrap
 python3 tools/test_package.py
 ```
 
-For host changes, follow the [build steps for your system](README.md#build). Use a new test profile. The scripts clear their own test folders, so never pass a personal profile or a directory you want to keep.
+For host changes, follow the [build steps for your system](README.md#build). Use a new test profile. The scripts clear their own test folders, so never pass a personal profile or a directory you want to keep. `--profil` is only for tests: VYRE then skips questions and takes orders from other programs.
 
 ```powershell
 $work = Join-Path $env:TEMP ("vyre-tests-" + [guid]::NewGuid())

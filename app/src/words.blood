@@ -83,6 +83,9 @@ Favoriter|Favorites|收藏|Favorit
 Spelläge. Avsluta med Ctrl+Skift+F.|Game mode. Press Ctrl+Shift+F to leave.|游戏模式。按 Ctrl+Shift+F 退出。|Mode gim. Tekan Ctrl+Shift+F untuk keluar.
 Shield är på på %1|Shield is on for %1|Shield 已在 %1 上启用|Shield aktif di %1
 Shield är pausad på %1|Shield is paused on %1|Shield 已在 %1 上暂停|Shield dijeda di %1
+Öppnar %1…|Opening %1…|正在打开 %1…|Membuka %1…
+%1 visas i helskärm. Avsluta med Esc.|%1 is in full screen. Press Esc to leave.|%1 正在全屏显示。按 Esc 退出。|%1 ditampilkan layar penuh. Tekan Esc untuk keluar.
+Sidan visas i helskärm. Avsluta med Esc.|The page is in full screen. Press Esc to leave.|网页正在全屏显示。按 Esc 退出。|Halaman ditampilkan layar penuh. Tekan Esc untuk keluar.
 Shield stoppade ett fönster som sidan försökte öppna|Shield stopped a window that the page tried to open|Shield 拦截了网页尝试打开的窗口|Shield menghentikan jendela yang coba dibuka halaman
 Rensa historik|Clear history|清除历史记录|Hapus riwayat
 Historiken är raderad|The history has been deleted|历史记录已删除|Riwayat telah dihapus
@@ -91,9 +94,20 @@ Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar.|What 
 Rensa webbdata|Clear web data|清除网站数据|Hapus data web
 Kakor, inloggningar och cache är raderade|Cookies, sign-ins and cache have been deleted|Cookie、登录状态和缓存已删除|Cookie, login, dan cache telah dihapus
 Webbmotorn startades om|The web engine was restarted|网页引擎已重新启动|Mesin web dimulai ulang
+Webbmotorn är uppdaterad. Starta om VYRE.|The web engine has been updated. Restart VYRE.|网页引擎已更新，请重新启动 VYRE。|Mesin web telah diperbarui. Mulai ulang VYRE.
+Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge.|The web engine is out of date. Update Windows and Microsoft Edge.|网页引擎版本过旧，请更新 Windows 和 Microsoft Edge。|Mesin web sudah usang. Perbarui Windows dan Microsoft Edge.
+VYRE öppnar bara webbsidor och filer på datorn åt andra program|VYRE only opens web pages and files on this computer for other programs|VYRE 只为其他程序打开网页和本机文件|VYRE hanya membuka halaman web dan file di komputer ini untuk program lain
+Nyare versioner av VYRE|Newer versions of VYRE|VYRE 的更新版本|Versi VYRE yang lebih baru
+Se efter|Check|查看|Periksa
+Webbmotorn som visar sidorna|The web engine that shows the pages|用于显示网页的引擎|Mesin web yang menampilkan halaman
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
 VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
 Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extension that VYRE can use|该文件夹中没有 VYRE 可用的扩展|Folder tidak berisi ekstensi yang dapat digunakan VYRE
+%1 har redan det namnet eller den nyckeln. Ta bort det först.|%1 already has that name or key. Remove it first.|%1 已使用该名称或密钥。请先将其删除。|%1 sudah memakai nama atau kunci itu. Hapus dulu.
+%1 ligger bredvid VYRE och läggs bara till därifrån|%1 lies next to VYRE and is only added from there|%1 位于 VYRE 旁边，只能从那里添加|%1 ada di samping VYRE dan hanya ditambahkan dari sana
+Det ersätter %1 %2 och får allt som det har sparat.|It replaces %1 %2 and gets everything that it has saved.|它会取代 %1 %2，并获得其保存的所有内容。|Ekstensi ini menggantikan %1 %2 dan mendapat semua yang disimpannya.
+%1 %2 ligger bredvid VYRE. Välj Tillägg i menyn om du vill lägga till det.|%1 %2 lies next to VYRE. Choose Extensions in the menu if you want to add it.|%1 %2 位于 VYRE 旁边。如需添加，请在菜单中选择“扩展”。|%1 %2 ada di samping VYRE. Pilih Ekstensi di menu jika ingin menambahkannya.
+Lägg till %1 %2|Add %1 %2|添加 %1 %2|Tambahkan %1 %2
 Tillägget kunde inte kopieras|The extension could not be copied|无法复制扩展|Ekstensi tidak dapat disalin
 Lägg till %1 igen|Add %1 again|重新添加 %1|Tambahkan %1 lagi
 Öppna %1|Open %1|打开 %1|Buka %1
@@ -107,10 +121,26 @@ Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp.|The extens
 Tillägget är tillagt|The extension has been added|扩展已添加|Ekstensi telah ditambahkan
 Tillägget kunde inte tas bort. Starta om VYRE och försök igen.|The extension could not be removed. Restart VYRE and try again.|无法删除扩展。请重启 VYRE 后重试。|Ekstensi tidak dapat dihapus. Mulai ulang VYRE dan coba lagi.
 Välj mappen med tillägget|Choose the folder with the extension|选择扩展所在的文件夹|Pilih folder berisi ekstensi
-Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på.|Do you want to add %1 %2? The extension can read and change what you see on %3. Only add extensions that you trust.|要添加 %1 %2 吗？该扩展可以读取和更改您在%3上看到的内容。请只添加您信任的扩展。|Tambahkan %1 %2? Ekstensi dapat membaca dan mengubah yang Anda lihat di %3. Hanya tambahkan ekstensi yang Anda percayai.
-alla webbplatser|all websites|所有网站|semua situs web
-vissa webbplatser|some websites|某些网站|beberapa situs web
-inga webbplatser|no websites|任何网站都不|tidak ada situs web
+Vill du lägga till %1 %2?|Do you want to add %1 %2?|要添加 %1 %2 吗？|Tambahkan %1 %2?
+Det kan läsa och ändra det du ser på alla webbplatser.|It can read and change what you see on all websites.|它可以读取和更改您在所有网站上看到的内容。|Ekstensi ini dapat membaca dan mengubah yang Anda lihat di semua situs web.
+Det kan läsa och ändra det du ser på vissa webbplatser.|It can read and change what you see on some websites.|它可以读取和更改您在某些网站上看到的内容。|Ekstensi ini dapat membaca dan mengubah yang Anda lihat di beberapa situs web.
+Det ber inte om att läsa eller ändra webbplatser.|It does not ask to read or change websites.|它没有要求读取或更改网站。|Ekstensi ini tidak meminta untuk membaca atau mengubah situs web.
+Det kan också:|It can also:|它还可以：|Ekstensi ini juga dapat:
+styra webbläsaren och läsa allt på alla sidor|control the browser and read everything on all pages|控制浏览器并读取所有网页上的全部内容|mengendalikan browser dan membaca semua isi di setiap halaman
+läsa alla dina filer på datorn|read all your files on the computer|读取您电脑上的所有文件|membaca semua file Anda di komputer
+prata med andra program på datorn|talk to other programs on the computer|与电脑上的其他程序通信|berkomunikasi dengan program lain di komputer
+skicka all din trafik genom en annan dator|send all your traffic through another computer|让您的所有流量经过另一台电脑|mengirim semua lalu lintas Anda melalui komputer lain
+stänga av och ta bort andra tillägg|turn off and remove other extensions|停用和删除其他扩展|menonaktifkan dan menghapus ekstensi lain
+läsa kakor och därmed använda dina inloggningar|read cookies and so use your sign-ins|读取 Cookie，从而使用您的登录状态|membaca cookie sehingga dapat memakai sesi masuk Anda
+se vilka sidor du besöker|see which pages you visit|查看您访问的网页|melihat halaman yang Anda kunjungi
+se eller ändra det som sidorna skickar och hämtar|see or change what pages send and load|查看或更改网页发送和加载的内容|melihat atau mengubah yang dikirim dan dimuat halaman
+hämta och öppna filer|download and open files|下载和打开文件|mengunduh dan membuka file
+spela in det som visas på skärmen|record what is on the screen|录制屏幕上显示的内容|merekam yang tampil di layar
+läsa det du har kopierat|read what you have copied|读取您复制的内容|membaca yang telah Anda salin
+ändra inställningar och radera webbdata|change settings and delete web data|更改设置和删除网站数据|mengubah setelan dan menghapus data web
+fortsätta köra när VYRE är stängt|keep running when VYRE is closed|在 VYRE 关闭后继续运行|tetap berjalan saat VYRE ditutup
+Andra rättigheter: %1|Other permissions: %1|其他权限：%1|Izin lain: %1
+Lägg bara till tillägg som du litar på.|Only add extensions that you trust.|请只添加您信任的扩展。|Hanya tambahkan ekstensi yang Anda percayai.
 Privat|Private|隐私|Privat
 Sidan stannade. Tryck F5 för att öppna den igen.|The page stopped. Press F5 to open it again.|网页已停止运行。按 F5 重新打开。|Halaman berhenti. Tekan F5 untuk membukanya lagi.
 Privat fönster. Historik, kakor och filer i cachen försvinner när du stänger det.|Private window. History, cookies and cached files disappear when you close it.|隐私窗口。关闭后，历史记录、Cookie 和缓存文件都会消失。|Jendela privat. Riwayat, cookie, dan file cache hilang saat jendela ditutup.
@@ -140,6 +170,9 @@ Används i adressfältet och på startsidan|Used in the address bar and on the s
 Tema|Theme|主题|Tema
 Som systemet|Match system|跟随系统|Ikuti sistem
 Vill du låta %1 använda %2?|Do you want to let %1 use %2?|要允许 %1 使用%2吗？|Izinkan %1 menggunakan %2?
+Vill du låta %1 använda %2? Innehållet är inbäddat på %3.|Do you want to let %1 use %2? It is embedded on %3.|要允许 %1 使用%2吗？该内容嵌入在 %3 中。|Izinkan %1 menggunakan %2? Kontennya disematkan di %3.
+Vill du låta en okänd sida använda %1? Den är inbäddad på %2.|Do you want to let an unknown page use %1? It is embedded on %2.|要允许一个未知页面使用%1吗？它嵌入在 %2 中。|Izinkan halaman tak dikenal menggunakan %1? Halaman itu disematkan di %2.
+Vill du låta %1 spara fler filer?|Do you want to let %1 save more files?|要允许 %1 保存更多文件吗？|Izinkan %1 menyimpan lebih banyak file?
 kameran eller mikrofonen|the camera or microphone|摄像头或麦克风|kamera atau mikrofon
 skärmen|the screen|屏幕|layar
 din plats|your location|您的位置|lokasi Anda
@@ -148,6 +181,8 @@ skyddad uppspelning|protected playback|受保护的播放|pemutaran terlindungi
 %1 är nedladdad|%1 has been downloaded|%1 已下载|%1 telah diunduh
 Hämtar %1|Downloading %1|正在下载 %1|Mengunduh %1
 Shield gick inte att starta. Annonser och spårare stoppas inte.|Shield could not be started. Ads and trackers are not being blocked.|Shield 无法启动。广告和跟踪器不会被拦截。|Shield tidak dapat dimulai. Iklan dan pelacak tidak diblokir.
+Den här versionen av macOS har en äldre webbmotor än Safari. Uppdatera macOS.|This version of macOS has an older web engine than Safari. Update macOS.|此版本 macOS 的网页引擎比 Safari 的旧。请更新 macOS。|Versi macOS ini memakai mesin web yang lebih lama daripada Safari. Perbarui macOS.
+WebKitGTK är äldre än när VYRE släpptes. Kontrollera att systemet fortfarande får uppdateringar.|WebKitGTK is older than when VYRE was released. Check that the system still gets updates.|WebKitGTK 比 VYRE 发布时的版本旧。请确认系统仍能获得更新。|WebKitGTK lebih lama daripada saat VYRE dirilis. Periksa apakah sistem masih mendapat pembaruan.
 Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den.|Web pages run without a sandbox. The quick start guide shows how to turn it on.|网页未在沙盒中运行。快速入门指南说明了如何启用沙盒。|Halaman web berjalan tanpa sandbox. Panduan mulai cepat menjelaskan cara mengaktifkannya.
 Webbmotorn gick inte att starta.|The web engine could not be started.|无法启动网页引擎。|Mesin web tidak dapat dimulai.
 Ljust|Light|浅色|Terang
@@ -219,6 +254,9 @@ VYRE är installerat|VYRE is installed|VYRE 已安装|VYRE telah dipasang
 VYRE kunde inte installeras|VYRE could not be installed|VYRE 无法安装|VYRE tidak dapat dipasang
 Installera VYRE|Install VYRE|安装 VYRE|Pasang VYRE
 Uppdatera VYRE|Update VYRE|更新 VYRE|Perbarui VYRE
+Installera äldre version|Install older version|安装旧版本|Pasang versi lama
+Installera äldre|Install older|安装旧版本|Pasang yang lama
+Du har version %1, som är nyare än %2. En äldre version kan ha fel som är rättade i den nyare.|You have version %1, which is newer than %2. An older version may have faults that are fixed in the newer one.|您已安装版本 %1，比 %2 更新。旧版本可能存在新版本中已修复的问题。|Anda memiliki versi %1, yang lebih baru dari %2. Versi lama mungkin memiliki masalah yang sudah diperbaiki di versi baru.
 Väntar på att VYRE stängs. Flikarna sparas, utom de privata.|Waiting for VYRE to close. Tabs are saved, except private ones.|正在等待 VYRE 关闭。标签页会被保存，隐私窗口除外。|Menunggu VYRE ditutup. Tab disimpan, kecuali yang privat.
 Tar bort filerna|Removing the files|正在删除文件|Menghapus file
 Kopierar filerna|Copying the files|正在复制文件|Menyalin file
@@ -233,6 +271,7 @@ Programmet tas bort. Dina flikar, favoriter och inloggningar ligger kvar i %1|Th
 VYRE är din standardwebbläsare.|VYRE is your default browser.|VYRE 是您的默认浏览器。|VYRE adalah peramban default Anda.
 Ett steg är kvar: %1.|One step is left: %1.|还差一步：%1。|Tinggal satu langkah: %1.
 Version %1 är klar att använda.|Version %1 is ready to use.|版本 %1 已可使用。|Versi %1 siap digunakan.
+Version %1 är installerad. Öppna VYRE från Startmenyn. Härifrån skulle webbläsaren få en administratörs rättigheter.|Version %1 is installed. Open VYRE from the Start menu. From here the browser would get the rights of an administrator.|版本 %1 已安装。请从“开始”菜单打开 VYRE。从这里打开会让浏览器获得管理员权限。|Versi %1 telah dipasang. Buka VYRE dari menu Start. Dari sini browser akan mendapat hak administrator.
 Version %1. Installeras bara för dig och behöver ingen administratör.|Version %1. Installed only for you, and no administrator is needed.|版本 %1。仅为您安装，无需管理员权限。|Versi %1. Dipasang hanya untuk Anda dan tidak memerlukan administrator.
 Version %1 ersätts med %2. Flikar och inställningar finns kvar.|Version %1 is replaced with %2. Tabs and settings are kept.|版本 %1 将替换为 %2。标签页和设置会保留。|Versi %1 diganti dengan %2. Tab dan pengaturan tetap ada.
 Ta också bort mina uppgifter|Remove my data as well|同时删除我的数据|Hapus juga data saya

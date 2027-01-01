@@ -40,7 +40,8 @@ fn clean(s:str,cap:u64) -> str {
     let out=""
     for c in s.chars() {
         if out.len()>=cap { break }
-        if c<32 || c==127 || c==0x2028 || c==0x2029 { continue }
+        // Some turn the text around, so that it reads as something else.
+        if c<32 || c>=127 && c<160 || c==0x61c || c==0x200e || c==0x200f || c>=0x2028 && c<=0x202e || c>=0x2066 && c<=0x2069 { continue }
         out.push(std.text.from_scalar(c))
     }
     out
@@ -144,7 +145,8 @@ fn settings_read(text:str) -> Settings {
         else if key=="pausade" {
             for site in v.split(" ") {
                 let r=rule_of(site)
-                if !r.host.is_empty() && s.paused.len()<200 { s.paused.push(r.host.clone()) }
+                // Older versions saved names that are no longer used, such as "www.net.de".
+                if !r.host.is_empty() && s.paused.len()<200 && pause_name(r.host)==r.host { s.paused.push(r.host.clone()) }
             }
         }
     }

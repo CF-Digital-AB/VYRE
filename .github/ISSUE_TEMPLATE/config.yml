@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/CF-Digital-AB/VYRE/security/advisories/new
+    about: Please report it privately here, not in a public issue. This also covers the CF Auth Pass extension that comes with VYRE.
+  - name: Guides
+    url: https://github.com/CF-Digital-AB/VYRE#readme
+    about: How to install and use VYRE on Windows, Linux and macOS, and what it cannot do yet.

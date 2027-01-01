@@ -443,10 +443,9 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     else if msg==0x16 { if wp!=0 { save_session(mut b) } }
     else if msg==0x1a { if b.settings.theme=="auto" && system_dark()!=b.dark { apply_theme(mut b) } }
     else if msg==0x4a {
-        // Another start of VYRE hands its addresses over. The text is checked
-        // the same way as text in the address field.
+        // Another start of VYRE hands its addresses over.
         if handed(lp) is .Some(text) {
-            open_text(mut b,text)
+            let _=open_text(mut b,text)
             if Sys.iconic(b.hwnd)!=0 { let _=Sys.show(b.hwnd,9) }
             let _=Sys.to_front(b.hwnd)
         }
@@ -550,7 +549,9 @@ fn write_state(b:Browser) needs { Sys } {
         let unsaved=t.unsaved
         let url=t.url.clone()
         let title=title_of(b,t)
-        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved\t$url\t$title\n")
+        let lock=locked(b,t)
+        let wanted=t.wanted.clone()
+        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted\t$url\t$title\n")
     }
     let use=memory_use(b)
     let bytes=use.bytes
@@ -575,12 +576,20 @@ fn close_menus(mut b:Browser) needs { Sys } {
     if b.panel.kind==.Menu || b.panel.kind==.TabMenu || b.panel.kind==.Toast { close_panel(mut b) }
     else if b.panel.kind!=.Closed { stop_typing(mut b,false) }
 }
-fn open_text(mut b:Browser,text:str) needs { Sys } {
+// Opens what another program or the command line has asked for. False when
+// nothing came of it.
+fn open_text(mut b:Browser,text:str) -> bool needs { Sys } {
+    let opened=false
+    let refused=false
     for line in text.lines() {
-        let url=resolve(line,b.settings.engine)
-        if url.is_empty() { continue }
+        if line.trim().is_empty() { continue }
+        let url=from_outside(line,b.settings.engine)
+        if url.is_empty() { refused=true; continue }
+        opened=true
         if on_start(b) && b.tabs[b.current].before.is_empty() { go(mut b,b.current,url); after_go(mut b) } else { open_new(mut b,url) }
     }
+    if refused { tell(mut b,tr(b,"VYRE öppnar bara webbsidor och filer på datorn åt andra program")) }
+    opened
 }
 
 // ------------------------------------------------------------- Web pages
@@ -589,6 +598,12 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     let kind=e.a%256
     let id=e.a/256
     if kind==ON_ENGINE { engine_ready(mut b,e.b.to_u32().to_i32(),e.c); return }
+    if kind==ON_NEWER {
+        b.engine_note="Webbmotorn är uppdaterad. Starta om VYRE."
+        tell(mut b,tr(b,b.engine_note))
+        redraw(b)
+        return
+    }
     if id==BOX_ID && (kind<ON_EXTRAS || kind==ON_SCRIPT) { on_box(mut b,kind,e); return }
     if kind==ON_VIEW {
         view_ready(mut b,id,(e.b%4294967296).to_u32().to_i32(),e.c)
@@ -605,6 +620,11 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     let view=b.tabs[i].view
     if kind==ON_SCRIPT { first_page(mut b,i) }
     else if kind==ON_START {
+        // A page that goes somewhere else by itself takes over from the user.
+        let trip=web_trip(c,e,true)
+        if trip!=b.tabs[i].trip && b.tabs[i].trip!=0 { b.tabs[i].wanted="" }
+        b.tabs[i].trip=trip
+        b.tabs[i].warned=false
         b.tabs[i].loading=true
         b.tabs[i].started=Sys.ticks()
         b.tabs[i].blocked=0
@@ -619,9 +639,13 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     }
     else if kind==ON_ADDRESS {
         let url=web_url(c,view)
-        if url=="about:blank" && b.tabs[i].opener==0 { return }
+        // Before the first page the engine shows an empty one.
+        if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
+        if host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
         b.tabs[i].url=url
+        b.tabs[i].shown=true
+        b.tabs[i].broken=false
         touch(mut b)
         redraw_bar(b)
     }
@@ -632,8 +656,16 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_LOADED {
+        // The end of a way that another one has replaced says nothing.
+        let trip=web_trip(c,e,false)
+        if trip!=0 && b.tabs[i].trip!=0 && trip!=b.tabs[i].trip { return }
         b.tabs[i].loading=false
         let ok=web_loaded(c,e)
+        if !ok || b.tabs[i].shown { b.tabs[i].wanted="" }
+        let trouble=if ok {0} else {web_trouble(c,e)}
+        b.tabs[i].broken=trouble!=0
+        let host=host_of(web_url(c,view))
+        if trouble==2 && !host.is_empty() && !b.doubted.contains(host) && b.doubted.len()<200 { b.doubted.push(host) }
         if ok { let url=b.tabs[i].url.clone(); let title=b.tabs[i].title.clone(); remember(mut b,url,title) }
         if b.tabs[i].resume && ok {
             b.tabs[i].resume=false
@@ -661,6 +693,11 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         if i!=b.current { return }
         let on=web_full(c,view)
         set_full(mut b,on,b.window_full,b.game_mode)
+        // A page can draw a whole browser when it has the whole screen.
+        if on {
+            let host=host_of(b.tabs[i].url)
+            toast(mut b,if host.is_empty() {tr(b,"Sidan visas i helskärm. Avsluta med Esc.")} else {fill(tr(b,"%1 visas i helskärm. Avsluta med Esc."),[short_host(host)])},"\u{E774}")
+        }
     }
     else if kind==ON_CLOSE { close_tab(mut b,i) }
     else if kind==ON_SOUND {
@@ -722,16 +759,19 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let c=b.core
     let url=ask_url(c,args)
     let asked=ask_by_hand(c,args)
-    // Only an extension can ask for its own pages.
+    // Only an extension may open its own pages.
     if is_plugin_page(url) {
         ask_refuse(c,args)
-        open_from_extra(mut b,url)
+        open_from_page(mut b,args,url)
         return
     }
+    // Settings, history and the start page are for the user to open.
+    let scheme=scheme_of(url)
+    if scheme=="vyre" || scheme.ends_with("extension") { ask_refuse(c,args); return }
     if !asked && shielded(b,b.tabs[i].url) {
         ask_refuse(c,args)
         b.tabs[i].blocked=b.tabs[i].blocked+1
-        tell(mut b,tr(b,"Shield stoppade ett fönster som sidan försökte öppna"))
+        if i==b.current && !b.tabs[i].warned { b.tabs[i].warned=true; tell(mut b,tr(b,"Shield stoppade ett fönster som sidan försökte öppna")) }
         return
     }
     let t=new_tab(mut b,url)
@@ -754,7 +794,10 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     let deferral=ask_keep(c,args)
     t.request=args
     t.deferral=deferral
-    if url.is_empty() || url=="about:blank" { t.title=tr(b,"Ny flik") }
+    // It is empty until the engine says otherwise, and the page that opened it
+    // can write in it. The address it asked for says nothing about that.
+    if url.is_empty() || url=="about:blank" { t.title=tr(b,"Ny flik") } else { t.wanted=url }
+    t.url="about:blank"
     add_tab(mut b,t,true)
 }
 
@@ -773,11 +816,13 @@ fn page_failed(mut b:Browser,i:u64,what:i32) needs { Sys } {
         web_engine_drop(b.core,b.environment)
         b.environment=0
         b.starting=false
+        if b.page_full { set_full(mut b,false,b.window_full,b.game_mode) }
         open_view(mut b,b.current)
         tell(mut b,tr(b,"Webbmotorn startades om"))
     } else if what==1 {
         let quick=Sys.ticks()-b.tabs[i].started<10000
         put_away(mut b,i)
+        if i==b.current && b.page_full { set_full(mut b,false,b.window_full,b.game_mode) }
         if i==b.current && !quick { open_view(mut b,i) } else { b.tabs[i].failed=true }
     }
     animate(mut b)
@@ -804,13 +849,33 @@ fn read_wish(args:[str]) -> Wish {
     w
 }
 
+// A folder on another computer. Windows sends the user's name and an answer made
+// from the password there as soon as somebody looks at it.
+fn far_away(line:str) -> bool { let s=line.trim(); s.len()>1 && is_slash(s.byte(0)) && is_slash(s.byte(1)) }
+fn is_slash(c:u8) -> bool { c==47 || c==92 }
+// The address for something that another program has asked for: a page on the
+// web or a file on this computer. The address field takes more, because what is
+// written there comes from the user.
+fn from_outside(line:str,engine:str) -> str {
+    let s=line.trim()
+    if far_away(s) || scheme_of(lower(s))=="file" && !is_own_file(s) { return "" }
+    let url=resolve(s,engine)
+    if is_web(url) || is_own_file(url) {url} else {""}
+}
+// A slash or a space after the three slashes could still lead to another computer.
+fn is_own_file(url:str) -> bool {
+    if url.len()<9 || lower(cut(url,0,8))!="file:///" { return false }
+    let c=url.byte(8)
+    c>32 && !is_slash(c) && c!=37 && c!=46
+}
+
 fn main() needs { std.sys.Env } {
     let args=std.os.args()
     provide { Sys } {
         if setup_started(args) { return }
         let wish=read_wish(args)
         let text=""
-        for line in wish.text.lines() { text.push(given(line)); text.push("\n") }
+        for line in wish.text.lines() { text.push(if far_away(line) {line.clone()} else {given(line)}); text.push("\n") }
         wish.text=text
         start(wish)
     }
@@ -845,7 +910,7 @@ fn start(wish:Wish) needs { Sys } {
     place_window(b,read_file("$folder\\fonster.txt"))
     relayout(mut b)
     let _=Sys.update(b.hwnd)
-    if wish.text.is_empty() { show_tab(mut b) } else { open_text(mut b,wish.text) }
+    if wish.text.is_empty() || !open_text(mut b,wish.text) { show_tab(mut b) }
     let _=Sys.timer(b.hwnd,1,2000,0)
     run(mut b)
     close_box(mut b)

@@ -73,11 +73,27 @@ test "no file can be placed outside the folder" {
 test "folders are removed from the inside" {
     assert folders_in(["VYRE.exe","a/b/c.js","a/d.js","e/f.js"])==["a/b","a","e"] && folders_in(["VYRE.exe"]).is_empty()
 }
+test "an older setup program is known as older" {
+    for v in [["0.10.1","0.10.0"],["0.10.0","0.9.12"],["1.0.0","0.99.9 rc.2"],["0.11.0 rc.1","0.10.4"],["0.11.0 rc.3","0.11.0 rc.2"],["0.11.0 rc.10","0.11.0 rc.9"],["0.11.0","0.11.0 rc.4"]] {
+        assert goes_back(v[0],v[1]) && !goes_back(v[1],v[0]) && !goes_back(v[0],v[0]) && !goes_back(v[1],v[1])
+    }
+    assert !goes_back("","0.10.0") && !goes_back("0.10.0","0.10.0 rc.3") && goes_back("0.10.0 rc.4","0.10.0 rc.3") && !goes_back("0.10.0 rc.3","0.10.0")
+}
+test "other programs can open web pages and files on this computer and nothing else" {
+    let e="qwant"
+    for v in [["https://a.se/x?y=1","https://a.se/x?y=1"],["HTTP://a.se/","HTTP://a.se/"],["http://a.se/a b","http://a.se/a%20b"],["a.se","https://a.se"],["file:///C:/a/b.html","file:///C:/a/b.html"],
+        [r"C:\Mina sidor\å 1.html","file:///C:/Mina%20sidor/å%201.html"],["FILE:///c:/x.html","FILE:///c:/x.html"],["file:///home/a/x.html","file:///home/a/x.html"]] { assert from_outside(v[0],e)==v[1] }
+    for s in [r"\\server\share\x.html",r"  \\server\share\x.html","//server/share/x.html",r"/\server\share\x.html",r"\\?\UNC\server\share\x.html",r"\\.\pipe\x","file:////server/share/x.html",r"file:///\\server\share\x.html","file:///\t/server/share/x.html",
+        "file:///%2F/server/x.html","file:///.//server/x.html","file:///","edge://settings","EDGE://settings/reset","view-source:https://a.se","blob:https://a.se/1","vyre://settings","about:blank","file://server/share/x.html","FILE:server",""] { assert from_outside(s,e).is_empty() }
+    for s in ["javascript:alert(1)","data:text/html,x","två ord"] { assert from_outside(s,e)==search_url(e,s) }
+    // The address field still takes all of it.
+    assert resolve(r"\\server\share\x.html",e)=="file://server/share/x.html" && resolve("edge://settings",e)=="edge://settings"
+}
 test "a link can never give an order" {
     let o=read_order(["--avinstallera","--tyst","--ta-bort-profil"])
-    assert o.remove && o.quiet && o.wipe && !o.desktop
-    let link=read_order(["--adress","http://a.se/","--avinstallera","--tyst","--ta-bort-profil","--packa-upp","C:\\x"])
-    assert !link.remove && !link.quiet && !link.wipe && link.unpack.is_empty()
+    assert o.remove && o.quiet && o.wipe && !o.desktop && !o.older && read_order(["--tyst","--aldre"]).older
+    let link=read_order(["--adress","http://a.se/","--avinstallera","--tyst","--aldre","--ta-bort-profil","--packa-upp","C:\\x"])
+    assert !link.older && !link.remove && !link.quiet && !link.wipe && link.unpack.is_empty()
     let w=read_wish(["--adress","http://a.se/x","--privat","--profil","C:\\x"])
     assert !w.private_mode && w.folder.is_empty() && w.text=="http://a.se/x --privat --profil C:\\x"
     assert read_wish(["--adress"]).text.is_empty() && read_wish(["--adress",r"C:\Mina sidor\å ä ö.html"]).text==r"C:\Mina sidor\å ä ö.html"

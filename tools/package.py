@@ -77,6 +77,17 @@ def version_of(system):
     return re.search(r'version:\s*"(\d+\.\d+\.\d+)"', text)[1]
 
 
+def candidate():
+    """Which candidate this is, such as rc.3. Empty for a finished version."""
+    text = (ROOT / "app/src/settings.blood").read_text(encoding="utf-8")
+    return re.search(r'^const CANDIDATE: str = "(|rc\.[1-9]\d*)"$', text, re.M)[1]
+
+
+def release_of(system):
+    """The version as it stands in the names of the packages. No two candidates share one."""
+    return "-".join(filter(None, (version_of(system), candidate())))
+
+
 def documents(guide, notices):
     """What goes with the program on every system: the terms, the notices and a short guide."""
     files = {Path(entry).name: (ROOT / entry).read_text(encoding="utf-8").encode() for entry in ("LICENSE", "NOTICE.md", guide)}
@@ -111,7 +122,7 @@ def windows_files(exe, extension):
 def bundle(exe, extension, out):
     everything, files = windows_files(exe, extension)
     out.mkdir(parents=True, exist_ok=True)
-    name = out / f"VYRE-{version_of('src')}-windows-x64{'' if files else '-developer'}.zip"
+    name = out / f"VYRE-{release_of('src')}-windows-x64{'' if files else '-developer'}.zip"
     with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
         for rel, data in everything.items():
             write_member(z, "VYRE/" + rel, data)
@@ -148,7 +159,7 @@ def setup_bytes(program, files, version):
 def bundle_setup(exe, extension, out):
     everything, files = windows_files(exe, extension)
     out.mkdir(parents=True, exist_ok=True)
-    name = out / f"VYRE-{version_of('src')}-windows-x64{'' if files else '-developer'}-setup.exe"
+    name = out / f"VYRE-{release_of('src')}-windows-x64{'' if files else '-developer'}-setup.exe"
     name.write_bytes(setup_bytes(everything["VYRE.exe"], everything, version_of("src")))
     return finish(name, f"extension files: {len(files)}")
 
@@ -171,7 +182,7 @@ def bundle_linux(program, out):
     files = {"vyre": data, **{name: (ROOT / "app/linux" / name).read_text(encoding="utf-8").encode() for name in ("vyre.desktop", "vyre.apparmor", "install.sh")},
              "vyre.png": icon_picture(ROOT / "app/assets/vyre.ico"), **documents("docs/QUICKSTART-LINUX.md", BLOOD_NOTICES)}
     out.mkdir(parents=True, exist_ok=True)
-    name = out / f"VYRE-{version_of('linux')}-linux-{'x64' if machine == 0x3e else 'arm64'}.tar.gz"
+    name = out / f"VYRE-{release_of('linux')}-linux-{'x64' if machine == 0x3e else 'arm64'}.tar.gz"
     with name.open("wb") as file, gzip.GzipFile("", "wb", 9, file, DAY) as packed, \
             tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
         for rel, content in sorted(files.items()):
@@ -212,7 +223,7 @@ def bundle_macos(app, out, pack=ditto):
     files = {"VYRE.app/" + rel: data for rel, data in app_files(app).items()}
     files.update(documents("docs/QUICKSTART-MACOS.md", BLOOD_NOTICES))
     out.mkdir(parents=True, exist_ok=True)
-    name = out / f"VYRE-{version_of('macos')}-macos-arm64.zip"
+    name = out / f"VYRE-{release_of('macos')}-macos-arm64.zip"
     name.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="vyre-") as work:
         top = Path(work) / "VYRE"

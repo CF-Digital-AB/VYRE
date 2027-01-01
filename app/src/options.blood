@@ -5,7 +5,7 @@ namespace vyre
 fn on_past(b:Browser) -> bool { b.current<b.tabs.len() && b.tabs[b.current].url==PAST }
 // Both pages are lists of rows and share everything that is about rows.
 fn on_list(b:Browser) -> bool { b.current<b.tabs.len() && (b.tabs[b.current].url==SETUP || b.tabs[b.current].url==PAST) }
-fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS,b.usual.state)} }
+fn setup_rows(b:Browser) -> Vec<Row> { if on_past(b) {b.list.clone()} else {settings_rows(b.words,b.settings,b.extras,b.private_mode,HAS_EXTRAS,b.usual.state,b.engine,b.engine_note)} }
 fn setup_width(b:Browser) -> i32 { page_column(page_width(b)*96/b.dpi) }
 fn setup_room(b:Browser) -> i32 { (b.h-bar_height(b))*96/b.dpi }
 fn setup_left(b:Browser) -> i32 { page_left(b)+(page_width(b)-px(b,setup_width(b)))/2 }
@@ -81,6 +81,7 @@ fn use_item(mut b:Browser,n:u64) needs { Sys } {
     else if r.key=="mapp" { ask_add(mut b) }
     else if r.key=="standard" { choose_default(mut b) }
     else if r.key=="cfnote" { open_new(mut b,NOTE_APP); return }
+    else if r.key=="nyare" { open_new(mut b,RELEASES); return }
     else if r.key=="tillägg" { switch_extra(mut b,number(r.value)) }
     else if r.key=="hämtningar" {
         let to=choose_folder(b,tr(b,"Välj mappen för nedladdade filer"))
@@ -108,6 +109,7 @@ fn set_choice(mut b:Browser,key:str,value:str) needs { Sys } {
     if key=="tema" { apply_theme(mut b) }
     else if key=="flikar" { b.first=0; relayout(mut b) }
     else if key=="shield" { renew_pages(mut b) }
+    else if key=="återställ" { save_session(mut b) }
     else if key=="språk" { learn_words(mut b); show_title(b) }
     else if key=="hämtningar" || key=="formulär" { for i in 0..b.tabs.len() { if b.tabs[i].view!=0 { prepare_view(b,b.tabs[i].view) } } }
     redraw(b)
@@ -177,16 +179,17 @@ fn use_past(mut b:Browser,r:Row,choice:u64) needs { Sys } {
         return
     }
     let day=number(r.key)
+    let log=read_log(mut b)
     let left:Vec<Visit> = []
-    for v in read_log(mut b) { if v.url!=r.value || day_of(moment(v.when))!=day { left.push(v.clone()) } }
-    forget(mut b,left)
+    for v in log { if v.url!=r.value || day_of(moment(v.when))!=day { left.push(v.clone()) } }
+    forget(mut b,log,left)
 }
 fn forget_span(mut b:Browser,id:str) needs { Sys } {
     let log=read_log(mut b)
     let back=span_seconds(id)
     let left=before(log,if back==0 {0} else {now_seconds()-back})
     let n=log.len()-left.len()
-    if n==0 && (back!=0 || b.closed.is_empty()) { tell(mut b,tr(b,"Det finns ingen historik från den tiden")); return }
+    if n==0 && (back!=0 || b.closed.is_empty() && !has_way(b)) { tell(mut b,tr(b,"Det finns ingen historik från den tiden")); return }
     let name=span_name(b.words,id)
     if !b.testing && !sure(b,fill(tr(b,"Vill du radera %1 besök ur historiken (%2)? Det går inte att ångra."),["$n",name]),tr(b,"Rensa historik")) { return }
     // A closed tab is a visit too.
@@ -195,11 +198,13 @@ fn forget_span(mut b:Browser,id:str) needs { Sys } {
     let kept:Vec<Kept> = []
     if back!=0 { for t in b.closed { if !gone.contains(t.url) { kept.push(t.clone()) } } }
     b.closed=kept
-    forget(mut b,left)
+    forget(mut b,log,left)
     tell(mut b,tr(b,"Historiken är raderad"))
 }
-fn forget(mut b:Browser,left:[Visit]) needs { Sys } {
+fn forget(mut b:Browser,log:[Visit],left:[Visit]) needs { Sys } {
     write_log(mut b,left)
+    forget_trails(mut b,log,left)
+    save_anew(mut b)
     if on_past(b) {
         b.focus=-1
         load_past(mut b)

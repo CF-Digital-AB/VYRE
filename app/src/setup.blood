@@ -18,6 +18,7 @@ const STILL_OPEN: u32 = 2
 const NOT_WRITTEN: u32 = 3
 const NOT_REGISTERED: u32 = 4
 const GAVE_UP: u32 = 5
+const TOO_OLD: u32 = 6
 const PATIENCE: u64 = 25000
 
 @derive(Copy, Eq)
@@ -45,6 +46,7 @@ struct Setup {
     own:str=""            // this program
     folder:str=""         // where VYRE is or will be
     before:str=""         // the version that is already there
+    raised:bool=false     // this program has the rights of an administrator
     usual:bool=false      // VYRE is the default browser
     choose:bool=false     // the user wants it to be
     data:Vec<u8> =[]
@@ -113,6 +115,7 @@ fn setup_started(args:[str]) -> bool needs { Sys } {
         return true
     }
     s.before=registry_read(UNINSTALL,"DisplayVersion")
+    s.raised=Sys.is_admin()!=0
     s.usual=is_default()
     s.core=system_start()
     if s.core==0 { Sys.leave(NOT_WRITTEN); return true }
@@ -240,7 +243,7 @@ fn register_program(s:Setup,exe:str) -> bool needs { Sys } {
     Sys.local_time(mut t)
     let day=day_of(t)
     let ok=registry_write(UNINSTALL,"DisplayName","VYRE")
-    ok=registry_write(UNINSTALL,"DisplayVersion",s.bundle.version) && ok
+    ok=registry_write(UNINSTALL,"DisplayVersion",full_version(s.bundle.version)) && ok
     ok=registry_write(UNINSTALL,"DisplayIcon","$exe,0") && ok
     ok=registry_write(UNINSTALL,"Publisher","CF Digital AB") && ok
     ok=registry_write(UNINSTALL,"URLInfoAbout",HOME_PAGE) && ok
@@ -378,6 +381,7 @@ fn clean_after(s:Setup) needs { Sys } {
 // ------------------------------------------------------------- Without a window
 fn run_quietly(mut s:Setup) needs { Sys } {
     if s.stage==.Failed { return }
+    if older(s) && !s.order.older { s.result=TOO_OLD; return }
     let start=Sys.ticks()
     while true {
         ask_to_close(mut s)
@@ -394,6 +398,11 @@ const HIGH: i32 = 372
 const EDGE_ROOM: i32 = 32
 fn sx(s:Setup,n:i32) -> i32 { scale(s.dpi,n) }
 fn word(s:Setup,t:str) -> str { say(s.words,t) }
+// What this program starts gets its rights, and web pages should not have
+// those of an administrator. The Start menu starts VYRE with the user's own.
+fn may_start(s:Setup) -> bool { s.stage==.Done && !s.order.remove && !s.raised }
+// A newer VYRE is installed already.
+fn older(s:Setup) -> bool { !s.order.remove && goes_back(s.before,full_version(s.bundle.version)) }
 
 fn setup_title(s:Setup) -> str {
     if s.order.remove {
@@ -403,7 +412,7 @@ fn setup_title(s:Setup) -> str {
     }
     if s.stage==.Done { return word(s,"VYRE är installerat") }
     if s.stage==.Failed { return word(s,"VYRE kunde inte installeras") }
-    word(s,if s.before.is_empty() {"Installera VYRE"} else {"Uppdatera VYRE"})
+    word(s,if s.before.is_empty() {"Installera VYRE"} else if older(s) {"Installera äldre version"} else {"Uppdatera VYRE"})
 }
 fn setup_text(s:Setup) -> str needs { Sys } {
     if s.stage==.Closing { return word(s,"Väntar på att VYRE stängs. Flikarna sparas, utom de privata.") }
@@ -420,13 +429,15 @@ fn setup_text(s:Setup) -> str needs { Sys } {
         if s.order.wipe { return word(s,"Programmet och alla dina uppgifter i VYRE tas bort.") }
         return fill(word(s,"Programmet tas bort. Dina flikar, favoriter och inloggningar ligger kvar i %1"),[home])
     }
-    let version=s.bundle.version.clone()
+    let version=full_version(s.bundle.version)
     if s.stage==.Done {
+        if s.raised { return fill(word(s,"Version %1 är installerad. Öppna VYRE från Startmenyn. Härifrån skulle webbläsaren få en administratörs rättigheter."),[version]) }
         if s.usual { return word(s,"VYRE är din standardwebbläsare.") }
         if s.choose { return fill(word(s,"Ett steg är kvar: %1."),[default_hint(s.words)]) }
         return fill(word(s,"Version %1 är klar att använda."),[version])
     }
     if s.before.is_empty() || s.before==version { return fill(word(s,"Version %1. Installeras bara för dig och behöver ingen administratör."),[version]) }
+    if older(s) { return fill(word(s,"Du har version %1, som är nyare än %2. En äldre version kan ha fel som är rättade i den nyare."),[s.before.clone(),version]) }
     fill(word(s,"Version %1 ersätts med %2. Flikar och inställningar finns kvar."),[s.before.clone(),version])
 }
 fn setup_items(s:Setup) -> Vec<Item> needs { Sys } {
@@ -443,8 +454,8 @@ fn setup_items(s:Setup) -> Vec<Item> needs { Sys } {
     let line=HIGH-EDGE_ROOM-38
     let right=WIDE-EDGE_ROOM
     let wide_one:i32=150
-    let first=word(s,if s.stage==.Done {"Starta VYRE"} else if s.stage==.Failed {"Försök igen"} else if s.order.remove {"Avinstallera"} else if s.before.is_empty() {"Installera"} else {"Uppdatera"})
-    let has_main=s.stage==.Ask || s.stage==.Done && !s.order.remove || s.stage==.Failed && s.result!=BAD_PACKAGE
+    let first=word(s,if s.stage==.Done {"Starta VYRE"} else if s.stage==.Failed {"Försök igen"} else if s.order.remove {"Avinstallera"} else if s.before.is_empty() {"Installera"} else if older(s) {"Installera äldre"} else {"Uppdatera"})
+    let has_main=s.stage==.Ask || may_start(s) || s.stage==.Failed && s.result!=BAD_PACKAGE
     if has_main { out.push(Item { key:if s.stage==.Done {KEY_START} else {KEY_GO}, part:.Main, text:first, x:right-wide_one, y:line, w:wide_one, h:38 }) }
     if s.stage!=.Working { out.push(Item { key:KEY_CLOSE, part:.Button, text:word(s,if s.stage==.Done || s.stage==.Failed {"Stäng"} else {"Avbryt"}), x:right-if has_main || s.stage==.Closing {wide_one+12+110} else {110}, y:line, w:110, h:38 }) }
     out

@@ -46,9 +46,25 @@ test "the page script leaves paused sites alone" {
     assert s.contains("['svt.se','dn.se']") && s.contains("adPlacements")
 }
 test "a paused ending does not pause the sites below it" {
-    let paused=["svt.se","github.io","alice.pages.dev"]
-    assert page_script(true,paused).contains("if(['github.io',].includes(h)||['svt.se','alice.pages.dev'].some(")
-    assert shield_json(shield_new(""),paused).contains("\"if-domain\":[\"*svt.se\",\"github.io\",\"*alice.pages.dev\"]")
+    let paused=["svt.se","github.io","alice.pages.dev","linode.com","wiki"]
+    assert page_script(true,paused).contains("if(['github.io','linode.com','www.linode.com','wiki',].includes(h)||['svt.se','alice.pages.dev'].some(")
+    assert shield_json(shield_new(""),paused).contains("\"if-domain\":[\"*svt.se\",\"github.io\",\"*alice.pages.dev\",\"linode.com\",\"www.linode.com\",\"wiki\"]")
+}
+// What the script of the page and the rules of WebKit make of a pause.
+fn reached(name:str,host:str) -> bool { if pause_alone(name) {pause_hosts(name).contains(host)} else {host==name || host.ends_with(".$name")} }
+test "a pause means the same everywhere" {
+    let hosts=["svt.se","www.svt.se","a.b.svt.se","notsvt.se","svt.se.","www.svt.se.","github.io","www.github.io","alice.github.io","www.alice.github.io","bob.github.io","github.io.","alice.github.io.",
+        "linode.com","www.linode.com","cloud.linode.com","x.cloud.linode.com","www.cloud.linode.com","1.ip.nodebalancer.linode.com","2.ip.nodebalancer.linode.com","linode.com.",
+        "kobe.jp","www.kobe.jp","c.kobe.jp","b.c.kobe.jp","city.kobe.jp","www.city.kobe.jp","sch.uk","a.sch.uk","www.a.sch.uk","b.a.sch.uk","www.ck","ck","a.ck","b.a.ck",
+        "amazonaws.com","s3.amazonaws.com","x.s3.amazonaws.com","y.s3.amazonaws.com","windows.net","a.blob.core.windows.net","b.blob.core.windows.net",
+        "localhost","wiki","en.wiki","a.en.wiki","127.0.0.1","bbc.co.uk","www.bbc.co.uk","co.uk","itv.co.uk","net.de","www.net.de"]
+    let wrong=""
+    for a in hosts {
+        let name=pause_name(a)
+        assert pause_name(name)==name && reached(name,a)
+        for b in hosts { if reached(name,b)!=(pause_name(b)==name) { wrong.push("$name and $b, ") } }
+    }
+    assert wrong==""
 }
 
 test "WebKit gets the same rules" {

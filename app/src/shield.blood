@@ -123,10 +123,14 @@ fn shield_json(s:Shield,paused:[str]) -> str {
     if !paused.is_empty() && out.len()>1 {
         let list=""
         for p in paused {
-            if !list.is_empty() { list.push(",") }
-            let site=kit_escape(p).replace("\\\\","")
-            // The star takes the names below too. They belong to others when the site is an ending.
-            list.push(if is_ending(p) {"\"$site\""} else {"\"*$site\""})
+            // The star takes the names below too.
+            let alone=pause_alone(p)
+            let names:Vec<str> = if alone {pause_hosts(p)} else {[p.clone()]}
+            for name in names {
+                let site=kit_escape(name).replace("\\\\","")
+                if !list.is_empty() { list.push(",") }
+                list.push(if alone {"\"$site\""} else {"\"*$site\""})
+            }
         }
         out.push(",{\"trigger\":{\"url-filter\":\".*\",\"if-domain\":[$list]},\"action\":{\"type\":\"ignore-previous-rules\"}}")
     }
@@ -204,7 +208,8 @@ fn page_script(shield:bool,paused:[str]) -> str {
     let list=""
     let only=""
     for p in paused {
-        if is_ending(p) { only.push("'$p',") } else { if !list.is_empty() { list.push(",") }; list.push("'$p'") }
+        if pause_alone(p) { for name in pause_hosts(p) { only.push("'$name',") } }
+        else { if !list.is_empty() { list.push(",") }; list.push("'$p'") }
     }
     out.push("(()=>{const h=location.hostname;if([$only].includes(h)||[$list].some(s=>h===s||h.endsWith('.'+s)))return;")
     out.push(TIDY)

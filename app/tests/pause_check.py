@@ -38,4 +38,20 @@ ok('adressen github.io har Shield kvar', visit('github.io') == 'stoppad')
 v.do('pause'); time.sleep(1); ok('github.io kan pausas för sig', ad('github.io') == 'hämtad' and until(lambda: 'github.io' in paused().split()), paused())
 ok('och då har grannen ändå Shield kvar', visit('bob.github.io') == 'stoppad')
 visit('alice.github.io'); v.do('pause'); time.sleep(1); ok('Shield slås på igen', ad('alice.github.io') == 'stoppad' and until(lambda: paused() == 'github.io'), paused())
-v.process.terminate(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)
+ok('Shield pausas på en värd där andra har egna platser', visit('www.linode.com') == 'stoppad' and not v.do('pause') and not time.sleep(1) and ad('www.linode.com') == 'hämtad' and until(lambda: 'linode.com' in paused().split()), paused())
+ok('och platserna där har Shield kvar', visit('1.ip.nodebalancer.linode.com') == 'stoppad')
+visit('alice.github.io')
+for name, script in (('hundratusen punkter', "'a'+'.'.repeat(100000)"), ('en halv miljon delar', "'a.'.repeat(500000)+'se'")):
+    p = page(cdp, '//alice.github.io/'); p.js(f"setTimeout(()=>location.href='http://'+{script}+'/',50)"); p.close(); time.sleep(3); began = time.time()
+    ok('sidan byter till en adress med ' + name, v.process.poll() is None and v.alive() and time.time() - began < 2, f'svar efter {time.time() - began:.1f} s')
+    if v.process.poll() is not None or not v.alive(): break
+    visit('alice.github.io')
+# I ett privat fönster gäller pausen bara där, och fönstret skriver inget om den.
+visit('alice.github.io'); v.do('pause'); until(lambda: 'alice.github.io' in paused().split()); before = paused(); v.close(); cdp += 1
+v = Vyre(exe, folder, 'https://hemlig.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors', private=True)
+until(lambda: v.title().startswith('hemlig')); time.sleep(.3); ok('ett privat fönster har Shield på', ad('hemlig.example') == 'stoppad')
+v.do('pause'); time.sleep(1); ok('och kan pausa det', ad('hemlig.example') == 'hämtad'); ok('utan att det skrivs', paused() == before, paused())
+v.do('memory'); time.sleep(.3); ok('inte heller när en annan inställning ändras', paused() == before and 'hemlig' not in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8').read(), paused())
+visit('alice.github.io'); v.do('pause'); time.sleep(1); ok('en pausad webbplats får Shield igen i det fönstret', ad('alice.github.io') == 'stoppad' and paused() == before, paused())
+if v.process.poll() is None: v.process.terminate()
+print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

@@ -1,0 +1,29 @@
+name: Translation
+description: A text in VYRE is wrong or sounds odd in your language, or you want to add a language
+labels: [translation]
+body:
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - English
+        - Swedish
+        - Chinese
+        - Indonesian
+        - A new language (say which below)
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What does it say now, and where?
+      placeholder: The menu says "..."
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What should it say?
+    validations:
+      required: true

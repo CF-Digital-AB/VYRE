@@ -282,8 +282,8 @@ fn close_panel(mut b:Browser) needs { Sys } {
     let _=Sys.show(b.panel_window,0)
     redraw_bar(b)
 }
-fn toast(mut b:Browser,s:str) needs { Sys } {
-    b.panel=Panel { kind:.Toast, lines:[Line { icon:"\u{E7FC}", title:s.clone() }] }
+fn toast(mut b:Browser,s:str,icon:str="\u{E7FC}") needs { Sys } {
+    b.panel=Panel { kind:.Toast, lines:[Line { icon:icon.clone(), title:s.clone() }] }
     show_panel(b)
     let _=Sys.timer(b.hwnd,3,3500,0)
 }
@@ -339,17 +339,18 @@ fn open_menu(mut b:Browser) needs { Sys } {
     for t in b.tabs { if t.life!=.Away { loaded=loaded+1 } }
     let all=b.tabs.len()
     let url=b.tabs[b.current].url.clone()
-    let site=site_of(host_of(url))
+    let site=pause_name(host_of(url))
     let limit=awake_limit(b.settings.memory)
     let level=if b.settings.memory=="snål" {tr(b,"Snål")} else if b.settings.memory=="generös" {tr(b,"Generös")} else {tr(b,"Normal")}
     let theme=if b.settings.theme=="ljust" {tr(b,"Ljust")} else if b.settings.theme=="mörkt" {tr(b,"Mörkt")} else {tr(b,"Som systemet")}
     let l:Vec<Line> = []
+    if !b.engine_note.is_empty() { l.push(Line { icon:"\u{E7BA}", title:tr(b,b.engine_note), act:.Command(DO_SETUP) }) }
     l.push(Line { icon:"\u{E710}", title:tr(b,"Ny flik"), note:"Ctrl+T", act:.Command(DO_NEW) })
     l.push(Line { icon:"\u{E727}", title:tr(b,"Nytt privat fönster"), note:tr(b,"Ctrl+Skift+N"), act:.Command(DO_PRIVATE) })
     if !b.closed.is_empty() { l.push(Line { icon:"\u{E7A7}", title:tr(b,"Öppna stängd flik igen"), note:tr(b,"Ctrl+Skift+T"), act:.Command(DO_REOPEN) }) }
     l.push(Line { icon:"\u{E721}", title:tr(b,"Sök bland flikar"), note:"Ctrl+K", act:.Command(DO_FIND) })
     l.push(Line { title:"" })
-    if is_web(url) && b.settings.shield { l.push(Line { icon:"\u{EA18}", title:fill(tr(b,if site_paused(b,url) {"Slå på Shield på %1"} else {"Pausa Shield på %1"}),[site.clone()]), act:.Command(DO_PAUSE) }) }
+    if can_pause(url) && b.settings.shield { l.push(Line { icon:"\u{EA18}", title:fill(tr(b,if site_paused(b,url) {"Slå på Shield på %1"} else {"Pausa Shield på %1"}),[site.clone()]), act:.Command(DO_PAUSE) }) }
     l.push(Line { icon:"\u{EA18}", title:tr(b,"Shield mot reklam och spårning"), note:onoff(b,b.settings.shield), act:.Command(DO_SHIELD), on:b.settings.shield })
     l.push(Line { icon:"\u{E7FC}", title:tr(b,"Spelläge"), note:tr(b,"Ctrl+Skift+F"), act:.Command(DO_GAME) })
     l.push(Line { icon:"\u{E950}", title:tr(b,"Laddade flikar"), note:fill(tr(b,"%1, högst %2"),[level.clone(),"$limit"]), act:.Command(DO_MEMORY) })
@@ -783,8 +784,8 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_DEFAULT { choose_default(mut b) }
     else if n==DO_NOTHING { answered_default(mut b) }
     else if n==DO_PAUSE {
-        if !is_web(url) { return }
-        let site=site_of(host_of(url))
+        if !can_pause(url) { return }
+        let site=pause_name(host_of(url))
         let paused=site_paused(b,url)
         let left:Vec<str> = []
         for s in b.settings.paused { if s!=site { left.push(s.clone()) } }

@@ -23,7 +23,8 @@ def ascii_name(name):
 
 
 def rules(text):
-    """Three sorted lists: plain rules, the names below which every name is one, and the exceptions.
+    """Four sorted lists: plain rules, the names below which every name is one, the exceptions, and the sites that
+    have such endings below them.
 
     An ending of a single label is left out, because that is what applies to every name without a rule.
     """
@@ -42,17 +43,29 @@ def rules(text):
             raise SystemExit(f"Not a rule that VYRE can use: {line}")
         if into is not plain or "." in name:
             into.add(name)
-    return [sorted(kind, key=lambda name: name.encode("ascii")) for kind in (plain, wild, spared)]
+    shared = set()
+    for name in plain | wild:
+        labels = name.split(".")
+        # A site is one label longer than an ending. Everything above "com" in "a.b.example.com" is looked at.
+        for start in range(0 if name in wild else 1, len(labels) - 1):
+            above = labels[start:]
+            ending = ".".join(above[1:])
+            if ".".join(above) not in plain and (len(above) == 2 or ending in plain) and ending not in wild:
+                shared.add(".".join(above))
+    return [sorted(kind, key=lambda name: name.encode("ascii")) for kind in (plain, wild, spared, shared)]
 
 
 def source(data):
-    text = data.decode("utf-8")
-    if "===BEGIN ICANN DOMAINS===" not in text or "===END PRIVATE DOMAINS===" not in text:
+    text = data.decode("utf-8").replace("\r\n", "\n")
+    version = re.search(r"^// VERSION: (\S+)$", text, re.M)
+    parts = [re.search(f"===BEGIN {name} DOMAINS===(.*)===END {name} DOMAINS===", text, re.S) for name in ("ICANN", "PRIVATE")]
+    # Fewer rules than this mean that something is missing. The list only grows.
+    if not version or not all(parts) or any(len(rules(part[1])[0]) < least for part, least in zip(parts, (5000, 3000))):
         raise SystemExit("This is not the whole Public Suffix List")
-    version = re.search(r"^// VERSION: (\S+)$", text, re.M)[1]
-    plain, wild, spared = rules(text)
-    if len(plain) < 5000 or not wild or not spared:
-        raise SystemExit("The Public Suffix List is too short")
+    version = version[1]
+    plain, wild, spared, shared = rules(text)
+    if not {"co.uk", "github.io"} <= set(plain) or "ck" not in wild or "www.ck" not in spared:
+        raise SystemExit("The Public Suffix List lacks rules that it has always had")
 
     def const(name, about, names):
         return f'// {about}\nconst {name}: str = r#"' + "\n".join(names) + '"#\n'
@@ -66,7 +79,8 @@ def source(data):
         "// distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.\n",
         const("SUFFIXES", "Endings below which different people have their own sites.", plain),
         const("SUFFIXES_BELOW", "Every name directly below one of these is such an ending.", wild),
-        const("SUFFIXES_NOT", "These are ordinary sites all the same.", spared)))
+        const("SUFFIXES_NOT", "These are ordinary sites all the same.", spared),
+        const("SUFFIXES_UNDER", "Sites with endings below them, so that not every name below them is theirs.", shared)))
 
 
 if __name__ == "__main__":

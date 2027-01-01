@@ -88,6 +88,11 @@ class Packaging(unittest.TestCase):
         second = package.bundle(self.exe, None, self.root).read_bytes()
         self.assertEqual(first, second)
 
+    def test_the_program_knows_the_reviewed_extension(self):
+        # VYRE adds this build of the extension without a question, and no other.
+        source = (package.ROOT / "app/src/plugin.blood").read_text("utf-8")
+        self.assertIn(f'const BUNDLED: str = "{package.PIN.read_text().strip()}"', source)
+
     def test_only_exact_reviewed_bytes(self):
         pin = self.root / "pin"
         pin.write_text(package.fingerprint(package.extension_files(self.dist)))
@@ -141,7 +146,7 @@ class Packaging(unittest.TestCase):
         with patch.object(package, "PIN", pin):
             for extension, edition in ((None, "-developer"), (self.dist, "")):
                 path = package.bundle_setup(self.exe, extension, self.root)
-                self.assertEqual(path.name, f"VYRE-{package.version_of('src')}-windows-x64{edition}-setup.exe")
+                self.assertEqual(path.name, f"VYRE-{package.release_of('src')}-windows-x64{edition}-setup.exe")
                 self.assertEqual(path.with_name(path.name + ".sha256").read_text().split(),
                                  [hashlib.sha256(path.read_bytes()).hexdigest(), path.name])
                 first, files = self.read_setup(path.read_bytes())
@@ -253,6 +258,54 @@ class Packaging(unittest.TestCase):
         self.assertEqual(info["CFBundleExecutable"], "VYRE")
         self.assertEqual(info["CFBundleIconFile"].removesuffix(".icns"), "vyre")
 
+    def test_candidates_have_names_of_their_own(self):
+        self.exe.write_bytes(windows_program())
+        version = package.version_of("src")
+        source = package.ROOT / "app/src/settings.blood"
+        text = source.read_text(encoding="utf-8")
+        for name, middle in (("rc.1", "-rc.1"), ("rc.12", "-rc.12"), ("", "")):
+            with patch.object(package, "ROOT", self.root):
+                for system in ("src", "linux", "macos"):
+                    (self.root / "app" / system).mkdir(parents=True, exist_ok=True)
+                    (self.root / "app" / system / "package.blood").write_text(f'version: "{version}"', encoding="utf-8")
+                (self.root / "app/src/settings.blood").write_text(re.sub('CANDIDATE: str = "[^"]*"', f'CANDIDATE: str = "{name}"', text), encoding="utf-8")
+                self.assertEqual({package.release_of(system) for system in ("src", "linux", "macos")}, {version + middle})
+                with patch.object(package, "documents", return_value={}):
+                    self.assertEqual(package.bundle(self.exe, None, self.root).name, f"VYRE-{version}{middle}-windows-x64-developer.zip")
+                    path = package.bundle_setup(self.exe, None, self.root)
+            self.assertEqual(path.name, f"VYRE-{version}{middle}-windows-x64-developer-setup.exe")
+            # The setup program reads three numbers and nothing else.
+            self.assertEqual(self.read_setup(path.read_bytes())[0], "VYRE " + version)
+
+    def test_macos_rights(self):
+        """The app may only use what a page can ask for, and every such thing has a reason that macOS shows."""
+        folder = package.ROOT / "app/macos"
+        rights = plistlib.loads((folder / "entitlements.plist").read_bytes())
+        info = plistlib.loads((folder / "Info.plist").read_bytes())
+        reasons = {"com.apple.security.device.camera": "NSCameraUsageDescription",
+                   "com.apple.security.device.audio-input": "NSMicrophoneUsageDescription",
+                   "com.apple.security.personal-information.location": "NSLocationWhenInUseUsageDescription"}
+        self.assertEqual(rights, dict.fromkeys(reasons, True))
+        self.assertLessEqual(set(reasons.values()), info.keys())
+        self.assertIs(info["LSFileQuarantineEnabled"], True)
+        # macOS reads this file in a simpler way than other lists, and a comment in it can be too much.
+        self.assertNotIn(b"<!--", (folder / "entitlements.plist").read_bytes())
+
+    def test_macos_signature(self):
+        rights = (package.ROOT / "app/macos/entitlements.plist").read_bytes()
+        hard, plain = "CodeDirectory v=20500 flags=0x10002(adhoc,runtime) hashes=9", "CodeDirectory v=20400 flags=0x2(adhoc) hashes=9"
+        for flags, given, good in ((hard, rights, True), (plain, rights, False), (hard, b"", False), (hard, plistlib.dumps({}), False)):
+            calls = []
+
+            def run(command, **_):
+                calls.append([str(part) for part in command])
+                return subprocess.CompletedProcess(command, 0, given, flags)
+            with self.subTest(flags=flags, given=given), patch.object(ci.subprocess, "run", run):
+                with contextlib.nullcontext() if good else self.assertRaises(SystemExit):
+                    ci.sign_macos(self.root / "VYRE.app")
+            self.assertEqual(calls[0][:4], ["codesign", "--force", "--options", "runtime"])
+            self.assertIn("--entitlements", calls[0])
+
     def test_desktop_file(self):
         text = (package.ROOT / "app/linux/vyre.desktop").read_text(encoding="utf-8")
         entry = configparser.RawConfigParser(strict=True)
@@ -310,6 +363,18 @@ class Packaging(unittest.TestCase):
             done = subprocess.run([sys.executable, package.ROOT / "tools/ci_report.py", "--", sys.executable, "-c", f"print('hej'); raise SystemExit({code})"],
                                   capture_output=True, text=True, env={**os.environ, "GITHUB_ACTIONS": ""})
             self.assertEqual((done.returncode, done.stdout.strip()), (code, "hej"))
+
+
+class Workflow(unittest.TestCase):
+    def test_only_the_statement_job_may_write(self):
+        text = (package.ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        for use in re.findall(r"uses: (\S+)", text):
+            self.assertRegex(use, r"^[\w-]+/[\w-]+@[0-9a-f]{40}$")
+        rest, attest = text.split("\n  attest:\n")
+        self.assertNotRegex(rest, r"(?m)^\s+[\w-]+: write$|write-all")
+        self.assertEqual(sorted(re.findall(r"([\w-]+): write", attest)), ["attestations", "id-token"])
+        self.assertNotIn("checkout", attest)
+        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", attest)
 
 
 if __name__ == "__main__":

@@ -43,6 +43,9 @@ try {
         $path = $files[0].FullName
         $digest = (Get-Content -Raw -LiteralPath "$path.sha256").Split(' ')[0]
         if ($digest -ne (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash) { throw "Checksum mismatch: $Artifact" }
+        # The checksum comes from the same place as the file. The statement names the commit that it was built from.
+        gh attestation verify $path --repo $repo --source-ref refs/heads/main --source-digest $head | Out-Host
+        if ($LASTEXITCODE) { throw "GitHub has no statement about this file: $Artifact" }
         $path
     }
     $zip = Get-Package 'VYRE-windows-x64-developer' 'VYRE-*-windows-x64-developer.zip'

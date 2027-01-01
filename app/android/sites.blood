@@ -104,7 +104,7 @@ fn follow(mut c:Core,i:u64,url:str,sent:bool) {
 
 // ------------------------------------------------------------- Shield
 // The name that a pause is saved under, and whether there can be one.
-fn paused_as(host:str) -> str { site_of(host) }
+fn paused_as(host:str) -> str { pause_name(host) }
 fn can_be_paused(host:str) -> bool {
     if host.is_empty() || host.len()>254 { return false }
     let b:[u8]=host
