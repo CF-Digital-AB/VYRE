@@ -20,7 +20,7 @@ def make(version='1.0', name='Valv'):
                'content_scripts': [{'matches': ['http://127.0.0.1/*'], 'js': ['cs.js'], 'run_at': 'document_start'}]}, open(made + r'\manifest.json', 'w'))
     open(made + r'\bg.js', 'w').write('chrome.runtime.onMessage.addListener(()=>{})'); open(made + r'\ruta.html', 'w').write('<!doctype html><title>ruta</title><body>ruta'); open(made + r'\cs.js', 'w').write("document.documentElement.dataset.id=chrome.runtime.id;chrome.runtime.sendMessage(1)")
 def read(name):
-    try: return open(os.path.join(folder, name), encoding='utf-8').read()
+    try: return open_saved(os.path.join(folder, name)).read()
     except OSError: return ''
 registry = lambda slug='valv': next((l.split('\t') for l in read('tillagg.txt').split('\n')[1:] if l.startswith(slug + '\t')), [''] * 8)
 def write(**change):

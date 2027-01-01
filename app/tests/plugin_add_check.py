@@ -16,7 +16,7 @@ def make(place, name, version='1.0', **more):
     json.dump({'manifest_version': 3, 'name': name, 'version': version, 'background': {'service_worker': 'bg.js'}, 'action': {'default_popup': 'ruta.html'}, **more}, open(place + r'\manifest.json', 'w', encoding='utf-8'))
     open(place + r'\bg.js', 'w').write('1'); open(place + r'\ruta.html', 'w').write('<!doctype html><title>ruta</title>'); return place
 def read(name):
-    try: return open(os.path.join(folder, name), encoding='utf-8').read()
+    try: return open_saved(os.path.join(folder, name)).read()
     except OSError: return ''
 registry = lambda: [l.split('\t') for l in read('tillagg.txt').split('\n')[1:] if l]
 versions = lambda: {x[0]: x[1] for x in registry()}

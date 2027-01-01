@@ -37,7 +37,7 @@ def ad(host):
 def visit(host):
     # Sidan kan vara samma som den som redan visas, så titeln räcker inte för att veta att den nya har kommit.
     before = served.count(host); v.go(f'https://{host}/'); until(lambda: served.count(host) > before and v.title().startswith(host)); time.sleep(.3); return ad(host)
-paused = lambda: next(l[8:].strip() for l in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8') if l.startswith('pausade='))
+paused = lambda: next(l[8:].strip() for l in open_saved(os.path.join(folder, 'installningar.txt')) if l.startswith('pausade='))
 until(lambda: v.title().startswith('www.alice')); time.sleep(.3)
 ok('Shield är på från början', ad('www.alice.github.io') == 'stoppad')
 v.do('pause'); time.sleep(1); ok('Shield pausas på sidan', ad('www.alice.github.io') == 'hämtad')
@@ -65,7 +65,7 @@ visit('alice.github.io'); v.do('pause'); until(lambda: 'alice.github.io' in paus
 v = Vyre(exe, folder, 'https://hemlig.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors', private=True)
 until(lambda: v.title().startswith('hemlig')); time.sleep(.3); ok('ett privat fönster har Shield på', ad('hemlig.example') == 'stoppad')
 v.do('pause'); time.sleep(1); ok('och kan pausa det', ad('hemlig.example') == 'hämtad'); ok('utan att det skrivs', paused() == before, paused())
-v.do('memory'); time.sleep(.3); ok('inte heller när en annan inställning ändras', paused() == before and 'hemlig' not in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8').read(), paused())
+v.do('memory'); time.sleep(.3); ok('inte heller när en annan inställning ändras', paused() == before and 'hemlig' not in open_saved(os.path.join(folder, 'installningar.txt')).read(), paused())
 visit('alice.github.io'); v.do('pause'); time.sleep(1); ok('en pausad webbplats får Shield igen i det fönstret', ad('alice.github.io') == 'stoppad' and paused() == before, paused())
 if v.process.poll() is None: v.process.terminate()
 print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

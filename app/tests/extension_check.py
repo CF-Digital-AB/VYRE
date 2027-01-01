@@ -18,7 +18,7 @@ def target(kind, part, wait=10):
     x = until(lambda: [x for x in targets() if x['type'] == kind and part in x['url']], wait)
     assert x, f'{kind} {part} saknas: ' + str([(t['type'], t['url'][:80]) for t in targets()]); return Page(x[0]['webSocketDebuggerUrl'])
 def registry():
-    try: return [l.split('\t') for l in open(os.path.join(folder, 'tillagg.txt'), encoding='utf-8').read().split('\n')[1:] if l]
+    try: return [l.split('\t') for l in open_saved(os.path.join(folder, 'tillagg.txt')).read().split('\n')[1:] if l]
     except OSError: return []
 def send(p, **m): return p.js(f'chrome.runtime.sendMessage({json.dumps(m)}).then(r=>JSON.stringify(r)).catch(e=>"fel: "+e)', timeout=20)
 def open_box(v):

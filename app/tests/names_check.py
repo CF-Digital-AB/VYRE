@@ -16,7 +16,7 @@ v = Vyre(exe, folder, port=9471 if part == 'meny' else 0); vis = lambda: bool(u.
 def name():
     n = ctypes.create_unicode_buffer(200); u.SendMessageW(w.HANDLE(v.edit()), 0x0d, 200, n); return n.value
 def tabs_file():
-    try: return open(os.path.join(folder, 'flikar.txt'), encoding='utf-8').read().split('\n')
+    try: return open_saved(os.path.join(folder, 'flikar.txt')).read().split('\n')
     except OSError: return []    # den byts just nu
 def saved(want): return until(lambda: any(l.split('\t')[-1] == want for l in tabs_file() if l.startswith('mapp')), 5)
 def menu(row, wait):

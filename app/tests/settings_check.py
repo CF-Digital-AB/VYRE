@@ -11,7 +11,7 @@ def ok(name, v, note=''):
     else: bad += 1
 def kept(key, value): return until(lambda: saved().get(key) == value, 5)  # det skrivs strax efter klicket
 def saved():
-    try: return dict(l.split('=', 1) for l in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8').read().split('\n') if '=' in l)
+    try: return dict(l.split('=', 1) for l in open_saved(os.path.join(folder, 'installningar.txt')).read().split('\n') if '=' in l)
     except OSError: return {}
 def rows(v):
     """Det som går att klicka på: {(namn, värde): (nummer, valt, yta)}"""
@@ -56,7 +56,7 @@ if part == 'sida':
     p = page(port, '/ett'); p.js(f'document.cookie="prov=1;max-age=9999";(()=>{{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["hej"]));a.download="prov.txt";document.body.append(a);a.click()}})()', gesture=True)
     ok('filen hamnar i den valda mappen', until(lambda: os.path.exists(os.path.join(to, 'prov.txt')), 8))
     v.do('setup'); ok('sidan öppnas i en ny flik från en webbsida', until(lambda: tabs(v) == 2, 5)); v.do('switch', 0); v.do('setup'); time.sleep(2.5); ok('och återanvänds sedan', tabs(v) == 2)
-    pick(v, 'historik', ''); ok('knappen öppnar historiken', v.title().startswith('Historik')); v.do('forget'); ok('all historik rensas', '/ett' not in open(os.path.join(folder, 'historik.txt'), encoding='utf-8').read()); v.do('setup')
+    pick(v, 'historik', ''); ok('knappen öppnar historiken', v.title().startswith('Historik')); v.do('forget'); ok('all historik rensas', '/ett' not in open_saved(os.path.join(folder, 'historik.txt')).read()); v.do('setup')
     pick(v, 'webbdata', ''); ok('kakorna rensas', until(lambda: page(port, '/ett').js('document.cookie') == '', 8))
     ok('stängs utan fel', v.close() == 0)
     v = start(); ok('kvar efter omstart', saved()['sök'] == 'duckduckgo' and saved()['klocka'] == 'av'); v.do('setup'); ok('valen visas igen', value(v, 'sök') == 'duckduckgo')

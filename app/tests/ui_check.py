@@ -25,7 +25,7 @@ v.post(0x202, 0, 20 << 16 | 690); time.sleep(4.5); ok('dra en flik åt höger', 
 v.click(44 + 100, 20, 'middle'); time.sleep(.3); v.do('switch', 0); ok('mittenklick stänger en flik', until(lambda: v.title().startswith('Gamma')))
 v.click(44 + 232 + 100, 20, 'right'); ok('högerklick visar flikmenyn', bool(v.popup())); v.shot(shots + r'\flikmeny.png', v.popup()); v.click(900, 20)
 v.click(W - 25, 63); ok('menyknappen', bool(v.popup())); time.sleep(.2); v.click(W - 25, 63); ok('menyknappen stänger', not v.popup())
-star = (lambda f: f[0] + f[2] - 21)(v.places()['falt', 0]); marks = lambda: os.path.exists(folder + r'\favoriter.txt') and '/gamma' in open(folder + r'\favoriter.txt', encoding='utf-8').read()
+star = (lambda f: f[0] + f[2] - 21)(v.places()['falt', 0]); marks = lambda: os.path.exists(folder + r'\favoriter.txt') and '/gamma' in open_saved(folder + r'\favoriter.txt').read()
 v.click(star, 63); ok('stjärnan sparar en favorit', until(marks, 3)); v.click(star, 63); ok('stjärnan tar bort den', until(lambda: not marks(), 3))
 v.do('find'); v.type('del'); ok('fliksökning', bool(v.popup())); v.shot(shots + r'\fliksok.png'); v.key(13, v.edit()); ok('Enter byter flik', until(lambda: v.title().startswith('Delta')))
 v.do('field'); v.type('beta'); v.shot(shots + r'\historik.png', v.popup()); v.key(0x28, v.edit()); v.key(0x28, v.edit()); v.key(0x1b, v.edit()); v.key(0x1b, v.edit())

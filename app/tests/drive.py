@@ -268,17 +268,20 @@ def server(routes):
     return s.server_address[1], seen
 
 
-def opened(path, wait=3):
-    """Öppnar en fil som VYRE kan vara mitt i att byta ut. Då säger Windows nej en kort stund."""
-    end = time.time() + wait
+def open_saved(path, wait=3):
+    """Öppnar en fil som VYRE kan vara mitt i att byta ut. Då säger Windows nej en kort stund, eller att den saknas."""
+    began = time.time()
     while True:
         try: return open(path, encoding='utf-8')
         except PermissionError:
-            if time.time() > end: raise
+            if time.time() > began + wait: raise
+        except FileNotFoundError:
+            # Den förra kopian ligger kvar bredvid när filen byts. Annars finns den inte alls.
+            if time.time() > began + min(wait, .5) or not os.path.exists(path + '.gammal'): raise
         time.sleep(.02)
 
 
 def saved_tabs(folder):
-    try: lines = opened(os.path.join(folder, 'flikar.txt')).read().split('\n')
+    try: lines = open_saved(os.path.join(folder, 'flikar.txt')).read().split('\n')
     except OSError: return []
     return [l.split('\t') for l in lines if l.startswith('flik\t')]

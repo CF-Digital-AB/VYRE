@@ -64,5 +64,5 @@ kept = saved_tabs(folder); ok('alla flikar sparades', len(kept) == len(before) +
 v = start(); p = page(cdp, '/p60'); ok('aktiv flik och scroll återställs', until(lambda: p.js('Math.round(scrollY)') == 1200, 6)); p.close()
 ok('bara den aktiva laddas vid start', len(pages(cdp)) == 1); v.do('before'); ok('en återställd flik laddas när den visas', until(lambda: len(pages(cdp)) == 2)); ok('stängs rent igen', v.close() == 0)
 v = Vyre(exe, folder, here + '/p70', port=cdp, private=True); page(cdp, '/p70').close(); time.sleep(3); v.close()
-ok('privat fönster lämnar inga spår', not any('/p70' in open(os.path.join(folder, f), encoding='utf-8').read() for f in ('flikar.txt', 'historik.txt')))
+ok('privat fönster lämnar inga spår', not any('/p70' in open_saved(os.path.join(folder, f)).read() for f in ('flikar.txt', 'historik.txt')))
 print(f'{good} ok, {bad} fel'); sys.exit(bad > 0)

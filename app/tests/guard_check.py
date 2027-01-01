@@ -90,7 +90,7 @@ if part == 'disk':
         def met(self, wait=5): return k.WaitForSingleObject(self.over.event, int(wait * 1000)) == 0
         def free(self): k.CloseHandle(self.h); k.CloseHandle(self.over.event)
     def read(name):
-        try: return open(os.path.join(folder, name), encoding='utf-8').read()
+        try: return open_saved(os.path.join(folder, name)).read()
         except OSError: return ''
     def quick(v):
         """How long VYRE takes to answer, at most, in milliseconds."""

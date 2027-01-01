@@ -15,7 +15,7 @@ def session(names, inside={}, folders=(), active=0):
 def state():
     """[(flik, mapp)], [(id, namn, ihopfälld)] så som det sparas."""
     for n in range(40):  # filen byts ut när flikarna sparas, så den kan saknas ett ögonblick
-        try: lines = open(os.path.join(folder, 'flikar.txt'), encoding='utf-8').read().split('\n'); break
+        try: lines = open_saved(os.path.join(folder, 'flikar.txt')).read().split('\n'); break
         except OSError: time.sleep(.02)
     tabs, folders, f = [], [], 0
     for l in lines:
