@@ -5,8 +5,10 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.TextView;
@@ -15,6 +17,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -30,7 +34,7 @@ import java.util.Arrays;
  * order.txt: lines for the core. The file is taken away when they have been carried out. When the first one is *,
  * they come from a thread that may not talk to the core, and that does so all the time meanwhile.
  * state.txt: the views tab, app and tabs, after every change.
- * lage.txt: what can be touched or read, each with left, top, right, bottom, kind and name. Before the
+ * lage.txt: how many touches have come, and what can be touched or read, each with left, top, right, bottom, kind and name. Before the
  * name also what a screen reader offers ("+Next tab"), and what it says of a whole screen ("=Tabs, 3 open").
  */
 final class Test {
@@ -54,8 +58,21 @@ final class Test {
     Test(Main m) {
         this.m = m;
         folder = m.getFilesDir();
+        Window w = m.getWindow();
+        Window.Callback own = w.getCallback();
+        w.setCallback((Window.Callback) Proxy.newProxyInstance(Test.class.getClassLoader(), new Class<?>[] {Window.Callback.class}, (proxy, method, with) -> {
+            if (method.getName().equals("dispatchTouchEvent") && ((MotionEvent) with[0]).getActionMasked() == MotionEvent.ACTION_DOWN) touches++;
+            try {
+                return method.invoke(own, with);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }));
         clock.post(this::look);
     }
+
+    /** How many fingers have come to the window. Android keeps some for itself, and those are nothing that VYRE can answer. */
+    private int touches;
 
     /** Called after every order. */
     void changed() {
@@ -78,7 +95,7 @@ final class Test {
                 changed = true;
                 Files.delete(order.toPath());
             }
-            StringBuilder places = new StringBuilder();
+            StringBuilder places = new StringBuilder("touches ").append(touches).append('\n');
             m.getWindow().getDecorView().getLocationOnScreen(corner);
             walk(m.getWindow().getDecorView(), places);
             write("lage.txt", places.toString());

@@ -289,7 +289,21 @@ class Test:
         # A menu slides in, and a finger aims at the row where it stops. So it does at what has just come.
         if not there or re.split(r"[ $]", r[1].split(" +")[0])[-1] in ("Line", "Tile"):
             r = until(lambda: self.still(name), 4) or r
-        self.phone.shell(f"input tap {round(r[2] + (r[4] - r[2]) * part)} {(r[3] + r[5]) // 2}")
+        self.touch(f"input tap {round(r[2] + (r[4] - r[2]) * part)} {(r[3] + r[5]) // 2}")
+
+    def touch(self, line):
+        """A touch that VYRE has to get. After one at the lowest edge Android looks for the gesture of Home, and a slow phone
+        may still do so when the next one comes. That one is then lost to every app, and a person touches again. A touch that
+        has come and that nothing is done with is not made again: that would be a fault of VYRE."""
+        def came():
+            found = re.match(r"touches (\d+)", self.mine("head -n 1 files/lage.txt", ok=True))
+            return found and int(found[1])
+        for _ in range(3):
+            before = came()
+            self.phone.shell(line)
+            if until(lambda: came() != before, 3, 0.05):
+                return
+            print(f"     Android kept a touch for itself: {line[:60]}", flush=True)
 
     def still(self, name):
         """The place of this, or nothing while it moves."""
@@ -311,10 +325,10 @@ class Test:
         if not r:
             raise Missing(f"nothing is called {name}. There is: {self.names()}")
         x, y = (r[2] + r[4]) // 2, (r[3] + r[5]) // 2
-        self.phone.shell(f"input swipe {x} {y} {x} {y} 900")
+        self.touch(f"input swipe {x} {y} {x} {y} 900")
 
     def swipe(self, x, y, u, v, ms=250):
-        self.phone.shell(f"input swipe {round(x)} {round(y)} {round(u)} {round(v)} {ms}")
+        self.touch(f"input swipe {round(x)} {round(y)} {round(u)} {round(v)} {ms}")
 
     def pull(self, page, x, y, u, v, ms=300):
         """Moves the page with a finger. `input` leaves out moves when the phone is slow, and a page that got none has not been pulled."""
@@ -326,13 +340,14 @@ class Test:
             print("     the page did not get the pull")
         return False
 
-    def drag(self, x, y, u, v, steps=6):
-        """A slow finger that is at the end before it leaves. Use it when the length of the way is what counts."""
+    def drag(self, x, y, u, v, steps=6, sure=True):
+        """A slow finger that is at the end before it leaves. Use it when the length of the way is what counts.
+        `sure` takes a moment after it, to see that it came."""
         if self.api < 30:
             return self.swipe(x, y, u, v, 800)
         way = [(round(x + (u - x) * n / steps), round(y + (v - y) * n / steps)) for n in range(steps + 1)]
         moves = [("DOWN", way[0])] + [("MOVE", at) for at in way[1:]] + [("UP", way[-1])]
-        self.phone.shell("; ".join(f"input motionevent {what} {at[0]} {at[1]}" for what, at in moves))
+        (self.touch if sure else self.phone.shell)("; ".join(f"input motionevent {what} {at[0]} {at[1]}" for what, at in moves))
 
     def swipe_back(self, part):
         """A swipe of Back that is let go when it has come so far. adb has no finger for it."""
@@ -352,7 +367,7 @@ class Test:
         web = next((r for r in self.places() if r[1].endswith(" Web")), None)
         if not web:
             raise Missing("no page is on the screen")
-        self.phone.shell(f"input tap {round(web[2] + x)} {round(web[3] + y)}")
+        self.touch(f"input tap {round(web[2] + x)} {round(web[3] + y)}")
 
     # --------------------------------------------------------- Pages
     def full(self, path):
@@ -1259,7 +1274,8 @@ def check_folding(t):
         t.ok("a touch brings all of it, also while the page moves", until(whole, 3), str(t.kind("Web") + t.kind("Pill") + t.kind("Slim")))
         t.shot("whole-toolbar")
         if t.api > 29:
-            t.drag(wide / 2, high * 0.5, wide / 2, high * 0.5 - 50 * t.density)
+            # Between half and all of the way: it goes on by itself when the finger leaves.
+            t.drag(wide / 2, high * 0.5, wide / 2, high * 0.5 - 42 * t.density, sure=False)
             t.phone.shell(f"input motionevent DOWN {wide // 2} {high // 2}")
             time.sleep(0.5)
             first = thin()
