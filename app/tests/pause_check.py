@@ -23,9 +23,15 @@ s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=Fal
 
 v = Vyre(exe, folder, 'https://www.alice.github.io/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors')
 def ad(host):
-    p = page(cdp, host if ':' in host else f'//{host}/'); until(lambda: p.js('document.readyState=="complete"'))
-    r = p.js("new Promise(r=>{const s=document.createElement('script');s.src='https://www.google-analytics.com/analytics.js';s.onload=()=>r('hämtad');s.onerror=()=>r('stoppad');document.head.append(s)})")
-    p.close(); return r
+    for last in (False, False, True):  # sidan kan bytas medan den blir tillfrågad
+        p = page(cdp, host if ':' in host else f'//{host}/')
+        try:
+            until(lambda: p.js('document.readyState=="complete"'))
+            return p.js("new Promise(r=>{const s=document.createElement('script');s.src='https://www.google-analytics.com/analytics.js';s.onload=()=>r('hämtad');s.onerror=()=>r('stoppad');document.head.append(s)})")
+        except RuntimeError as e:
+            if last or 'context was destroyed' not in str(e): raise
+            time.sleep(.5)
+        finally: p.close()
 def visit(host): v.go(f'https://{host}/'); until(lambda: v.title().startswith(host)); time.sleep(.3); return ad(host)
 paused = lambda: next(l[8:].strip() for l in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8') if l.startswith('pausade='))
 until(lambda: v.title().startswith('www.alice')); time.sleep(.3)
