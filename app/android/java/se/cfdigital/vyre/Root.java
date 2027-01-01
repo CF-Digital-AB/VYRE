@@ -626,21 +626,33 @@ final class Root extends ViewGroup implements Part {
         InputMethodManager k = m.getSystemService(InputMethodManager.class);
         if (show) {
             away = false;
-            field.requestFocus();
-            // The window may not have the focus yet, just after a start.
-            field.post(() -> {
-                if (field.hasWindowFocus()) k.showSoftInput(field, 0);
-                else field.getViewTreeObserver().addOnWindowFocusChangeListener(new android.view.ViewTreeObserver.OnWindowFocusChangeListener() {
-                    @Override public void onWindowFocusChanged(boolean has) {
-                        if (!has) return;
-                        field.getViewTreeObserver().removeOnWindowFocusChangeListener(this);
-                        if (field.isFocused()) k.showSoftInput(field, 0);
-                    }
-                });
-            });
+            wanted = SystemClock.uptimeMillis();
+            writer = field;
+            raise(field);
         } else {
+            writer = null;
             k.hideSoftInputFromWindow(getWindowToken(), 0);
         }
+    }
+
+    /** When VYRE last asked for the keyboard, and for which field. Null when it has been sent away since. */
+    private long wanted = -10_000;
+    private View writer;
+
+    private void raise(View field) {
+        InputMethodManager k = m.getSystemService(InputMethodManager.class);
+        field.requestFocus();
+        // The window may not have the focus yet, just after a start.
+        field.post(() -> {
+            if (field.hasWindowFocus()) k.showSoftInput(field, 0);
+            else field.getViewTreeObserver().addOnWindowFocusChangeListener(new android.view.ViewTreeObserver.OnWindowFocusChangeListener() {
+                @Override public void onWindowFocusChanged(boolean has) {
+                    if (!has) return;
+                    field.getViewTreeObserver().removeOnWindowFocusChangeListener(this);
+                    if (field.isFocused()) k.showSoftInput(field, 0);
+                }
+            });
+        });
     }
 
     /** Its height, with what is under it. */
@@ -853,9 +865,13 @@ final class Root extends ViewGroup implements Part {
         if (keyboard != before) arrange();
         // It is also gone for a moment when the phone is turned, and when something else lies over VYRE.
         boolean put = before > 0 && keyboard == 0 && hasWindowFocus() && SystemClock.uptimeMillis() - turned > 1000;
-        if (put && SystemClock.uptimeMillis() - hid < 1000) {
+        long now = SystemClock.uptimeMillis();
+        // Android also takes back a keyboard that it has just begun to show. Nobody is that fast, so it is asked for again.
+        boolean early = now - wanted < 500;
+        if (put && (early || now - hid < 1000)) {
             put = false;
             hid = -10_000;
+            if (early && writer != null && writer.isFocused()) raise(writer);
         }
         if (keyboard > 0 || put) away = put;
         if (put && screen != null && sheet == null) screen.keyboardClosed();
