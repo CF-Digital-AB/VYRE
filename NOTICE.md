@@ -18,4 +18,6 @@ app/src/suffixes.blood is made from the [Public Suffix List](https://publicsuffi
 
 The Linux version uses GTK, WebKitGTK, Cairo and Pango from your distribution, and the macOS version uses WebKit and other frameworks that are part of macOS. VYRE does not include copies of them.
 
+The Android version uses Android's own framework and Android System WebView, which are part of the phone. The APK includes androidx.webkit by the Android Open Source Project under the Apache License 2.0. The license is under app/vendor in the source tree, and the APK has the terms of all its parts in `assets/licences.txt`.
+
 CF Auth Pass is a separate proprietary Chrome extension by CF Digital AB. Official portable bundles include its compiled distribution. Its source project, build tools and development files are outside this repository. No permission to redistribute that extension is granted by VYRE's MPL license. The browser builds without it. The extension contains open source code. Its licenses are in `CF-Auth-Pass-NOTICES.txt` in the notices folder of the Windows packages and under app/vendor in the source tree.

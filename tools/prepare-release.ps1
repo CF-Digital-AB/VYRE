@@ -1,12 +1,24 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][long]$RunId,
-    [Parameter(Mandatory)][string]$Extension
+    [Parameter(Mandatory)][string]$Extension,
+    # The PKCS12 file with VYRE's key for Android. docs/RELEASE.md tells how it is made, once, and how it is kept.
+    [string]$AndroidKey
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $repo = 'CF-Digital-AB/VYRE'
 $dist = (Resolve-Path -LiteralPath $Extension).Path
+# Everybody who has VYRE on a phone can only update to an APK with this certificate.
+$certificate = Join-Path $PSScriptRoot 'android-cert.sha256'
+if (Test-Path -LiteralPath $certificate) {
+    if (!$AndroidKey) { throw 'Give the key for Android with -AndroidKey' }
+    $key = (Resolve-Path -LiteralPath $AndroidKey).Path
+} elseif ($AndroidKey) {
+    throw 'tools/android-cert.sha256 is missing. Commit the certificate of the key first, see docs/RELEASE.md'
+} else {
+    Write-Warning 'VYRE has no key for Android yet, so this release gets no APK'
+}
 Push-Location $root
 try {
     $head = git rev-parse HEAD
@@ -40,6 +52,14 @@ try {
         Get-Package 'VYRE-linux-arm64' 'VYRE-*-linux-arm64.tar.gz'
         Get-Package 'VYRE-macos-arm64' 'VYRE-*-macos-arm64.zip'
     )
+    # The APK is not signed until now. This is done before the old packages go, because it asks for a password.
+    if ($AndroidKey) {
+        $plain = Get-Package 'VYRE-android-arm64' 'VYRE-*-android-arm64-unsigned.apk'
+        $signed = Join-Path $stage 'android-signed'
+        python tools/android_sign.py $plain --key $key --out $signed
+        if ($LASTEXITCODE) { throw 'The APK is not signed' }
+        $ready += (Get-ChildItem -LiteralPath $signed -File -Filter 'VYRE-*-android-arm64.apk').FullName
+    }
     Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $stage 'extracted')
     # Packages from an earlier build must not be published with these.
     Get-ChildItem -Path (Join-Path $root 'build/packages') -Filter 'VYRE-*' -File -ErrorAction Ignore | Remove-Item

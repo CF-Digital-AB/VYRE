@@ -1,6 +1,6 @@
 # Security
 
-VYRE 0.10.0 is a development preview. It has no production signing or automatic update channel. Keep the web engine up to date and use disposable accounts. Windows updates WebView2, macOS updates WebKit with the system, and on Linux your distribution updates WebKitGTK. The bundled extension has only been checked with synthetic vaults in this project.
+VYRE 0.10.0 is a development preview. It has no production signing or automatic update channel. Keep the web engine up to date and use disposable accounts. Windows updates WebView2, macOS updates WebKit with the system, on Linux your distribution updates WebKitGTK, and on Android Google Play updates Android System WebView or Chrome. The bundled extension has only been checked with synthetic vaults in this project.
 
 Please do not publish exploits, passwords, browsing profiles or vault exports in issues. If GitHub shows **Report a vulnerability** under this repository's Security tab, use that private channel. Otherwise, ask a maintainer for a private channel without disclosing sensitive details.
 
@@ -13,3 +13,5 @@ Bookmarks, tab records and history may be readable in the user profile. Clearing
 ## Releases
 
 A developer artifact from Actions excludes CF Auth Pass. Official packages include only a reviewed extension distribution. Compare the ZIP with its published SHA-256 checksum before extraction. A checksum detects accidental changes and does not establish publisher identity.
+
+Android requires a signature. Releases are signed with a key that CI never has, and the SHA-256 of its certificate is kept in `tools/android-cert.sha256` from the first one on. An APK that ends with `-test` or `-steered` is for our own tests only. `-steered` takes orders from a computer with a cable, and a released APK does not.

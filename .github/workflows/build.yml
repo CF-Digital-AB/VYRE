@@ -40,6 +40,9 @@ jobs:
           persist-credentials: false
       - name: Check distribution boundaries
         run: python tools/test_package.py
+      # The owner signs the APK for Android on Windows.
+      - name: Check the rules for the Android package
+        run: python tools/test_android.py
       - name: Build and test the browser
         run: python tools/ci_report.py -- python tools/ci.py windows --bootstrap
       - name: Create the public developer ZIP and setup program
@@ -204,4 +207,114 @@ jobs:
           name: VYRE-macos-arm64
           path: build/packages/*
           if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android browser
+    # The tools that Google makes for Linux are x64 programs. This machine has the SDK, the NDK and Java 21.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.3.13750724
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check distribution boundaries
+        run: |
+          python3 tools/test_package.py
+          python3 tools/test_android.py
+      - name: Build and test the browser
+        run: python3 tools/ci_report.py -- python3 tools/ci.py android --bootstrap
+      # Two folders and the same file: whoever builds the same commit with the same tools can compare the checksum.
+      - name: Build it again in another folder
+        run: |
+          mkdir ../again
+          git archive HEAD | tar -x -C ../again
+          python3 ../again/tools/ci.py android --bootstrap
+          cmp ../again/build/android/release/apk/*-unsigned.apk build/android/release/apk/*-unsigned.apk
+      - name: Create the package
+        run: python3 tools/package.py --android build/android/release/apk/*-unsigned.apk
+      # Nobody can install this one. The owner signs it with tools/prepare-release.ps1.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: VYRE-android-arm64
+          path: build/packages/*
+          if-no-files-found: error
+          retention-days: 14
+      # For the window test and for reading a crash. The key that signed these is gone, so they can never be a release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: only-for-tests-android
+          path: |
+            build/android/release/apk/*-test.apk
+            build/android/release/apk/*-steered.apk
+            build/android/release/apk/libvyre.so.debug
+            build/android/release/apk/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  android-phone:
+    name: ${{ matrix.name }}
+    needs: android
+    # Only the x64 machines can run an emulator. Its images translate the ARM code of VYRE.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android 16
+            image: system-images;android-36;google_apis;x86_64
+            choice: ''
+          - name: Android 14
+            image: system-images;android-34;google_apis;x86_64
+            choice: --short
+          - name: Android 16 with pages of 16 kB
+            image: system-images;android-36;google_apis_ps16k;x86_64
+            choice: --short
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/build/avd
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Fetch what the other job built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download ${{ github.run_id }} --repo ${{ github.repository }} --name only-for-tests-android --dir build/apk
+      - name: Let this user reach KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start a phone
+        run: |
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          $tools/sdkmanager --install platform-tools emulator '${{ matrix.image }}' > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | $tools/avdmanager create avd -n vyre -k '${{ matrix.image }}' -d pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd vyre -port 5554 -no-window -gpu swiftshader -no-snapshot -no-audio \
+            -no-boot-anim -no-metrics -accel on -memory 4096 -cores 4 > build/emulator.txt 2>&1 &
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -40 build/emulator.txt; exit 1; }
+      - name: Use the browser with fingers
+        run: >-
+          python3 tools/ci_report.py --pictures build/android-test --
+          python3 tools/android_test.py build/apk ${{ matrix.choice }}
+      - name: Send more pictures
+        if: ${{ !cancelled() }}
+        run: python3 tools/ci_report.py --pictures build/android-test
+      - name: Send the rest of the pictures
+        if: ${{ !cancelled() }}
+        run: python3 tools/ci_report.py --pictures build/android-test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-${{ matrix.name }}
+          path: build/android-test/*.png
+          if-no-files-found: ignore
           retention-days: 14

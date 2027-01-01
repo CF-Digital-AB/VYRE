@@ -4,7 +4,7 @@ Build the browser in public CI and add the reviewed Chrome distribution on a tru
 
 ## Inputs
 
-- A clean checkout of the exact main commit that passed the Windows, Linux and macOS jobs.
+- A clean checkout of the exact main commit that passed the Windows, Linux, macOS and Android jobs.
 - A successful developer artifact from that run, or a fresh local Windows build of the same commit.
 - The reviewed **extension/dist/chrome** directory. Use the compiled Chrome MV3 files only. Do not point the command at the parent dist folder, the source tree, a Firefox build or a user profile.
 
@@ -16,7 +16,7 @@ To use the exact Windows executable tested by GitHub Actions, run this from the 
 .\tools\prepare-release.ps1 -RunId 123456789 -Extension 'D:\private\extension\dist\chrome'
 ```
 
-Replace the example run ID and directory with your own. For a local rehearsal instead, build the host and pass its default output to the same packager.
+Replace the example run ID and directory with your own. Add `-AndroidKey` when VYRE has a [key for Android](#android). For a local rehearsal instead, build the host and pass its default output to the same packager.
 
 ```powershell
 python tools/ci.py windows --bootstrap
@@ -88,6 +88,87 @@ These packages contain no extension, so the files that CI has built and tested a
 
 The macOS app has an ad hoc signature and is not notarized by Apple, so the first start has to be allowed in System Settings. The Linux program is unsigned.
 
+## Android
+
+CI builds the APK once and uploads it without a signature as `VYRE-android-arm64`. Nobody can install that file. You sign it on your own computer, so the key never reaches GitHub. What you sign is byte for byte what CI tested: the script takes the signature away again and compares.
+
+The artifact `only-for-tests-android` has two APKs that the emulators in CI use. `-test` is the same program with a signature whose key was thrown away at once. `-steered` has the same code under another name and takes orders from a computer. **Never publish them.** Whoever installs `-test` cannot update to a real VYRE without losing everything in it.
+
+### Make the key, once
+
+Android installs an update only if it is signed with the same certificate as the version before it. So this key belongs to VYRE for as long as VYRE exists.
+
+- **If you lose the key or its password, nobody can update VYRE any more.** Everybody has to uninstall it, which deletes their tabs and history, and install an app that counts as a new one.
+- **If somebody else gets both, they can make a VYRE that installs over ours** without a warning.
+
+Do this yourself, on a computer you trust. Do not let an assistant, a script or CI make the key, see it or type its password. You need Java 21. Choose a folder outside the checkout.
+
+```powershell
+$env:JAVA_HOME = 'C:\path\to\jdk-21'
+$keys = 'D:\private\vyre-android'
+New-Item -ItemType Directory $keys | Out-Null
+& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -alias vyre -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 18250 -storetype PKCS12 -keystore "$keys\vyre-android.p12" -dname "CN=VYRE, O=CF Digital AB"
+```
+
+keytool asks for a new password twice. Let your password manager make one with at least 20 characters. The name in the certificate is public, so there is no personal name in it. The key is valid for 50 years.
+
+Then write the SHA-256 of the certificate in the repository. It is public, and the release script refuses every other certificate.
+
+```powershell
+& "$env:JAVA_HOME\bin\keytool.exe" -exportcert -alias vyre -keystore "$keys\vyre-android.p12" -file "$keys\vyre-android.cer"
+(Get-FileHash "$keys\vyre-android.cer" -Algorithm SHA256).Hash.ToLower() | Set-Content -Encoding ascii tools\android-cert.sha256
+git add tools/android-cert.sha256
+git commit -m "Add the certificate of VYRE for Android"
+```
+
+### Keep the key
+
+1. Copy `vyre-android.p12` to two USB sticks and keep them in different buildings, for instance at the office and in a safe-deposit box.
+2. Save the password in a password manager that at least two people in the company can open. Keep it apart from the file: no note beside the stick, and not both in the same cloud account.
+3. Try each copy now, and once a year. This asks for the password and shows the certificate. Its SHA-256 has to be the one in `tools/android-cert.sha256`, with colons between the pairs.
+
+```powershell
+& "$env:JAVA_HOME\bin\keytool.exe" -list -v -alias vyre -keystore 'E:\vyre-android.p12'
+```
+
+If you think that somebody has seen the key, stop releasing and ask for help before you do anything else. `apksigner rotate` can move VYRE to a new key, but only while you still have the old one.
+
+### Sign a release
+
+The computer needs Java 21 and build-tools 36.0.0 from the Android SDK. Write where they are in `build/local.properties`, which Git ignores:
+
+```
+JAVA_HOME=C:\path\to\jdk-21
+ANDROID_HOME=C:\path\to\android-sdk
+```
+
+Then give the key to the same script as for the other packages.
+
+```powershell
+.\tools\prepare-release.ps1 -RunId 123456789 -Extension 'D:\private\extension\dist\chrome' -AndroidKey 'D:\private\vyre-android\vyre-android.p12'
+```
+
+apksigner asks for the password. The script stops if
+
+- there is no certificate in `tools/android-cert.sha256`, or there is one and you gave no key
+- the key has another certificate, or lies inside the checkout
+- the APK breaks a rule in `tools/android_check.py`: what it may ask for, which files and classes it may have, no debugging, no private path, the size and the versions of Android
+- the signed APK is not exactly the APK from CI with a signature
+
+The result is `VYRE-<version>-android-arm64.apk` and its checksum in `build/packages`. Until there is a key, the script prepares the other systems and says that there is no APK.
+
+Write the SHA-256 of the certificate in the release notes, so that people can check who signed the file. Install it on a real phone over the version before it and see that the tabs are still there.
+
+### Register with Google
+
+Google is making it a rule on ordinary phones that the developer of an app has proved who they are. It began in Brazil, Indonesia, Singapore and Thailand on 30 September 2026 and is being extended to all countries and to APKs from any place during 2027. Without it people have to go a longer way to install VYRE. Only the company can register, in the Android Developer Console, with the package name `se.cfdigital.vyre` and the certificate above. Do it as soon as the key exists.
+
+### What CI does not show
+
+CI runs the APK on emulators with Android 14 and 16, and with pages of 16 kB. They are x64 machines that translate the code. Nothing in CI runs Android 10 to 13, a real ARM processor or a phone maker's own Android. Try those by hand before a release that changes much.
+
+Anybody can build the same commit and compare. `python tools/android_check.py <version> <apk> <apk>` prints what the APKs are without their signatures. The same commit, NDK, build-tools, Java and Blood give the same file, in any folder. The file from CI is the one that counts.
+
 ## Publish
 
-Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP and setup program, the Linux and macOS archives and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.
+Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP and setup program, the Linux and macOS archives, the signed Android APK and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.

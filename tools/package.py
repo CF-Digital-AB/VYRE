@@ -15,6 +15,8 @@ import tarfile
 import tempfile
 import zipfile
 
+import android_check
+
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tools/cf-auth-pass.lock"
 PREFIX = "VYRE/tillagg/cf-auth-pass/"
@@ -235,6 +237,18 @@ def bundle_macos(app, out, pack=ditto):
     return finish(name, f"files: {len(files)}")
 
 
+def bundle_android(apk, out):
+    """The APK as it was built. It is not signed, and tools/android_sign.py signs it on the owner's computer."""
+    version, data = version_of("android"), apk.read_bytes()
+    android_check.check(data, version)
+    if android_check.signatures(data)[0]:
+        raise ValueError("Expected an APK that nobody has signed")
+    out.mkdir(parents=True, exist_ok=True)
+    name = out / f"VYRE-{version}-android-arm64-unsigned.apk"
+    name.write_bytes(data)
+    return finish(name, "not signed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -242,6 +256,7 @@ if __name__ == "__main__":
     mode.add_argument("--extension", type=Path, help="Reviewed extension/dist/chrome folder outside this repo")
     mode.add_argument("--linux", type=Path, metavar="PROGRAM", help="Pack a built Linux program")
     mode.add_argument("--macos", type=Path, metavar="APP", help="Pack a built VYRE.app on a Mac")
+    mode.add_argument("--android", type=Path, metavar="APK", help="Check and name a built APK that is not signed")
     mode.add_argument("--fingerprint", type=Path, help="Inspect a new distribution without approving it")
     parser.add_argument("--exe", type=Path, default=ROOT / "build/windows-x64/VYRE.exe")
     parser.add_argument("--out", type=Path, default=ROOT / "build/packages")
@@ -252,6 +267,8 @@ if __name__ == "__main__":
         bundle_linux(args.linux, args.out)
     elif args.macos:
         bundle_macos(args.macos, args.out)
+    elif args.android:
+        bundle_android(args.android, args.out)
     else:
         bundle(args.exe, args.extension, args.out)
         bundle_setup(args.exe, args.extension, args.out)
