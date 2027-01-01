@@ -1,0 +1,36 @@
+namespace vyre
+
+// The thread that saves. See save_start. Nothing tells the window when it is
+// done: VYRE sees that at the next event.
+fn save_thread(job:u64) -> u64 needs { Sys } {
+    put64(job+JOB_MODE,raw_text(if get64(job+JOB_HOW)==SAVE_MORE {"ab"} else {"wb"}))
+    let thread:u64=0
+    if Sys.thread(mut thread,0,Sys.save_entry(),job)==0 {thread} else {0}
+}
+fn save_wait(thread:u64) needs { Sys } { let _=Sys.join(thread,0) }
+@c_fn("vyre_save")
+pub fn vyre_save(job:u64) -> u64 {
+    provide { Sys } { put64(job+JOB_END,if save_job(job) {1} else {2}) }
+    0
+}
+fn save_job(job:u64) -> bool needs { Sys } {
+    let how=get64(job+JOB_HOW)
+    let path=get64(job+JOB_PATH)
+    let fresh=get64(job+JOB_FRESH)
+    let old=get64(job+JOB_OLD)
+    if how==SAVE_NOT {
+        for p in [path,fresh,old] { let _=Sys.unlink(p) }
+        return true
+    }
+    let f=Sys.open(if how==SAVE_MORE {path} else {fresh},get64(job+JOB_MODE))
+    if f==0 { return false }
+    let n=get64(job+JOB_LENGTH)
+    let ok=n==0 || Sys.write_at(get64(job+JOB_TEXT),1,n,f)==n
+    ok=Sys.flush(f)==0 && ok
+    if how==SAVE_SURE { ok=Sys.to_disk(Sys.number_of(f))==0 && ok }
+    ok=Sys.close(f)==0 && ok
+    if how==SAVE_MORE { return ok }
+    if !ok { let _=Sys.unlink(fresh); return false }
+    if how==SAVE_OFTEN { let _=Sys.rename(path,old) }
+    Sys.rename(fresh,path)==0
+}
