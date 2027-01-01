@@ -223,7 +223,7 @@ final class Dock extends ViewGroup {
             shut.setMinHeight(0);
             shut.setSingleLine();
             shut.setOnClickListener(v -> doShut.run());
-            field = new EditText(m);
+            field = Look.whole(new EditText(m));
             field.setBackground(null);
             field.setPadding(0, 0, 0, 0);
             field.setSingleLine();

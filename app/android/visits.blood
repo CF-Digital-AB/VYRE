@@ -49,7 +49,8 @@ fn day_at(zone:[Shift],when:u64) -> Day {
 fn date_text(c:Core) -> str { let d=day_at(c.zone,c.clock); capital(day_name(c.words,d.weekday,d.date%100,d.date/100%100)) }
 
 // ------------------------------------------------------------- What is kept
-// The file grows at its end. When it is too big the oldest half goes.
+// The file grows at its end. When it is too big the oldest half goes, and more
+// of addresses so long that the rest would soon fill it again.
 const LOG_BYTES: u64 = 2000000
 const LOG_CAP: u64 = 20000
 fn log_read(mut c:Core,text:str) {
@@ -66,8 +67,16 @@ fn log_read(mut c:Core,text:str) {
 }
 fn log_trim(mut c:Core) {
     if c.log_size<LOG_BYTES && c.log.len()<=LOG_CAP { return }
-    if c.log.len()>LOG_CAP/2 { c.log.truncate(LOG_CAP/2) }
-    c.log_size=log_write(c.log).len()
+    let size:u64=0
+    let n:u64=0
+    for v in c.log {
+        let more=visit_line(v).len()
+        if n==LOG_CAP/2 || size+more>LOG_BYTES/4*3 { break }
+        size=size+more
+        n=n+1
+    }
+    c.log.truncate(n)
+    c.log_size=size
     c.rewrite=true
     unsaved(mut c,"historik")
 }
@@ -83,7 +92,7 @@ fn each_once(log:[Visit]) -> Vec<Visit> {
 
 fn remember_visit(mut c:Core,i:u64) {
     c.pages[i].due=false
-    let url=clean(c.pages[i].url,2000)
+    let url=whole(c.pages[i].url,ADDRESS_CAP)
     if c.pages[i].secret || !c.pages[i].shown || !may_open(url) || url==START { return }
     // The question about the default browser waits for the first page, and the
     // second time for twenty.

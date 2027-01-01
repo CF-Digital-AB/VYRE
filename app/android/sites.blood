@@ -6,21 +6,28 @@ namespace vyre
 // ------------------------------------------------------------- Addresses
 // What can be opened again. The rest is files, pages that another page wrote,
 // and what only the desktop knows.
-fn may_open(url:str) -> bool { url==START || is_web(url) && !host_of(url).is_empty() }
+fn may_open(url:str) -> bool { url==START || url.len()<=LONGEST && is_web(url) && !host_of(url).is_empty() }
+// Neither a part of it nor a search for it is what anybody wanted.
+fn too_long(mut c:Core,url:str) -> bool {
+    if url.len()<=LONGEST || !is_web(url) { return false }
+    remark(mut c,say(c.words,"Adressen är för lång för VYRE"),[])
+    true
+}
 
 // Nobody writes a longer search by hand, and what another app sends may be a
 // whole document.
 const SEARCH_CAP: u64 = 2000
 fn short_text(s:str) -> str {
     let t=s.trim()
-    if t.len()<=SEARCH_CAP || is_web(t) {clean(t,8000)} else {clean(t,SEARCH_CAP)}
+    // One that is too long is known by its length, so it is not made to fit.
+    clean(t,if t.len()<=SEARCH_CAP || is_web(t) || !t.contains(" ") && looks_like_host(t) {LONGEST+1} else {SEARCH_CAP})
 }
 // What somebody wrote, or what another app sent. Only pages from the web and
-// VYRE's own can be opened. Everything else is searched for.
+// VYRE's own can be opened. Everything else is searched for. See too_long too.
 fn phone_address(text:str,engine:str) -> str {
     let t=short_text(text)
     let url=resolve(t,engine)
-    if url.is_empty() || own_page(url) || may_open(url) { return url }
+    if url.is_empty() || own_page(url) || may_open(url) || url.len()>LONGEST && is_web(url) { return url }
     search_url(engine,t)
 }
 fn is_search(text:str,engine:str) -> bool {
@@ -29,17 +36,16 @@ fn is_search(text:str,engine:str) -> bool {
 }
 // The first address in a text that somebody shared, or the whole text.
 fn shared_address(text:str) -> str {
-    let t=short_text(text)
-    for w in t.split(" ") {
+    for w in text.trim().split(" ") {
         let low=lower(w)
         for start in ["https://","http://"] {
             let at=low.find(start) ?? low.len()
             if at==low.len() { continue }
             let url=without_ending(cut(w,at,w.len()))
-            if may_open(url) { return url }
+            if !host_of(url).is_empty() { return url }
         }
     }
-    t
+    text.clone()
 }
 // A sentence goes on after the address: a full stop, a bracket, a quotation mark.
 fn without_ending(url:str) -> str {
@@ -84,7 +90,7 @@ fn only_plain(tried:First,kind:str,code:str) -> bool {
 }
 // A tapped link, or where the server of one sent us, that says http.
 fn follow(mut c:Core,i:u64,url:str,sent:bool) {
-    if !is_plain(url) || !may_open(url) { return }
+    if !is_plain(url) || too_long(mut c,url) || !may_open(url) { return }
     let aim=aim_of(c.pages[i])
     if sent && needs_https(c,url) && secure(aim) && host_of(aim)==host_of(url) && (c.pages[i].loading || !c.pages[i].wanted.is_empty()) {
         // The site has https only to say that it has none.

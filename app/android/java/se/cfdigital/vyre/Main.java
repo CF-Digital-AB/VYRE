@@ -41,9 +41,6 @@ public final class Main extends Activity {
     /** VYRE's own choice of language has been given to Android too, so Android's is no longer the phone's. */
     boolean speaks;
 
-    /** Longer than this is no address and no search. */
-    private static final int LONG = 8000;
-
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
     private Test test;
@@ -121,8 +118,7 @@ public final class Main extends Activity {
 
     private static String said(Intent i, String name) {
         CharSequence s = i.getCharSequenceExtra(name);
-        String text = s == null ? "" : s.toString().trim();
-        return text.substring(0, Math.min(text.length(), LONG));
+        return s == null ? "" : s.toString().trim();
     }
 
     /** One order from the core. */

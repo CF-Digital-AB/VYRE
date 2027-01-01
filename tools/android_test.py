@@ -579,6 +579,16 @@ def ticks(t, when):
          t.state().now["title"])
 
 
+def ended(t):
+    """Android takes the whole process of a VYRE that nobody sees."""
+    t.key("HOME")
+    time.sleep(2)
+    t.mine(f"kill -9 {t.process()}")
+    if not until(lambda: not t.process(), 5):
+        raise Stuck("the process does not end")
+    t.pid = ""
+
+
 def check_rebuilt(t):
     """Android may build the window again in the middle of everything, and end VYRE when nobody sees it."""
     link = "-a android.intent.action.VIEW -d " + t.full("/tva")
@@ -612,11 +622,7 @@ def check_rebuilt(t):
     if secret:
         t.ok("the private tab is gone", not t.state().private)
         t.ok("and what its page saved", until(lambda: not traces(), 15, 0.5), traces()[:300])
-    t.key("HOME")
-    time.sleep(2)
-    t.mine(f"kill -9 {t.process()}")
-    until(lambda: not t.process(), 5)
-    t.pid = ""
+    ended(t)
     t.start()
     s = t.state()
     there = len(s.tabs) == 2 and s.now["state"] != "start"
@@ -784,6 +790,32 @@ def check_outside(t):
         s = t.state()
         wrong = s.now["url"].split(":")[0] not in ("", "http", "https")
         t.ok(f"another app cannot open {bad.split(':')[0]}:", not wrong and t.alive() and t.phone.top() == t.app, s.now["url"][:120])
+
+
+def check_long(t):
+    """Links for signing in can be very long, and a part of one leads somewhere else."""
+    page = t.fresh("/ett")
+    page.js("history.pushState(0,'','#'+'x'.repeat(150000))")
+    s = t.when(lambda s: not s.now["url"], 6)
+    t.ok("a page with an address too long to keep has its name and nothing to copy", s and s.now["host"] == "127.0.0.1" and t.seen("Address, 127.0.0.1", 3), t.names())
+    ended(t)
+    t.start()
+    t.ok("and the next time the page before it opens", t.came("/ett"), t.state().now["url"][:80])
+    link = "/tva#" + "y" * 20000
+    t.start(f"-a android.intent.action.VIEW -d {t.full(link)}")
+    t.ok("a very long link opens whole", t.came(link) and t.site.page("/tva").js("location.hash.length") == 20001, len(t.state().now["url"]))
+    t.tap("Address, ")
+    if not until(lambda: any("EditText" in r[1] for r in t.places()), 8, 0.2):
+        raise Missing(f"no field to write in. There is: {t.names()}")
+    t.key("MOVE_END")
+    t.write("z")
+    t.ok("and can be changed in the field", t.came(link + "z"), len(t.state().now["url"]))
+    ended(t)
+    t.start(f"-a android.intent.action.VIEW -d {t.full('/tre')}")
+    s = t.came("/tre")
+    t.ok("a link to a VYRE that Android has ended opens beside the tabs", s and len(s.tabs) == 3, "" if s and len(s.tabs) == 3 else str(t.state()))
+    t.order(("show", t.state().titled("Tva")["id"]))
+    t.ok("and the long address is still whole", t.came(link + "z"), len(t.state().now["url"]))
 
 
 def check_windows(t):
@@ -1063,7 +1095,7 @@ def check_released(t, apk, times):
 
 # ------------------------------------------------------------- All of it
 CHECKS = [check_start, check_address, check_search, check_back, check_tabs, check_reopen, check_folders, check_sleep, check_killed, check_rebuilt, check_waiting,
-          check_language, check_shield, check_private, check_outside, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download,
+          check_language, check_shield, check_private, check_outside, check_long, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download,
           check_keyboard, check_looks]
 SHORT = (check_start, check_address, check_back, check_tabs, check_killed, check_shield, check_rotation)
 

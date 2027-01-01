@@ -97,3 +97,21 @@ test "when a tab was last used is kept, and only written if it is known" {
 test "a name cannot turn the text around" {
     assert clean("faktura\u{202E}fdp.exe",100)=="fakturafdp.exe" && clean("\u{2067}a\u{2069}\u{200F}b\u{061C}\u{0085}c",100)=="abc" && clean("räksmörgås 新 👍",100)=="räksmörgås 新 👍"
 }
+fn stretched(start:str,n:u64) -> str { let rest="x".repeat(n-start.len()); "$start$rest" }
+test "a part of an address is never kept" {
+    let own=stretched("https://a.se/#",LONGEST)
+    let long=stretched("https://a.se/?",ADDRESS_CAP+1)
+    let s=Session { active:1 }
+    s.tabs.push(Kept { url:own.clone(), title:"A", trail:["https://b.se/",long.clone(),own.clone(),"https://c.se/",long.clone()], at:2 })
+    // The page before stands in for one that is too long itself.
+    s.tabs.push(Kept { url:"${own}x", title:"B", scroll:9, trail:["https://d.se/",long.clone(),"${own}x","https://e.se/"], at:2 })
+    s.tabs.push(Kept { url:"${own}x", title:"C" })
+    let r=session_read(session_write(s))
+    assert r.tabs.len()==2 && r.tabs[0].url==own && r.tabs[0].title=="A" && r.tabs[0].at==1 && r.tabs[0].trail==["https://b.se/",own.clone(),"https://c.se/"]
+    assert r.tabs[1].url=="https://d.se/" && r.tabs[1].title.is_empty() && r.tabs[1].scroll==0 && r.tabs[1].at==0 && r.tabs[1].trail==["https://d.se/","https://e.se/"]
+    let m=marks_read(marks_write([Mark { url:"${own}x", title:"A" },Mark { url:own.clone(), title:"B" }]))
+    assert m.len()==1 && m[0].url==own && m[0].title=="B"
+    let fits=cut(long,0,ADDRESS_CAP)
+    let v=visits_read("${visit_line(Visit { url:long, title:"A", when:1 })}${visit_line(Visit { url:fits.clone(), title:"B", when:2 })}",9)
+    assert v.len()==1 && v[0].url==fits
+}

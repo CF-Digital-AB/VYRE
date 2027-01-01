@@ -100,7 +100,7 @@ fn add_page(mut c:Core,move page:Page,front:bool) {
 fn open_text(mut c:Core,text:str,how:str,from:u64) {
     let engine=c.settings.engine.clone()
     let url=phone_address(if how=="shared" {shared_address(text)} else {text.clone()},engine)
-    if !is_web(url) { return }
+    if !is_web(url) || too_long(mut c,url) { return }
     let k=page_at(c,from)
     let secret=how=="private" || k<c.pages.len() && c.pages[k].secret && how!="outside" && how!="shared"
     if !has_room(mut c,secret) { return }
@@ -130,7 +130,7 @@ fn new_window(mut c:Core,from:u64) {
 }
 fn duplicate(mut c:Core,i:u64) {
     if !has_room(mut c,c.pages[i].secret) { return }
-    let k=kept_of(c.pages[i])
+    let k=last_open(kept_of(c.pages[i]))
     let fresh=page_from(mut c,k)
     fresh.secret=c.pages[i].secret
     fresh.desktop=c.pages[i].desktop
@@ -476,7 +476,7 @@ fn mark_pages(mut c:Core,ids:[u64]) {
     let n:u64=0
     for id in ids {
         let i=page_at(c,id)
-        if i==c.pages.len() || !is_web(c.pages[i].url) { continue }
+        if i==c.pages.len() || c.pages[i].url==START || !may_open(c.pages[i].url) { continue }
         let url=c.pages[i].url.clone()
         let at=mark_at(c,url)
         if at<c.marks.len() {
@@ -513,7 +513,7 @@ fn change_marks(mut c:Core,p:[str]) {
     else {
         // What is no address is not saved, since it would only lead to a search.
         let url=phone_address(field(p,3),c.settings.engine)
-        if !is_web(url) || is_search(field(p,3),c.settings.engine) { return }
+        if !is_web(url) || is_search(field(p,3),c.settings.engine) || too_long(mut c,url) { return }
         let title=clean(field(p,2).trim(),300)
         c.marks[n]=Mark { title:if title.is_empty() {bare(host_of(url))} else {title}, url }
     }

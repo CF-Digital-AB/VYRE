@@ -72,6 +72,11 @@ final class NamesTest {
         same(Names.text("a\u202eb\u0007c\nd", 100), "abc\nd");
         same(Names.text("👍👍👍", 2), "👍👍");
         same(Names.text(null, 5), "");
+        String whole = "a".repeat(Names.LONG);
+        same(Names.told(whole), whole);
+        is(Names.told(whole + "bcd").length() == Names.LONG + 1, "an address that is too long still is so when it is told");
+        same(Names.listed("a".repeat(Names.LISTED)), "a".repeat(Names.LISTED));
+        same(Names.listed("a".repeat(Names.LISTED + 1)), "");
     }
 
     public static void main(String[] args) {

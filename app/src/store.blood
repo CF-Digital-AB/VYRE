@@ -35,7 +35,9 @@ struct Settings {
 const TAB_CAP: u64 = 1000
 const TRAIL_CAP: u64 = 30
 const VISIT_CAP: u64 = 4000
-// No more of an address is kept.
+// A part of an address leads somewhere else, so one that is longer than this is
+// not kept at all. In a history of many pages each of them has to be shorter.
+const LONGEST: u64 = 100000
 const ADDRESS_CAP: u64 = 8000
 
 fn clean(s:str,cap:u64) -> str {
@@ -48,6 +50,7 @@ fn clean(s:str,cap:u64) -> str {
     }
     out
 }
+fn whole(url:str,cap:u64) -> str { if url.len()>cap {""} else {clean(url,cap)} }
 fn field(parts:[str],i:u64) -> str { if i<parts.len() { parts[i].clone() } else { "" } }
 fn number(s:str) -> u64 { std.num.parse_u64(s) ?? 0 }
 
@@ -62,22 +65,28 @@ fn session_write(s:Session) -> str {
         out.push("mapp\t$id\t$color\t$shut\t$name\n")
     }
     for t in s.tabs {
-        let url=clean(t.url,ADDRESS_CAP)
+        let at=t.at
+        let url=whole(t.url,LONGEST)
+        // The page before it, when this one cannot be kept.
+        while url.is_empty() && at>0 && at<=t.trail.len() { at=at-1; url=whole(t.trail[at],ADDRESS_CAP) }
         if url.is_empty() { continue }
         // Older versions skip lines they do not know.
         let folder=t.folder
         if folder!=0 { out.push("i\t$folder\n") }
         let used=t.used
         if used!=0 { out.push("sedd\t$used\n") }
-        let title=clean(t.title,300)
-        let scroll=t.scroll
+        let title=if at==t.at {clean(t.title,300)} else {""}
+        let scroll=if at==t.at {t.scroll} else {0}
         let awake=if t.awake {1u64} else {0u64}
-        let at=t.at
-        out.push("flik\t$url\t$title\t$scroll\t$awake\t$at")
-        for v in t.trail {
-            let u=clean(v,ADDRESS_CAP)
-            out.push("\t$u")
+        let way:Vec<str> = []
+        let here=t.trail.len()
+        for k in 0..t.trail.len() {
+            if k==at { here=way.len(); way.push(url.clone()); continue }
+            let u=whole(t.trail[k],ADDRESS_CAP)
+            if !u.is_empty() { way.push(u) }
         }
+        out.push("flik\t$url\t$title\t$scroll\t$awake\t$here")
+        for u in way { out.push("\t$u") }
         out.push("\n")
     }
     out
@@ -170,7 +179,8 @@ fn settings_read(text:str) -> Settings {
 fn marks_write(m:[Mark]) -> str {
     let out=""
     for x in m {
-        let u=clean(x.url,ADDRESS_CAP)
+        let u=whole(x.url,LONGEST)
+        if u.is_empty() { continue }
         let t=clean(x.title,300)
         out.push("$u\t$t\n")
     }
@@ -209,7 +219,8 @@ fn first_marks(language:str) -> Vec<Mark> {
 
 fn visit_line(v:Visit) -> str {
     let when=v.when
-    let u=clean(v.url,2000)
+    let u=whole(v.url,ADDRESS_CAP)
+    if u.is_empty() { return "" }
     let t=clean(v.title,200)
     "$when\t$u\t$t\n"
 }

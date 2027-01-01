@@ -125,7 +125,7 @@ fn tell(mut c:Core,parts:[str]) {
     let line=""
     for i in 0..parts.len() {
         if i>0 { line.push("\t") }
-        line.push(clean(parts[i],20000))
+        line.push(clean(parts[i],LONGEST*2))
     }
     c.orders.push(line)
 }
@@ -309,6 +309,11 @@ fn load_page(mut c:Core,i:u64) {
     let id=c.pages[i].id
     let url=aim_of(c.pages[i])
     if !is_web(url) { return }
+    if !may_open(url) {
+        // Only WebView still has the whole of it.
+        if c.pages[i].life!=.Away { c.pages[i].loading=true; tell(mut c,["reload","$id"]); draw(mut c,"bar") }
+        return
+    }
     if needs_https(c,url) {
         url=with_https(url)
         c.pages[i].tried=.Linked
@@ -498,7 +503,7 @@ fn hint_once(mut c:Core,name:str,text:str) {
 }
 fn go(mut c:Core,i:u64,text:str) {
     let url=phone_address(text,c.settings.engine)
-    if url.is_empty() { return }
+    if url.is_empty() || too_long(mut c,url) { return }
     settled_thumb(mut c)
     if url==START {
         put_away(mut c,i)
@@ -664,7 +669,8 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
     let verb=field(p,0)
     let id=c.pages[i].id
     if verb=="!started" || verb=="!address" {
-        let url=clean(field(p,2),8000)
+        // Java ends a long one just over the limit, so that it still is too long.
+        let url=clean(field(p,2),LONGEST+1)
         // Settings, history and the start page are for the user to open, and
         // before the first page WebView shows an empty one.
         if url.is_empty() || scheme_of(url)=="vyre" || url==EMPTY && !c.pages[i].shown && c.pages[i].url!=EMPTY { return }
@@ -682,7 +688,7 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
     }
     else if verb=="!trail" {
         let t=Trail { at:number(field(p,2)) }
-        for k in 3..std.num.min(p.len(),3+TRAIL_CAP) { t.urls.push(clean(p[k],8000)) }
+        for k in 3..std.num.min(p.len(),3+TRAIL_CAP) { t.urls.push(whole(p[k],ADDRESS_CAP)) }
         if t.at<t.urls.len() { c.pages[i].seen=t; draw(mut c,"bar"); unsaved(mut c,"flikar") }
     }
     else if verb=="!title" {
@@ -709,8 +715,8 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
         c.pages[i].tried=.No
         if number(field(p,2))<400 { remember_visit(mut c,i) }
     }
-    else if verb=="!failed" { failed(mut c,i,field(p,2),clean(field(p,3),80),clean(field(p,4),8000)) }
-    else if verb=="!link" { follow(mut c,i,clean(field(p,2),8000),field(p,3)=="1") }
+    else if verb=="!failed" { failed(mut c,i,field(p,2),clean(field(p,3),80),clean(field(p,4),LONGEST+1)) }
+    else if verb=="!link" { follow(mut c,i,clean(field(p,2),LONGEST+1),field(p,3)=="1") }
     else if verb=="!window" {
         // A finger can only have been on the page that is in front.
         if field(p,2)=="1" && id==c.front { new_window(mut c,i); return }

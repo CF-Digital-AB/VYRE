@@ -42,7 +42,7 @@ final class Menu {
         boolean link = Clip.hasLink(m);
         if (url.isEmpty() && !link) return;
         Sheet s = new Sheet(m, m.core.say("Adress"));
-        if (!url.isEmpty()) s.text(url);
+        if (!url.isEmpty()) s.text(url.length() > 1000 ? Names.cut(url, 1000) + "…" : url);
         if (link) s.row(R.drawable.i_paste, m.core.say("Öppna länken du kopierade"), null, () -> m.core.turn(Core.line("go", id, Clip.text(m))));
         if (!url.isEmpty()) {
             s.row(R.drawable.i_share, m.core.say("Dela"), null, () -> Clip.share(m, url));
@@ -70,7 +70,7 @@ final class Menu {
         grid.add(cell(R.drawable.i_print, m.core.say("Skriv ut"), page, null, () -> m.pages.print()));
         grid.add(cell(R.drawable.i_game, m.core.say("Spelläge"), page, Main.is(t, "game"), () -> m.core.turn(Core.line("game", id, 1))));
         boolean desktop = Main.is(t, "desktop");
-        grid.add(cell(R.drawable.i_desktop, m.core.say("Datorversion av sidan"), site, desktop, () -> m.core.turn(Core.line("desktop", id, desktop ? 0 : 1))));
+        grid.add(cell(R.drawable.i_desktop, m.core.say("Datorversion av sidan"), site || page, desktop, () -> m.core.turn(Core.line("desktop", id, desktop ? 0 : 1))));
         View secret = cell(R.drawable.i_private, m.core.say("Ny privat flik"), true, null, () -> m.lists.newTab(true));
         // It says why when it is touched, so it is not dead, only faint.
         if (!m.pages.canBePrivate()) secret.setAlpha(.38f);
@@ -95,7 +95,7 @@ final class Menu {
         if (marked) save.color = m.look.star;
         tiles.add(save);
         tiles.add(new Tile(R.drawable.i_share, m.core.say("Dela"), site, () -> Clip.share(m, url)));
-        tiles.add(new Tile(R.drawable.i_reload, m.core.say("Ladda om"), site, () -> m.core.turn(Core.line("reload", id))));
+        tiles.add(new Tile(R.drawable.i_reload, m.core.say("Ladda om"), site || page, () -> m.core.turn(Core.line("reload", id))));
         if (m.look.left) Collections.reverse(tiles);
         LinearLayout row = new LinearLayout(m);
         row.setBackground(m.look.shape(m.look.field, 14));
