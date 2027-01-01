@@ -1111,7 +1111,8 @@ def check_buttons(t):
         t.ok("Android's own Back works", t.gone("Back to the page") and t.phone.top() == t.app)
         with t.turned(1):
             t.fresh()
-            t.ok("beside the start page the landscape goes on behind them", len(edge(t)) > 1, str(edge(t)))
+            # VYRE answers a moment before a slow phone has drawn the picture.
+            t.ok("beside the start page the landscape goes on behind them", until(lambda: len(edge(t)) > 1, 5), str(edge(t)))
             t.overview()
             time.sleep(1)
             t.shot("three-buttons-turned")
