@@ -20,6 +20,8 @@ def open_box():
 def shut_box(): v.hit('tillagg'); return until(lambda: not v.box(), 3)
 def visit():
     v.go(h + 'login'); q = target('/login'); q.call('Emulation.setFocusEmulationEnabled', enabled=True); until(lambda: q.js('document.readyState=="complete"')); time.sleep(.6); q.js('document.activeElement.blur(),document.querySelector("#a").focus()'); return q
+if part == 'olast' and not at_desk():
+    print('Kan inte provas nu: datorn är låst eller visar skärmsläckaren, och då låser sig valvet som det ska.'); sys.exit(3)
 port, seen = server(lambda p: None if p == '/favicon.ico' else '<title>Logga in</title><body style="margin:40px"><form><input id=a name=username autocomplete=username style="width:300px;height:40px"><input id=b type=password name=p autocomplete=current-password></form>'); h = f'http://127.0.0.1:{port}/'
 v = Vyre(exe, folder, port=cdp); p = open_box(); ok('tillägget är 0.1.16 eller nyare', tuple(map(int, p.js('chrome.runtime.getManifest().version').split('.'))) >= (0, 1, 16))
 if part != 'utan':

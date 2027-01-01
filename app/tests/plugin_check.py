@@ -2,7 +2,7 @@
 Tillägget är påhittat och läggs till från en mapp. Det öppnar alla sina filer för webbsidor, som många gör."""
 import shutil, sys, urllib.request
 from drive import *
-exe, base = map(os.path.abspath, sys.argv[1:3]); cdp = int(sys.argv[3]) if sys.argv[3:] else 9441; good = bad = 0
+exe, base = map(os.path.abspath, sys.argv[1:3]); cdp = int(sys.argv[3]) if sys.argv[3:] else 9444; good = bad = 0
 folder, own_files = os.path.join(base, 'plugin'), os.path.join(base, 'plugin-prov'); [shutil.rmtree(x, ignore_errors=True) for x in (folder, own_files)]; os.makedirs(folder); os.makedirs(own_files + r'\js')
 def ok(name, v, note=''):
     global good, bad
@@ -32,7 +32,7 @@ def opened(name, p, js, part, hand=False):
     p.js(fire, hand); until(lambda: count() == n + 1, 5); until(lambda: any(part in x for x in addresses()), 5); time.sleep(.3); mine = [x for x in addresses() if part in x]
     ok(name, count() == n + 1 and len(mine) == 1 and mine[0].endswith(part), mine)
     if count() > n: v.do('close'); until(lambda: count() == n, 3); time.sleep(.3)
-key_file = lambda: next((os.path.join(d, f) for d, _, fs in os.walk(os.path.join(folder, 'tillagg')) for f in fs if f == 'vyre-nyckel.txt'), '')
+key_file = lambda: next((os.path.join(d, f) for d, _, fs in os.walk(os.path.join(folder, 'tillagg', 'prov')) for f in fs if f == 'vyre-nyckel.txt'), '')
 def key():
     try: return open(key_file()).read()
     except OSError: return ''
@@ -40,7 +40,7 @@ def key():
 v = Vyre(exe, folder, here + '/sida', port=cdp); page(cdp, '/sida').close(); time.sleep(.5)
 open(os.path.join(folder, 'prov-mapp.txt'), 'w').write(own_files); v.do('add'); ok('tillägget får visa en sida när det läggs till', until(lambda: [x for x in addresses() if x.endswith('av=start')], 8), addresses())
 while count() > 1: v.do('switch', 1); v.do('close'); time.sleep(.4)
-v.do('reload'); time.sleep(1); q = page(cdp, '/sida'); ident = until(lambda: q.js('document.documentElement?.dataset.id'), 5); own = f'chrome-extension://{ident}/'; work = target('vyre-worker.js')
+v.do('reload'); time.sleep(1); q = page(cdp, '/sida'); ident = until(lambda: q.js('document.documentElement?.dataset.id'), 5); own = f'chrome-extension://{ident}/'; work = target(ident + '/js/vyre-worker.js')
 ok('hemligheten är slumpad', len(key()) == 64 and set(key()) <= set('0123456789abcdef') and len(set(key())) > 6)
 
 print('En webbsida')
@@ -93,9 +93,9 @@ def holds(path):
 where = [os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs if holds(os.path.join(d, f))]; ok('hemligheten finns bara i tilläggets egen fil', len(where) == 1 and where[0].endswith('vyre-nyckel.txt'), where)
 
 print('En profil från en äldre VYRE')
-os.remove(key_file()) if key_file() else None; helper = [os.path.join(d, x) for d, _, fs in os.walk(os.path.join(folder, 'tillagg')) for x in fs if x == 'vyre-help.js'][0]
+os.remove(key_file()) if key_file() else None; helper = [os.path.join(d, x) for d, _, fs in os.walk(os.path.join(folder, 'tillagg', 'prov')) for x in fs if x == 'vyre-help.js'][0]
 open(helper, 'w').write('globalThis.__gammal=1;'); time.sleep(1)
-v = Vyre(exe, folder, here + '/igen', port=cdp); page(cdp, '/igen').close(); work = target('vyre-worker.js'); until(lambda: work.js('!!globalThis.__vyreHelp'), 5)
+v = Vyre(exe, folder, here + '/igen', port=cdp); page(cdp, '/igen').close(); work = target(ident + '/js/vyre-worker.js'); until(lambda: work.js('!!globalThis.__vyreHelp'), 5)
 ok('får den nya hjälpen', 'vyre-nyckel' in open(helper).read() and work.js('!!globalThis.__vyreHelp&&!globalThis.__gammal'), work.js('String([globalThis.__vyreHelp,globalThis.__gammal])')); ok('får en ny hemlighet', len(key()) == 64 and key() != first)
 # En sida som var öppen när tillägget lästes in på nytt har kvar det gamla.
 v.go(here + '/efter'); q = page(cdp, '/efter'); until(lambda: q.js('document.documentElement?.dataset.id'), 5); opened('knappen i webbsidan fungerar', q, ask('knapp2'), 'av=knapp2'); refused('webbsidan stoppas', q, f'String(window.open("{own}sida.html?av=webb"))', True)

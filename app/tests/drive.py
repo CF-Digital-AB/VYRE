@@ -221,6 +221,13 @@ class Page:
     def close(self): self.s.close()
 
 
+def at_desk():
+    """False when the computer is locked or shows its screen saver. Extensions are told so, and a vault locks."""
+    u.OpenInputDesktop.restype = w.HANDLE; desk = u.OpenInputDesktop(0, False, 1)
+    if not desk: return False
+    name = ctypes.create_unicode_buffer(99); u.GetUserObjectInformationW(desk, 2, name, 198, None); u.CloseDesktop(desk); return name.value == 'Default'
+
+
 def pages(port):
     import urllib.request
     try: return [x for x in json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json/list', timeout=5)) if x['type'] == 'page']
