@@ -116,6 +116,16 @@ test "a page that hung while nobody looked says so" {
     let _=say_to(mut c,"!away\t1\n!gone\t1\t1")
     assert !say_to(mut c,"!away\t0").contains("make\t") && tab(c,"state")=="wrong"
 }
+test "a page whose process VYRE ended for another one is opened again" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"!gone\t1")
+    for _ in 0..2 { assert say_to(mut c,"!gone\t1\t2").contains("make\t1\t") && tab(c,"state")!="wrong" }
+    // It does not count for what comes after either.
+    c.now=c.now+60001
+    assert say_to(mut c,"!gone\t1\t2").contains("make\t1\t") && say_to(mut c,"!gone\t1").contains("make\t1\t") && tab(c,"state")!="wrong"
+}
 test "what another app opens loads when VYRE is seen, and once" {
     // Android may tell about the link before it shows VYRE, or after.
     for lines in ["open\thttps://b.se/\toutside|!away\t0","!away\t0|open\thttps://b.se/\toutside"] {

@@ -21,8 +21,6 @@
 *.zip
 *.wasm
 *.js
-# The pages that the tests on Android open.
-!app/tests/android/pages/*.js
 *.ts
 *.tsx
 *.apk

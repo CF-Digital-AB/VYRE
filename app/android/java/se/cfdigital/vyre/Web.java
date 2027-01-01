@@ -402,7 +402,9 @@ final class Web extends WebView {
     /** Ends the process, and with it every page that shares it. */
     void stop() {
         WebViewRenderProcess all = getWebViewRenderProcess();
-        if (all != null) all.terminate();
+        if (all == null) return;
+        m.pages.ending(this);
+        all.terminate();
     }
 
     // --------------------------------------------------------------- The place on the page

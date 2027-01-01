@@ -736,8 +736,10 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
             // Android takes the memory of pages that nobody sees, and a VYRE
             // that it has put to sleep hears about it just after it is back.
             let unseen=c.away || c.back_at!=0 && c.now<c.back_at+AWAKENING
-            if field(p,2)=="1" || !unseen && c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
-            if !unseen { c.crashed=std.num.max(c.now,1) }
+            // 1: this page hung. 2: VYRE ended the process for another one, and that is no fault of this one's.
+            let blame=!unseen && field(p,2)!="2"
+            if field(p,2)=="1" || blame && c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
+            if blame { c.crashed=std.num.max(c.now,1) }
             draw(mut c,"page")
         }
     }

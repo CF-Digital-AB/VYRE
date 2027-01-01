@@ -18,7 +18,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 PAGES = Path(__file__).resolve().parent / "pages"
-KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
+# Kept here and not as files: no script goes into the repository on its own, so that nothing of an extension does.
+SCRIPTS = {"ran.js": "window.ran = (window.ran || 0) + 1", "worker.js": """// Fetches what Shield stops, in the name of the page.
+addEventListener('install', e => skipWaiting())
+addEventListener('activate', e => e.waitUntil(clients.claim()))
+addEventListener('fetch', e => {
+  if (e.request.url.endsWith('through-worker')) e.respondWith(fetch('http://ads.localhost:8402/head').then(r => r.text()).then(t => new Response(t.length ? 'came' : 'empty'), x => new Response('stopped')))
+})"""}
+KINDS = {".html": "text/html; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 asked, seen, stop = Counter(), {}, threading.Event()
 # While it is set every connection is closed at once.
 shut = threading.Event()
@@ -70,7 +77,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             stop.wait(60)
         elif name == "slow":
             time.sleep(float(ask.get("s", 2)))
-            self.give(f"<title>slow</title><body>slow {at.query}")
+            self.give(f"<meta name=viewport content=width=device-width><title>slow</title><body><h1 style=margin-top:200px>slow {at.query}")
         elif name == "round":
             self.give(code=302, Location=f"http://{host}/round")
         elif name == "face":
@@ -112,6 +119,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.give(json.dumps(asked), kind="application/json")
         elif name == "status":
             self.give(f"<title>{ask['code']}</title><body>{ask['code']}", int(ask["code"]))
+        elif name in SCRIPTS:
+            self.give(SCRIPTS[name], kind="text/javascript")
         elif name.startswith("echo/"):
             self.give(f"<title>{host}{at.path}</title><body><h1>{host}{at.path}</h1>")
         else:

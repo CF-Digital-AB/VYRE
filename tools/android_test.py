@@ -899,8 +899,9 @@ def check_many(t):
     t.tap("Address, ")
     t.write(t.full("/tva")[7:])
     came = t.came("/tva")
-    last = until(lambda: (lambda x: x if "/tva" in x else "")(t.mine("head -n 3 files/VYRE/flikar.txt")) and t.mine("tail -n 1 files/VYRE/flikar.txt").strip(), 8)
-    t.ok("and in the file when it is written again", came and last == "slut\t1000", last)
+    last = until(lambda: (lambda x: x if "/tva" in x else "")(t.mine("head -n 5 files/VYRE/flikar.txt")) and t.mine("tail -n 1 files/VYRE/flikar.txt").strip(), 8)
+    kept = t.mine("grep -c ^flik files/VYRE/flikar.txt", ok=True).strip()
+    t.ok("and in the file when it is written again", came and last == "slut\t1000" and kept == "1000", f"{last} {kept} {t.mine('head -n 5 files/VYRE/flikar.txt')[:300]}")
 
 
 def check_windows(t):
@@ -963,7 +964,9 @@ def check_half(t):
         t.phone.shell("wm size reset")
     time.sleep(2)
     with t.turned(1):
-        until(lambda: t.phone.size()[0] > t.phone.size()[1], 10)
+        # The button has to be where it is on a phone on its side before a finger goes there.
+        until(lambda: (lambda r, s: s[0] > s[1] and r and r[4] > s[1])(t.seen("Menu"), t.phone.size()), 10)
+        time.sleep(0.5)
         t.tap("Menu", 10)
         menu("side")
         wide, high = t.phone.size()
@@ -1237,6 +1240,8 @@ def check_bold(t):
         time.sleep(1.5)
         raw = t.phone.adb("exec-out", "screencap")
         return sum(b < 110 for b in raw[17::4])
+    # A run that was stopped in the middle may have left it on.
+    t.phone.shell("settings put secure font_weight_adjustment 0")
     before = ink()
     try:
         with t.changed("secure", "font_weight_adjustment", 300):

@@ -845,7 +845,7 @@ def stuck():
     except OSError:
         # The process has ended, and the page is there again in a new one.
         lives = v.until(lambda: v.pages(), 5) and v.page("/echo/after").js("1+1") == 2
-    ok("when a page that hangs is closed the others go on", lives and v.state()["url"].endswith("/echo/after"), v.state())
+    ok("when a page that hangs is closed the others go on", lives and v.state()["url"].endswith("/echo/after") and v.state()["state"] == "plain", (lives, v.state()["state"], list(v.things()), v.state()))
     calm.close()
     v.go(WEB + "/form.html", "A form")
     time.sleep(1)
@@ -870,7 +870,7 @@ def again():
     v.go(WEB + "/echo/first", "/echo/first")
     first = v.state()["id"]
     serve.shut.set()
-    v.order("open", WEB + "/slow?s=13", "front", first)
+    v.order("open", WEB + "/slow?s=17", "front", first)
     ok("a server that says nothing", v.until(lambda: v.state()["state"] == "wrong", 10), v.state())
     serve.shut.clear()
     me = v.state()["id"]
@@ -884,12 +884,13 @@ def again():
     v.order("show", me)
     time.sleep(.5)
     ok("nor after another tab", len(colours(.06, .2)) == 1, v.state())
-    time.sleep(8.5)
+    # The card with the name of the site stands there for ten seconds at most.
+    time.sleep(10.5)
     ok("nor when it takes long", v.state()["loading"] == "1" and len(colours(.06, .85)) == 1, v.state())
     v.tap("Stop")
     ok("when it is stopped the reason is back", v.sees("The page could not be opened", "Try again") and v.state()["state"] == "wrong", (v.state(), list(v.things())))
     v.tap("Try again")
-    ok("and the page is seen when it comes", v.until(lambda: v.state()["title"] == "slow" and v.state()["loading"] == "0", 20) and v.until(lambda: len(colours(.06, .85)) > 1, 3), v.state())
+    ok("and the page is seen when it comes", v.until(lambda: v.state()["title"] == "slow" and v.state()["loading"] == "0", 25) and v.until(lambda: len(colours(.06, .85)) > 1, 3), v.state())
     v.order("show", first)
     v.go(WEB + "/form.html", "A form")
     time.sleep(1)

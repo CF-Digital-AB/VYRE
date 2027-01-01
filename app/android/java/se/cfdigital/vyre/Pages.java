@@ -34,6 +34,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -259,11 +260,20 @@ final class Pages implements Part {
     /** The page's process has ended, and with it every page that is loaded. Each says so by itself. */
     void gone(Web w) {
         if (all.get(w.id) != w) return;
-        boolean hung = w.hung;
+        int why = w.hung ? 1 : ending != 0 && SystemClock.uptimeMillis() - ending < 5_000 && Objects.equals(w.session, ends) ? 2 : 0;
         w.hung = false;
         drop(w);
         // The core may make a new one at once, and the others have to be gone before that.
-        clock.post(() -> m.core.turn(hung ? Core.line("!gone", w.id, 1) : Core.line("!gone", w.id)));
+        clock.post(() -> m.core.turn(Core.line("!gone", w.id, why)));
+    }
+
+    /** When VYRE itself last ended a process, and whose. A page that is made at once can still get the old one, and goes with it. */
+    private long ending;
+    private String ends;
+
+    void ending(Web by) {
+        ending = SystemClock.uptimeMillis();
+        ends = by.session;
     }
 
     /** The core has started again and knows of none of them. Also when the activity ends. */
