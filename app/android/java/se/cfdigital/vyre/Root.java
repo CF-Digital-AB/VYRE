@@ -474,7 +474,7 @@ final class Root extends ViewGroup implements Part {
     void scrolled(int y, int before) {
         stands = y;
         if (!folds() || folding != null) return;
-        if (fold.scrolled(y, y - before, at.fold, at.dp, SystemClock.uptimeMillis())) arrange();
+        if (fold.scrolled(y, y - before, m.pages.front().most(), at.fold, at.dp, SystemClock.uptimeMillis())) arrange();
         moved();
         removeCallbacks(settle);
         postDelayed(settle, 160);
@@ -503,7 +503,7 @@ final class Root extends ViewGroup implements Part {
     }
 
     private void settle() {
-        float end = folds() ? fold.rest(stands, !m.pages.front().canScrollVertically(1)) : 0;
+        float end = folds() ? fold.rest(stands, m.pages.front().most()) : 0;
         if (end >= 0) foldTo(end);
     }
 

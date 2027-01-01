@@ -118,6 +118,7 @@ final class PlacesTest {
 
     // --------------------------------------------------------------- Folding
 
+    private static final int FAR = 5000;
     private static int resizes;
 
     private static void scroll(Fold f, int[] y, int to, int step, long[] now) {
@@ -125,7 +126,7 @@ final class PlacesTest {
             int by = Math.max(-step, Math.min(step, to - y[0]));
             y[0] += by;
             now[0] += 16;
-            if (f.scrolled(y[0], by, 32, 1, now[0])) resizes++;
+            if (f.scrolled(y[0], by, FAR, 32, 1, now[0])) resizes++;
         }
     }
 
@@ -140,11 +141,11 @@ final class PlacesTest {
         is(f.at == 0, "14 dp are not enough");
         scroll(f, y, 424, 5, now);
         is(Math.abs(f.at - 8 / 32f) < .01f && f.slim && resizes == 1, "after 16 it follows the finger, " + f.at);
-        is(f.rest(y[0], false) == -1, "it waits for the finger");
+        is(f.rest(y[0], FAR) == -1, "it waits for the finger");
         scroll(f, y, 600, 9, now);
         is(f.at == 1, "folded");
         f.finger(false);
-        is(f.rest(y[0], false) == 1 && !f.rested(1), "it stays folded");
+        is(f.rest(y[0], FAR) == 1 && !f.rested(1), "it stays folded");
         for (int n = 0; n < 10; n++) {
             resizes = 0;
             now[0] += 1000;
@@ -154,7 +155,7 @@ final class PlacesTest {
             scroll(f, y, y[0] - 60, 5, now);
             is(f.at == 0 && f.slim, "whole again, and the page waits");
             f.finger(false);
-            if (f.rest(y[0], false) == 0 && f.rested(0)) resizes++;
+            if (f.rest(y[0], FAR) == 0 && f.rested(0)) resizes++;
             is(resizes == 1 && !f.slim, "one new height on the way out");
             scroll(f, y, y[0] + 32, 32, now);
             is(f.at == 0, "what the page does by itself afterwards does not count");
@@ -167,7 +168,7 @@ final class PlacesTest {
         f.finger(true);
         scroll(f, y, 0, 3, now);
         f.finger(false);
-        is(f.at == 0 && f.rest(0, false) == 0, "whole at the top");
+        is(f.at == 0 && f.rest(0, FAR) == 0, "whole at the top");
 
         // At the end of the page the room it gets pushes it back up.
         f = new Fold();
@@ -177,13 +178,28 @@ final class PlacesTest {
         scroll(f, y, 1020, 5, now);
         is(f.slim, "folds");
         float before = f.at;
-        f.scrolled(990, -30, 32, 1, now[0] + 40);
+        f.scrolled(990, -30, 990, 32, 1, now[0] + 40);
         is(f.at == before, "the push does not unfold it");
+        f.scrolled(988, -2, 988, 32, 1, now[0] + 900);
+        is(f.at == before, "and not when it comes late, on a slow phone");
         f.finger(false);
-        is(before < .5f && f.rest(990, false) == 0 && f.rest(990, true) == 1, "and there it folds all the way, or it would cover the last line");
-        is(f.rest(0, true) == 0, "but not on a page that is no longer than the window");
+        is(before < .5f && f.rest(990, FAR) == 0 && f.rest(990, 990) == 1, "and there it folds all the way, or it would cover the last line");
+        is(f.rest(0, 0) == 0, "but not on a page that is no longer than the window");
         f.open();
-        is(f.at == 0 && !f.slim && f.rest(990, true) == 0, "another page");
+        is(f.at == 0 && !f.slim && f.rest(990, 990) == 0, "another page");
+
+        // The finger leaves before the page has got its room. It is at the end as soon as it has.
+        f.finger(true);
+        y[0] = FAR - 30;
+        scroll(f, y, FAR - 10, 5, now);
+        f.finger(false);
+        is(f.slim && f.at < .5f && f.rest(FAR - 10, FAR) == 1, "the end is that much nearer");
+        is(f.rest(FAR - 40, FAR) == 0, "but not further up");
+        is(f.rest(FAR - 60, FAR - 32) == 0, "and not when the page has got its room");
+        now[0] += 1000;
+        f.finger(true);
+        scroll(f, y, FAR - 100, 6, now);
+        is(f.at == 0, "a finger still brings the toolbar back from the end");
     }
 
     public static void main(String[] args) {

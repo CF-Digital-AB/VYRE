@@ -14,6 +14,8 @@ final class Fold {
     private boolean down;
     private float run;
     private long grown = -1000;
+    /** How far down the page went before it got the room, and how much it gets. */
+    private int most, more;
 
     /** The finger is on the page, or has left it. */
     void finger(boolean down) {
@@ -30,13 +32,14 @@ final class Fold {
     }
 
     /**
-     * The page has moved `by` pixels and stands at `y`. `room` is how far the toolbar moves and
-     * `dp` how many pixels a dp is. True when the page's height is to change.
+     * The page has moved `by` pixels and stands at `y`, and `most` is as far down as it goes. `room` is how
+     * far the toolbar moves and `dp` how many pixels a dp is. True when the page's height is to change.
      */
-    boolean scrolled(int y, int by, int room, float dp, long now) {
+    boolean scrolled(int y, int by, int most, int room, float dp, long now) {
         if (!touched || by == 0) return false;
-        // A page near its end is pushed up when it gets more room. That is not a finger.
-        if (by < 0 && now - grown < 250 && at > 0) return false;
+        // A page near its end is pushed up when it gets more room. That is not a finger. On a slow phone it takes
+        // long, but the page stands at its end afterwards, and there no finger that goes up can leave it.
+        if (by < 0 && at > 0 && (now - grown < 250 || most - y <= 1)) return false;
         if (run > 0 != by > 0) run = 0;
         float before = run;
         run += by;
@@ -53,15 +56,19 @@ final class Fold {
         if (at == 0 || slim) return false;
         slim = true;
         grown = now;
+        this.most = most;
+        more = room;
         return true;
     }
 
     /**
-     * Nothing has happened for a while: where to go, or -1 while a finger is still there. At the `end`
+     * Nothing has happened for a while: where to go, or -1 while a finger is still there. At the end
      * of the page any folding goes all the way, or the last of the page would be covered again.
      */
-    float rest(int y, boolean end) {
+    float rest(int y, int most) {
         if (down) return -1;
+        // As long as the page goes as far down as before, it has not got its room yet, and the end is that much nearer.
+        boolean end = most - y <= (slim && most == this.most ? more : 1);
         return at > (end ? 0 : .5f) && y > 0 ? 1 : 0;
     }
 

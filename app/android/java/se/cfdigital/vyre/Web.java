@@ -995,6 +995,11 @@ final class Web extends WebView {
         return !begun;
     }
 
+    /** How far down the page goes. */
+    int most() {
+        return computeVerticalScrollRange() - computeVerticalScrollExtent();
+    }
+
     @Override protected int computeVerticalScrollRange() {
         return super.computeVerticalScrollRange();
     }
