@@ -1,0 +1,11 @@
+namespace vyre
+
+test "the message over a page that fills the screen names the site in every language" {
+    assert note_text("en","www.someone.github.io")=="someone.\u{200B}github.\u{200B}io is in full screen. Press Esc to leave."
+    assert note_text("en","")=="The page is in full screen. Press Esc to leave."
+    for l in languages() {
+        assert note_text(l,"a.se").contains("a.\u{200B}se") && note_text(l,"a.se").contains("Esc")
+        assert !note_text(l,"a.se").contains("%1")
+        if l!="sv" { assert !note_text(l,"a.se").contains("helskärm") && !note_text(l,"").contains("helskärm") }
+    }
+}
