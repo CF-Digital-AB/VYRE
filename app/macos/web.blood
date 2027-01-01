@@ -624,6 +624,8 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.b==0 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.b==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
+// Where a page that begins goes, which is not yet what is shown.
+fn web_goal(_c:u64,_e:Event,view:u64) -> str needs { Sys } { web_link(win_call(view,"URL")) }
 // What a page says to VYRE, or what the engine is called when it has started.
 fn web_word(_c:u64,e:Event) -> str needs { Sys } {
     if e.a!=ON_ENGINE { return text_at(e.held) }

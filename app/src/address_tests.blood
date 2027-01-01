@@ -34,6 +34,10 @@ test "the host is found even when the address tries to hide it" {
     assert host_of("https://a.se?x=https://b.se/")=="a.se"
     assert host_of("about:blank")==""
 }
+test "the engine goes where it was asked to go" {
+    assert goes_to("https://bank.example/%C3%A5","http://Bank.example/å") && goes_to("https://xn--rksmrgs-5wao1o.example/","https://räksmörgås.example/") && goes_to("file:///C:/a%20b.html","file:///C:/a b.html")
+    assert !goes_to("https://evil.example/","https://bank.example/") && !goes_to("about:blank","https://bank.example/") && !goes_to("about:blank","file:///C:/a.html")
+}
 test "only an address that starts with a server has a host" {
     // An empty page keeps what the page that opened it has written there.
     for url in ["about:blank#https://bank.example/","about:blank?https://bank.example/","about:blank?aaa#://bank.example/","about://bank.example/","data://bank.example/,x","data:text/html,https://bank.example/",

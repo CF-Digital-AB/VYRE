@@ -380,6 +380,12 @@ fn tick(mut b:Browser) needs { Sys } {
     let looks:Vec<Look> = []
     let held_pages:u64=0
     for i in 0..b.tabs.len() {
+        // The user stayed on the page, or is still asked about it.
+        if b.tabs[i].going==1 && b.tabs[i].ready && now>=b.tabs[i].started+3000 {
+            b.tabs[i].going=0
+            b.tabs[i].loading=false
+            redraw_bar(b)
+        }
         if b.tabs[i].life!=.Away { held_pages=held_pages+1 }
         looks.push(look(b,i,now))
     }
@@ -552,7 +558,7 @@ fn write_state(b:Browser) needs { Sys } {
         let url=t.url.clone()
         let title=title_of(b,t)
         let lock=locked(b,t)
-        let wanted=t.wanted.clone()
+        let wanted=if leaving(t) {t.wanted.clone()} else {""}
         let host=host_of(url)
         out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted host=$host\t$url\t$title\n")
     }
@@ -628,6 +634,8 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         // A page that goes somewhere else by itself takes over from the user.
         let trip=web_trip(c,e,true)
         if trip!=b.tabs[i].trip && b.tabs[i].trip!=0 { b.tabs[i].wanted="" }
+        let goal=web_goal(c,e,view)
+        set_out(mut b.tabs[i],goal)
         b.tabs[i].trip=trip
         b.tabs[i].warned=false
         b.tabs[i].loading=true
@@ -647,7 +655,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         // Before the first page the engine shows an empty one.
         if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
-        if host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
+        if b.tabs[i].going!=1 && host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
         if url.len()>ADDRESS_CAP { b.tabs[i].long=true }
         b.tabs[i].url=url
         b.tabs[i].shown=true
@@ -665,9 +673,12 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         // The end of a way that another one has replaced says nothing.
         let trip=web_trip(c,e,false)
         if trip!=0 && b.tabs[i].trip!=0 && trip!=b.tabs[i].trip { return }
-        b.tabs[i].loading=false
         let ok=web_loaded(c,e)
-        if !ok || b.tabs[i].shown { b.tabs[i].wanted="" }
+        // Or it was stopped by a new one that the engine has not begun yet.
+        if b.tabs[i].going!=1 {
+            b.tabs[i].loading=false
+            if !ok || b.tabs[i].shown { b.tabs[i].wanted="" }
+        }
         let trouble=if ok {0} else {web_trouble(c,e)}
         b.tabs[i].broken=trouble!=0
         let host=host_of(web_url(c,view))

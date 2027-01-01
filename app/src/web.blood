@@ -240,6 +240,8 @@ fn web_trip(c:u64,e:Event,start:bool) -> u64 needs { Sys } {
     if com(c,e.c,if start {9} else {5},[c+OUT])<0 { return 0 }
     get64(c+OUT)
 }
+// Where the way goes, or nothing when the engine does not say.
+fn web_goal(c:u64,e:Event,_view:u64) -> str needs { Sys } { if e.held!=0 || e.c==0 {""} else {com_read(c,e.c,3)} }
 // Why no page came: 0 nothing to tell, 1 no contact with the site, 2 its
 // certificate is wrong. A stopped page and one that became a file are no trouble.
 fn web_trouble(c:u64,e:Event) -> i32 needs { Sys } {

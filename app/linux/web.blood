@@ -629,6 +629,8 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.c==1 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.c==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
+// WebKit has the next address as its own from when it begins.
+fn web_goal(c:u64,_e:Event,view:u64) -> str needs { Sys } { web_url(c,view) }
 
 // WebKit's own error page is a line of text on white.
 const WEB_ERROR: str = "<style>body{font:15px system-ui,sans-serif;max-width:34em;margin:18vh auto;padding:0 2em;color:CanvasText;background:Canvas}h1{font-size:1.6em;font-weight:600}p{opacity:.75}</style>"

@@ -123,7 +123,11 @@ fn first_page(mut b:Browser,i:u64) needs { Sys } {
         b.tabs[i].request=0
         b.tabs[i].deferral=0
         ask_answer(c,request,deferral,view)
-    } else if !own_page(b.tabs[i].url) { web_go(c,view,b.tabs[i].url) }
+    } else if !own_page(b.tabs[i].url) {
+        b.tabs[i].going=1
+        b.tabs[i].started=Sys.ticks()
+        web_go(c,view,b.tabs[i].url)
+    }
     if b.wiping { b.wiping=false; wipe(b,i) }
     if b.forgetting { b.forgetting=false; forget_view(b,i) }
 }
@@ -149,9 +153,8 @@ fn shut_orphans(mut b:Browser,older:u64) needs { Sys } {
 fn put_away(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     if b.tabs[i].life==.Away { return }
-    let trail=full_trail(b.tabs[i])
-    let wanted=b.tabs[i].wanted.clone()
-    let shown=b.tabs[i].shown
+    let trail=way_on(b.tabs[i])
+    let away=leaving(b.tabs[i])
     let controller=b.tabs[i].controller
     let view=b.tabs[i].view
     b.tabs[i].life=.Away
@@ -163,12 +166,15 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
         if k<trail.at { b.tabs[i].before.push(trail.urls[k].clone()) }
         else if k>trail.at { b.tabs[i].after.push(trail.urls[k].clone()) }
     }
-    if !wanted.is_empty() {
+    if away {
         // It was on its way somewhere, and goes there when it is opened again.
-        if shown { b.tabs[i].before.push(b.tabs[i].url.clone()); b.tabs[i].after=[] }
-        b.tabs[i].url=wanted
-        b.tabs[i].wanted=""
+        b.tabs[i].url=b.tabs[i].wanted.clone()
+        b.tabs[i].title=short_name(b.tabs[i].url)
+        b.tabs[i].scroll=0
+        drop_icon(mut b,i)
     }
+    b.tabs[i].wanted=""
+    b.tabs[i].going=0
     b.tabs[i].shown=false
     b.tabs[i].broken=false
     b.tabs[i].trip=0
@@ -225,6 +231,11 @@ fn put_to_sleep(mut b:Browser,i:u64) needs { Sys } {
 
 fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
     if url.is_empty() { return }
+    // The user takes over a window that another page has asked for.
+    if b.tabs[i].request!=0 {
+        drop_request(mut b,i)
+        b.tabs[i].wanted=""
+    }
     let was=b.tabs[i].url.clone()
     if own_page(url) {
         if was!=url {
@@ -251,8 +262,9 @@ fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
         b.tabs[i].started=Sys.ticks()
         // The page that is shown can stop the way to the new one, so the address
         // field follows the engine and not the wish.
-        if still_blank(b.tabs[i]) { b.tabs[i].url=url.clone(); b.tabs[i].wanted="" } else { b.tabs[i].wanted=url.clone() }
+        if still_blank(b.tabs[i]) || !b.tabs[i].ready { b.tabs[i].url=url.clone(); b.tabs[i].wanted="" } else { b.tabs[i].wanted=url.clone() }
         b.tabs[i].trip=0
+        b.tabs[i].going=1
         if b.tabs[i].ready { web_go(b.core,b.tabs[i].view,url) }
     } else {
         if b.tabs[i].life==.Away || own_page(was) {

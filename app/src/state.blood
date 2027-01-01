@@ -10,6 +10,7 @@ struct Tab {
     life:Life=.Away
     shown:bool=false      // the engine has said that `url` is what it shows
     wanted:str=""         // asked for while something else is still shown
+    going:u64=0           // 1 when the engine has been asked for a page and has not begun, 2 while it is on its way to `wanted`
     trip:u64=0            // the engine's number for the way to the next page
     broken:bool=false     // the engine shows its own error page
     warned:bool=false     // told about a stopped window on this page
@@ -219,8 +220,20 @@ fn look(b:Browser,i:u64,now:u64) -> Look {
 fn tr(b:Browser,s:str) -> str { say(b.words,s) }
 // VYRE's own pages follow the language. Other pages have names of their own.
 fn title_of(b:Browser,t:Tab) -> str { if own_page(t.url) {tr(b,short_name(t.url))} else {t.title.clone()} }
+// True when the tab is on its way to another page than it shows. The page can
+// ask the user to stay, and the engine says nothing when the user does. So the
+// wish does not count before the engine has begun, unless nothing is shown.
+fn leaving(t:Tab) -> bool { !t.wanted.is_empty() && (t.going==2 || !t.shown) }
 // Where the tab is on its way, or where it is.
-fn aim_of(t:Tab) -> str { if t.wanted.is_empty() {t.url.clone()} else {t.wanted.clone()} }
+fn aim_of(t:Tab) -> str { if leaving(t) {t.wanted.clone()} else {t.url.clone()} }
+// The engine begins on the way to `goal`, which is empty when it does not say.
+fn set_out(mut t:Tab,goal:str) {
+    if t.wanted.is_empty() { t.going=0 }
+    else if goal.is_empty() || goes_to(goal,t.wanted) { t.going=2 }
+    // The page goes somewhere by itself, perhaps before it is asked to leave.
+    else if t.going==1 && t.shown { t.going=0 }
+    else { t.going=0; t.wanted="" }
+}
 // True when nothing that a page has written can be on the screen. A window that
 // another page opened starts out as about:blank, and that page can write in it.
 fn still_blank(t:Tab) -> bool { own_page(t.url) || !t.shown && t.url!="about:blank" }
@@ -263,9 +276,24 @@ fn full_trail(t:Tab) -> Trail {
     }
     r
 }
+// The same, with the page that the tab is on its way to as the last one.
+fn way_on(t:Tab) -> Trail {
+    let r=full_trail(t)
+    if !leaving(t) { return r }
+    // A window that still is empty is not a place to go back to.
+    if t.shown { catch_up_way(mut r,t); r.at=r.at+1 }
+    r.urls.truncate(r.at)
+    r.urls.push(t.wanted.clone())
+    while r.urls.len()>TRAIL_CAP {
+        let _=r.urls.remove(0) ?? ""
+        r.at=r.at-1
+    }
+    r
+}
 fn keep_tab(t:Tab) -> Kept {
-    let trail=full_trail(t)
-    Kept { url:if t.shown {t.url.clone()} else {aim_of(t)}, title:t.title.clone(), scroll:t.scroll, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
+    let trail=way_on(t)
+    let away=leaving(t)
+    Kept { url:aim_of(t), title:if away {short_name(t.wanted)} else {t.title.clone()}, scroll:if away {0} else {t.scroll}, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
 }
 fn wake_tab(mut b:Browser,k:Kept) -> Tab {
     let t=new_tab(mut b,k.url)

@@ -762,7 +762,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     }
     else if n==DO_RELOAD {
         if view==0 { b.tabs[i].failed=false; open_view(mut b,i) }
-        else if t.loading { web_stop(c,view); b.tabs[i].loading=false }
+        else if t.loading { web_stop(c,view); b.tabs[i].loading=false; b.tabs[i].wanted=""; b.tabs[i].going=0 }
         else { web_reload(c,view) }
         animate(mut b)
         redraw(b)

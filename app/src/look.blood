@@ -472,7 +472,7 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
     else {
         // The host stands out, so it is easy to see whose page it is. It stays
         // when there is something to tell, because pages can cause that.
-        let going=t.shown && !t.wanted.is_empty() && host_of(t.wanted)!=host_of(t.url)
+        let going=t.shown && leaving(t) && host_of(t.wanted)!=host_of(t.url)
         let word=if !b.notice.is_empty() {b.notice.clone()} else if going {fill(tr(b,"Öppnar %1…"),[short_name(t.wanted)])} else {""}
         let whole=display(t.url)
         let name=short_host(host_of(t.url))

@@ -210,6 +210,8 @@ class Site:
             to.reply(b"", code=302, Location="/framme")
         elif plain.endswith(".js"):
             to.reply(f"window.{plain[1:-3]}=1".encode(), "text/javascript")
+        elif plain == "/drojer":
+            time.sleep(20)  # The user has long been gone.
         elif plain == "/favicon.ico":
             to.reply(b"", code=404)
         else:
@@ -1144,7 +1146,14 @@ def check_restore(t):
     page = t.site.page("/lang", last)
     t.ok("the page is where it was", until(lambda: abs(page.js("scrollY") - 1500) < 5, 5), str(page.js("scrollY")))
     t.ok("the window is where it was", until(lambda: t.desk.frame() == frame, 2), f"{frame} {t.desk.frame()}")
+    t.do("field")
+    t.write_address(t.site.here + "/drojer")
+    s = t.when(lambda s: s.now["wanted"] == t.site.here + "/drojer", 5) or t.state()
+    t.ok("a slow page is on its way", s.now["wanted"] and s.now["url"] == t.site.here + "/lang", str(s))
     leave(t, False)
+    kept = [s.split("\t") for s in (t.profile / "flikar.txt").read_text(encoding="utf-8").split("\n") if s.startswith("flik\t")]
+    t.ok("and it is saved after the page that was shown", kept and kept[-1][1] == t.site.here + "/drojer" and kept[-1][-2:] == [t.site.here + "/lang", t.site.here + "/drojer"], str(kept))
+    (t.profile / "flikar.txt").write_text(text, encoding="utf-8")
 
 
 def check_private(t):

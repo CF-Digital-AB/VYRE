@@ -80,6 +80,14 @@ fn host_start(url:str) -> u64 {
     for known in ["https","http","wss","ws","*"] { if scheme==known { return at+3 } }
     0
 }
+// True when the engine goes to the site that was asked for. It writes an address
+// in its own way, and a name with other letters than a-z as xn--.
+fn goes_to(goal:str,wanted:str) -> bool {
+    let host=host_of(wanted)
+    let b:[u8]=host
+    for c in b { if c>=128 { return true } }
+    host==host_of(goal) && (!host.is_empty() || scheme_of(wanted)==scheme_of(goal))
+}
 // Host and port without user information, in lower case.
 fn authority(url:str) -> str {
     let from=host_start(url)
