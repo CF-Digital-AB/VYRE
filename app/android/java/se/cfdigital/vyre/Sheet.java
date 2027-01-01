@@ -12,7 +12,6 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.function.Consumer;
 
@@ -25,13 +24,13 @@ import java.util.function.Consumer;
 final class Sheet extends ViewGroup {
     final Main m;
     private final LinearLayout list;
-    private final ScrollView box;
+    private final Foot box;
     private final View grip;
     private Consumer<Boolean> answer;
     private Pair pair;
     private Runnable gone;
     private long shown;
-    private int width = 480;
+    private int width = 480, low = 480;
     private boolean placed, leaving;
     /** How far down it is, and how far from where the keyboard will leave it. */
     private float down, ride;
@@ -49,10 +48,11 @@ final class Sheet extends ViewGroup {
         this.m = m;
         list = new LinearLayout(m);
         list.setOrientation(LinearLayout.VERTICAL);
-        box = new ScrollView(m);
+        box = new Foot(m);
         box.addView(list);
-        box.setVerticalScrollBarEnabled(false);
         box.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+        box.setVerticalFadingEdgeEnabled(true);
+        box.setFadingEdgeLength(m.look.dp(24));
         android.graphics.drawable.GradientDrawable top = m.look.shape(m.look.panel, 0);
         float r = m.look.dp(20);
         top.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
@@ -135,15 +135,23 @@ final class Sheet extends ViewGroup {
         return this;
     }
 
-    /** How wide it may be where there is room, in dp. */
-    Sheet wide(int width) {
+    /** How wide it may be where there is room, in dp, and in a low window. */
+    Sheet wide(int width, int low) {
         this.width = width;
+        this.low = low;
+        return this;
+    }
+
+    /** It starts at its beginning also when not all of it fits. */
+    Sheet read() {
+        box.top = true;
         return this;
     }
 
     /** Two buttons, or one as wide as the sheet when `no` is null. `answer` runs once, with false also for Back and when another sheet takes its place. */
     Sheet ask(String no, String yes, boolean deletes, Consumer<Boolean> answer) {
         this.answer = answer;
+        read();
         grip.setVisibility(GONE);
         // Another app must not lie over the question and catch or lend a tap.
         setFilterTouchesWhenObscured(true);
@@ -174,6 +182,7 @@ final class Sheet extends ViewGroup {
         shown = SystemClock.uptimeMillis();
         if (m.root.sheet() != null) m.root.sheet().refuse();
         m.root.sheet(this);
+        if (m.root.spoken()) read();
         if (!isInTouchMode()) post(() -> box.requestFocus(FOCUS_DOWN));
     }
 
@@ -185,7 +194,7 @@ final class Sheet extends ViewGroup {
         if (g != null) g.run();
     }
 
-    /** Back, or the space above the sheet. */
+    /** Back, or the space around the sheet. */
     void refuse() {
         end(false);
     }
@@ -295,7 +304,7 @@ final class Sheet extends ViewGroup {
                 grab(e);
                 return true;
             }
-        } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE && fromY >= box.getTop() && !box.canScrollVertically(-1)) {
+        } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE && !outside(fromX, fromY) && (fromY < box.getTop() + box.getPaddingTop() || !box.canScrollVertically(-1))) {
             float dy = e.getY() - fromY;
             if (dy > ViewConfiguration.get(m).getScaledTouchSlop() && dy > 1.2f * Math.abs(e.getX() - fromX)) {
                 grab(e);
@@ -334,8 +343,12 @@ final class Sheet extends ViewGroup {
             }
             return true;
         }
-        if (what == MotionEvent.ACTION_UP && answer == null && fromY < box.getTop() && e.getY() < box.getTop()) refuse();
+        if (what == MotionEvent.ACTION_UP && answer == null && outside(fromX, fromY) && outside(e.getX(), e.getY())) refuse();
         return true;
+    }
+
+    private boolean outside(float x, float y) {
+        return y < box.getTop() || x < box.getLeft() || x >= box.getRight();
     }
 
     /** Focus stays inside as long as the sheet is open. */
@@ -351,8 +364,10 @@ final class Sheet extends ViewGroup {
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         Places at = m.root.at;
-        int foot = Math.max(at.bottom, m.root.keyboard()), w = Math.min(at.sheet.w(), m.look.dp(width));
-        list.setPadding(0, m.look.dp(answer == null ? 20 : 24), 0, m.look.dp(8) + foot);
+        int foot = Math.max(at.bottom, m.root.keyboard()), w = Math.min(at.sheet.w(), m.look.dp(at.low ? low : width));
+        // What is scrolled goes under the edge below the grip.
+        box.setPadding(0, m.look.dp(grip.getVisibility() == VISIBLE ? 20 : 24), 0, 0);
+        list.setPadding(0, 0, 0, m.look.dp(8) + foot);
         box.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(at.sheet.h(), MeasureSpec.AT_MOST));
         int x = at.near(w), y = b - t - box.getMeasuredHeight();
         box.layout(x, y, x + w, b - t);

@@ -28,9 +28,10 @@ final class Grid extends ViewGroup {
         this.go = go;
     }
 
-    /** How many fit beside each other, which large text makes fewer. On its side a phone only has room for one row. */
-    static int columns(Look k, boolean one) {
-        return one ? k.step == 0 ? 8 : k.step == 1 ? 6 : 4 : k.step == 0 ? 4 : k.step == 1 ? 3 : 2;
+    /** How many fit beside each other, which large text makes fewer. On its side a phone only has room for one row, and half a window is not as wide. */
+    static int columns(Look k, boolean one, int width) {
+        int few = 4 - k.step, each = k.dp(k.step == 0 ? 76 : k.step == 1 ? 100 : 150);
+        return one ? Math.max(few, Math.min(2 * few, width / each)) : few;
     }
 
     /** The height of a row in pixels. */

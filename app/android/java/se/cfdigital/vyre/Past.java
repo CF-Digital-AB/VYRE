@@ -142,7 +142,7 @@ final class Past extends Own implements Typed {
     }
 
     @Override void keyboardClosed() {
-        if (searching && find.isEmpty() && m.root.sheet() == null) back();
+        if (searching && find.isEmpty()) back();
     }
 
     @Override void closed() {

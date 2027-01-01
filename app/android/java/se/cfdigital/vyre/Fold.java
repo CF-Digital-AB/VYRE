@@ -56,10 +56,13 @@ final class Fold {
         return true;
     }
 
-    /** Nothing has happened for a while: the end to go to, or -1 while a finger is still there. */
-    float rest(int y) {
+    /**
+     * Nothing has happened for a while: where to go, or -1 while a finger is still there. At the `end`
+     * of the page any folding goes all the way, or the last of the page would be covered again.
+     */
+    float rest(int y, boolean end) {
         if (down) return -1;
-        return at > .5f && y > 0 ? 1 : 0;
+        return at > (end ? 0 : .5f) && y > 0 ? 1 : 0;
     }
 
     /** It has come to rest. True when the page's height is to change. */

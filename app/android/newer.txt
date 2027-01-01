@@ -21,6 +21,7 @@
 31 android/app/UiModeManager.setApplicationNightMode
 31 android/content/ClipDescription.getClassificationStatus
 31 android/content/ClipDescription.getConfidenceScore
+31 android/content/res/Configuration.fontWeightAdjustment
 33 android/app/Activity.getOnBackInvokedDispatcher
 33 android/app/Activity.setRecentsScreenshotEnabled
 33 android/app/LocaleManager.getApplicationLocales
@@ -29,6 +30,7 @@
 33 android/window/OnBackInvokedDispatcher.registerOnBackInvokedCallback
 33 android/window/OnBackInvokedDispatcher.unregisterOnBackInvokedCallback
 34 android/view/accessibility/AccessibilityNodeInfo.setContainerTitle
+34 android/window/BackEvent.<init>
 34 android/window/BackEvent.getProgress
 36 android/window/SystemOnBackInvokedCallbacks.moveTaskToBackCallback
 ? java/lang/StringBuilder.substring

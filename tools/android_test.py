@@ -45,7 +45,11 @@ window_test.PAGES.update({
     "/hemlig": PHONE + "<h1 style='top:20px'>Hemlig</h1><script>console.log('hemlig sida')</script>",
     "/annons": PHONE + "<h1 style='top:20px'>Annons</h1>",
     "/form": PHONE + "<h1 style='top:20px'>Form</h1><input id=q style='top:110px' size=20>",
+    "/falt": PHONE + "<h1 style='top:20px'>Falt</h1>" + "".join(f"<input id=f{n} style='top:{n * 90}px' size=20>" for n in range(1, 40)),
 })
+
+
+window_test.PAGES["/rader"] = PHONE.replace("width>", "width,initial-scale=1>") + "<style>p{position:static;height:80px;margin:0}</style>" + "<p>A row</p>" * 60
 
 
 class Gone(Exception):
@@ -130,7 +134,7 @@ class Test:
     def __init__(self, serial, apk, folder):
         self.phone, self.apk, self.site = Phone(serial), apk, Site(folder)
         self.good = self.bad = self.pictures = 0
-        self.pid, self.back = "", []
+        self.pid = ""
         self.density = int(re.findall(r"(\d+)", self.phone.shell("wm density"))[-1]) / 160
         self.api = int(self.phone.shell("getprop ro.build.version.sdk"))
         found = re.search(r"Current WebView package \(name, version\): \((.*?)\)", self.phone.shell("dumpsys webviewupdate"))
@@ -232,6 +236,10 @@ class Test:
                 out.append((name, " ".join(words[4:]), *map(int, words[:4])))
         return out
 
+    def kind(self, kind):
+        """What is shown by this class of VYRE or Android."""
+        return [r for r in self.places() if re.split(r"[ $]", r[1].split(" +")[0].split(" =")[0])[-1] == kind]
+
     def seen(self, name, wait=0.0):
         """The place of what has this name, or else begins with it. What lies on top comes first."""
         def look():
@@ -268,6 +276,11 @@ class Test:
 
     def swipe(self, x, y, u, v, ms=250):
         self.phone.shell(f"input swipe {round(x)} {round(y)} {round(u)} {round(v)} {ms}")
+
+    def swipe_back(self, part):
+        """A swipe of Back that is let go when it has come so far. adb has no finger for it."""
+        self.order((f"~back {part}",))
+        time.sleep(0.8)
 
     def key(self, name):
         self.phone.shell(f"input keyevent KEYCODE_{name}")
@@ -325,6 +338,13 @@ class Test:
         self.tap("Tabs, ")
         if not self.seen("Back to the page", 8):
             raise Missing(f"the tabs are not shown. There is: {self.names()}")
+
+    def crosses(self):
+        """The crosses of the tabs on the screen, the lowest first."""
+        return sorted((r for r in self.places() if r[0].startswith("Close ")), key=lambda r: -r[3])
+
+    def writes(self):
+        return "mInputShown=true" in self.phone.shell("dumpsys input_method")
 
     # --------------------------------------------------------- The phone around it
     def network(self, on):
@@ -456,6 +476,53 @@ def check_tabs(t):
     t.ok("a swipe closes a tab", t.when(lambda s: not s.titled("Tre") and len(s.tabs) == 2, 6), str(len(t.state().tabs)))
     t.key("BACK")
     t.ok("Back leaves the overview", t.gone("Back to the page") and t.phone.top() == t.app)
+
+
+def check_thumb(t):
+    """Many tabs are closed with one thumb at one place, and a selection ends where the list was."""
+    t.fresh("/ett")
+    t.order(*[("open", t.full(f"/tva?{n}"), "behind") for n in range(14)])
+    t.when(lambda s: len(s.tabs) == 15, 8)
+
+    def three(where):
+        """Three touches at the lowest cross, each as soon as the list has closed up."""
+        wide, high = t.phone.size()
+        for _ in range(2):
+            t.swipe(wide * 0.4, high * 0.6, wide * 0.4, high * 0.2, 120)
+        time.sleep(1.2)
+        before, r = len(t.state().tabs), t.crosses()[0]
+        for n in range(3):
+            t.phone.shell(f"input tap {(r[2] + r[4]) // 2} {(r[3] + r[5]) // 2}")
+            time.sleep(0.7)
+            if n == 0:
+                t.shot(f"closed-{where}")
+        now = len(t.state().tabs)
+        t.ok(f"three touches at one place close three tabs ({where})", now == before - 3, f"{before} -> {now}")
+        t.tap("Undo", 3)
+        t.ok("and one Undo brings them back", t.when(lambda s: len(s.tabs) == before, 6), str(len(t.state().tabs)))
+
+    t.overview()
+    three("overview")
+    before = t.kind("Row")
+    t.hold(before[-1][0])
+    t.ok("holding selects", t.seen("1 selected", 4), t.names())
+    t.swipe_back(0.9)
+    t.ok("a swipe of Back ends the selection", t.gone("1 selected") and t.seen("Back to the page"), t.names())
+    t.ok("and the list stands where it did", [r[3] for r in t.kind("Row")] == [r[3] for r in before], f"{[r[3] for r in before][:4]} -> {[r[3] for r in t.kind('Row')][:4]}")
+    with t.changed("secure", "show_ime_with_hard_keyboard", 1):
+        t.tap("Search ")
+        until(t.writes, 8)
+        t.type("127")
+        time.sleep(0.6)
+        t.key("BACK")
+        until(lambda: not t.writes(), 6)
+        three("search")
+        t.hold(t.kind("Row")[-1][0])
+        t.seen("1 selected", 4)
+        t.swipe_back(0.9)
+        field = next((r for r in t.places() if "EditText" in r[1]), None)
+        t.ok("a selection in a search ends in the same search", field and field[0] == "127", field[0] if field else t.names())
+        t.ok("without the keyboard over what was found", not t.writes())
 
 
 def check_reopen(t):
@@ -687,6 +754,56 @@ def check_rotation(t):
     t.ok("and back again", until(lambda: page.js("innerWidth") == wide, 12) and t.alive(), str(page.js("innerWidth")))
 
 
+def check_half(t):
+    """Low windows: half an upright screen, and the phone on its side."""
+    words = ("Settings", "Downloads", "History", "Favorites")
+    tiles = ("Forward", "Find", "Save", "Share", "Reload")
+
+    def menu(where):
+        t.seen("Settings", 5)
+        wide, high = t.phone.size()
+        rows = {r[0]: r for r in t.kind("TextView")}
+        tall = {n: round((rows[n][5] - rows[n][3]) / t.density) if n in rows else 0 for n in words}
+        t.ok(f"no word in the menu is broken ({where})", all(12 < n < 30 for n in tall.values()), str(tall))
+        seen = {r[0]: r for r in t.kind("Tile") if r[0] in tiles}
+        t.ok("the row that is used most is seen", len(seen) == 5 and all(r[5] <= high and r[5] - r[3] > 60 * t.density for r in seen.values()), str(seen))
+        t.shot(f"menu-{where}")
+    t.fresh("/ett")
+    try:
+        t.phone.shell("wm size 1080x1180")
+        time.sleep(2)
+        t.tap("Menu")
+        menu("half")
+        r = t.seen("Close")
+        x, y = (r[2] + r[4]) / 2, r[5] - 6 * t.density
+        t.swipe(x, y + 200, x, y + 500, 200)
+        t.swipe(x, y + 500, x, y + 300, 200)
+        t.swipe(x, y, x, y + 700, 200)
+        t.ok("a finger on the grip takes the menu away, also when it has been scrolled", t.gone("Settings"))
+    finally:
+        t.phone.shell("wm size reset")
+    time.sleep(2)
+    with t.turned(1):
+        until(lambda: t.phone.size()[0] > t.phone.size()[1], 10)
+        t.tap("Menu", 10)
+        menu("side")
+        wide, high = t.phone.size()
+        t.phone.shell(f"input tap {wide // 8} {high // 2}")
+        t.ok("a touch beside the menu closes it", t.gone("Settings", 3))
+        with t.changed("secure", "show_ime_with_hard_keyboard", 1):
+            t.tap("Address, ")
+            until(t.writes, 8)
+            seen = {n: r for n in ("Copy address", "Share", "Clear the field") if (r := next((r for r in t.places() if r[0] == n), None))}
+            t.ok("what can be done with the address is seen", len(seen) == 3 and all(r[5] - r[3] > 45 * t.density for r in seen.values()), str(seen))
+            t.shot("address-side")
+            t.key("BACK")
+        t.gone("Copy address")
+        t.tap("Menu", 10)
+        t.seen("Settings", 5)
+    time.sleep(1.5)
+    menu("turned")
+
+
 def check_buttons(t):
     """Android's three buttons under VYRE, on a screen of 384 x 832 dp."""
     bars = "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar."
@@ -819,12 +936,139 @@ def check_keyboard(t):
         t.shot("keyboard")
         t.key("BACK")
         t.ok("Back closes only the keyboard", until(lambda: "mInputShown=true" not in t.phone.shell("dumpsys input_method"), 6) and t.state().now["title"] == "Form")
+        # It says so before it is out of the way.
+        time.sleep(0.6)
         t.key("BACK")
         t.when(lambda s: s.now["state"] == "start", 6)
         t.tap("Search with ")
         until(lambda: "mInputShown=true" in t.phone.shell("dumpsys input_method"), 8)
         time.sleep(1)
         t.shot("field-on-keyboard")
+        t.key("BACK")
+        t.seen("Tabs, 1 open", 5)
+
+
+    with t.changed("secure", "show_ime_with_hard_keyboard", 1), t.changed("global", "animator_duration_scale", 1):
+        page = t.go("/falt")
+        wide, high = t.phone.size()
+        t.swipe(wide / 2, high * 0.7, wide / 2, high * 0.3, 400)
+        t.ok("the toolbar folds", t.seen("Show the toolbar", 4))
+        time.sleep(1)
+        low = page.js("[...document.querySelectorAll('input')].filter(e=>e.getBoundingClientRect().bottom<innerHeight-8).pop().id")
+        t.tap_in(page, "#" + low)
+        until(t.writes, 8)
+        time.sleep(1.5)
+        end, room = page.js(f"document.querySelector('#{low}').getBoundingClientRect().bottom"), page.js("innerHeight")
+        t.ok("the lowest field is moved up over the keyboard", page.js("document.activeElement.id") == low and end <= room, f"{low} ends at {end:.0f} of {room:.0f}")
+        t.shot("lowest-field")
+        t.key("BACK")
+        until(lambda: not t.writes(), 6)
+        time.sleep(0.6)
+        # A sheet over a field gets the keyboard's place, and gives it back.
+        t.tap("New tab")
+        until(t.writes, 8)
+        t.hold("YouTube, favorite")
+        t.ok("holding a favorite opens its menu without the keyboard", t.seen("Edit", 4) and until(lambda: not t.writes(), 4))
+        t.key("BACK")
+        t.ok("one Back closes only the menu", t.gone("Edit") and any("EditText" in r[1] for r in t.places()), t.names())
+        t.ok("and the keyboard is there again", until(t.writes, 6))
+
+
+def check_folding(t):
+    """The toolbar that folds while a page is scrolled. Android's animations are slow here, so that they can be met halfway."""
+    page = t.fresh("/lang")
+    wide, high = t.phone.size()
+
+    def thin():
+        return t.seen("Show the toolbar")
+
+    def whole():
+        """All of it, and no gap between it and the page."""
+        pill, web = t.kind("Pill"), t.kind("Web")
+        return pill and web and not thin() and abs(pill[0][3] - web[0][5]) < 3
+    up = t.seen("Address, ", 5)[3]
+    t.swipe(wide / 2, high * 0.7, wide / 2, high * 0.5, 300)
+    if not t.ok("the toolbar folds", until(thin, 5)):
+        return
+    time.sleep(0.8)
+    down = thin()[3]
+    with t.changed("global", "animator_duration_scale", 20):
+        time.sleep(0.5)
+        # While the page still moves it is decided again and again where the toolbar goes.
+        page.js("void(window.moves=setInterval(()=>scrollBy(0,1),40))")
+        t.tap("Show the toolbar")
+        time.sleep(4)
+        page.js("clearInterval(window.moves)")
+        t.ok("a touch brings all of it, also while the page moves", until(whole, 3), str(t.kind("Web") + t.kind("Pill") + t.kind("Slim")))
+        t.shot("whole-toolbar")
+        if t.api > 29:
+            t.swipe(wide / 2, high * 0.5, wide / 2, high * 0.5 - 50 * t.density, 400)
+            t.phone.shell(f"input motionevent DOWN {wide // 2} {high // 2}")
+            time.sleep(0.5)
+            first = thin()
+            time.sleep(0.5)
+            last = thin()
+            t.phone.shell(f"input motionevent UP {wide // 2} {high // 2}")
+            t.ok("a finger on the page stops it where it is", first and last and up < first[3] == last[3] < down, f"{up} < {first and first[3]} = {last and last[3]} < {down}")
+    page = t.go("/rader")
+    t.swipe(wide / 2, high * 0.7, wide / 2, high * 0.5, 300)
+    t.seen("Show the toolbar", 5)
+    page.js("scrollTo(0,99999)")
+    time.sleep(0.8)
+    t.tap("Show the toolbar", 5)
+    t.ok("the toolbar is whole at the end of the page", until(whole, 4))
+    t.swipe(wide / 2, high * 0.5, wide / 2, high * 0.5 - 30 * t.density, 400)
+    time.sleep(1)
+    left = page.js("document.documentElement.scrollHeight-scrollY-innerHeight")
+    t.ok("a short pull at the end of a page shows the last of it", left < 2, f"{left:.0f} are hidden")
+
+
+def check_spoken(t):
+    """What a screen reader says about a screen, and what it offers."""
+    t.fresh("/ett")
+    t.new_tab("/tva")
+    r = t.seen("Address, ", 5)
+    t.ok("the address offers the way to the next tab", "+Previous tab" in r[1], r[1])
+    t.overview()
+
+    def pane(name):
+        return any(f"={name}" in r[1] for r in t.places())
+    t.ok("the overview has a name", pane("Tabs, 2 open"), str([r[1] for r in t.places()]))
+    r = t.seen("Search 2 tabs", 4)
+    t.ok("its search offers nothing of the page", r and "+" not in r[1], str(r))
+    t.tap("Private 0")
+    t.ok("the private side has a name of its own", until(lambda: pane("No private tabs"), 4), str([r[1] for r in t.places() if "=" in r[1]]))
+    r = next((r for r in t.kind("Key") if r[0] == "New private tab"), None)
+    t.ok("and its plus says what it opens", r and "+" not in r[1], t.names())
+    t.key("BACK")
+    t.tap("Menu")
+    t.tap("History")
+    r = t.seen("Search in history", 5) or t.seen("Search", 1)
+    t.ok("the search of History offers nothing of the page either", r and "+" not in r[1], str(r))
+
+
+def check_bold(t):
+    """Android's bold text. Its own text views follow by themselves, and what VYRE draws has to do the same."""
+    t.fresh("/ett")
+    t.tap("Menu")
+    t.tap("Settings")
+    t.seen("General", 5)
+
+    def ink():
+        time.sleep(1.5)
+        raw = t.phone.adb("exec-out", "screencap")
+        return sum(b < 110 for b in raw[17::4])
+    before = ink()
+    try:
+        with t.changed("secure", "font_weight_adjustment", 300):
+            bold = ink()
+            t.shot("bold-settings")
+            t.ok("the settings get bold text", bold > before * 1.15, f"{before} -> {bold} dark dots")
+    finally:
+        # Android only listens to a new value, not to one that is taken away.
+        t.phone.shell("settings put secure font_weight_adjustment 0; settings delete secure font_weight_adjustment")
+    after = ink()
+    t.ok("and lose it again", abs(after - before) < before * 0.03, f"{before} -> {after}")
 
 
 def check_looks(t):
@@ -933,8 +1177,9 @@ def check_released(t, apk, times):
 
 
 # ------------------------------------------------------------- All of it
-CHECKS = [check_start, check_address, check_search, check_back, check_tabs, check_reopen, check_folders, check_sleep, check_killed, check_shield, check_private,
-          check_outside, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download, check_keyboard, check_looks]
+CHECKS = [check_start, check_address, check_search, check_back, check_tabs, check_thumb, check_reopen, check_folders, check_sleep, check_killed, check_shield, check_private,
+          check_outside, check_windows, check_rotation, check_half, check_buttons, check_text, check_dying, check_certificate, check_download, check_keyboard,
+          check_folding, check_spoken, check_bold, check_looks]
 SHORT = (check_start, check_address, check_back, check_tabs, check_killed, check_shield, check_rotation)
 
 
