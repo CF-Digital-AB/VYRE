@@ -13,6 +13,20 @@ test "every text has all four languages and the same blanks" {
     }
     assert n>150 && words_for("en").len()==n && words_for("sv").is_empty()
 }
+test "what the web engine has to say fits in the menu" {
+    let notes=["Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge.","Webbmotorn är uppdaterad. Starta om VYRE.","WebKitGTK är äldre än när VYRE släpptes. Kontrollera att systemet fortfarande får uppdateringar.","Webbsidor körs utan sandlåda. Snabbstarten visar hur du slår på den.","Den här versionen av macOS har en äldre webbmotor än Safari. Uppdatera macOS."]
+    for language in ["sv","en","zh","id"] {
+        let w=words_for(language)
+        for note in notes {
+            let text=say(w,short_note(note))
+            // A Chinese sign is as wide as two letters.
+            let wide_:u64=0
+            for c in text.chars() { wide_=wide_+(if c>=0x2e80 {2} else {1}) }
+            assert wide_<=46 && (language=="sv" || text!=short_note(note))
+        }
+    }
+    assert short_note(notes[3])=="Webbsidor körs utan sandlåda" && short_note(notes[1])==notes[1] && short_note(notes[2])==short_note(notes[4]) && short_note("").is_empty()
+}
 test "the language follows Windows until one is chosen" {
     assert language_of("auto",0x41d)=="sv" && language_of("auto",0x804)=="zh" && language_of("auto",0x421)=="id" && language_of("auto",0x407)=="en"
     assert language_of("sv-SE",0x409)=="sv" && language_of("id-ID",0x41d)=="id" && language_of("fr-FR",0x41d)=="en"

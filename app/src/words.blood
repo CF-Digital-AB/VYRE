@@ -99,6 +99,8 @@ Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge.|The web engine is o
 VYRE öppnar bara webbsidor och filer på datorn åt andra program|VYRE only opens web pages and files on this computer for other programs|VYRE 只为其他程序打开网页和本机文件|VYRE hanya membuka halaman web dan file di komputer ini untuk program lain
 Nyare versioner av VYRE|Newer versions of VYRE|VYRE 的更新版本|Versi VYRE yang lebih baru
 Se efter|Check|查看|Periksa
+Webbmotorn är gammal|The web engine is out of date|网页引擎版本过旧|Mesin web sudah usang
+Webbsidor körs utan sandlåda|Web pages run without a sandbox|网页未在沙盒中运行|Halaman web berjalan tanpa sandbox
 Webbmotorn som visar sidorna|The web engine that shows the pages|用于显示网页的引擎|Mesin web yang menampilkan halaman
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
 VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
@@ -325,6 +327,12 @@ fn words_for(language:str) -> Map<str,str> {
     out
 }
 fn say(w:Map<str,str>,s:str) -> str { w.lookup_str(s) ?? s.clone() }
+// What the web engine has to say is a sentence or two. The menu has room for
+// about forty letters, so it gets the start and the settings have the rest.
+fn short_note(note:str) -> str {
+    for s in ["Webbsidor körs utan sandlåda","Webbmotorn är gammal"] { if note.starts_with(s) { return s.clone() } }
+    if note.contains("äldre") {"Webbmotorn är gammal"} else {note.clone()}
+}
 fn fill(text:str,parts:[str]) -> str {
     let out=text.clone()
     let i=parts.len()
