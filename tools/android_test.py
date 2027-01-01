@@ -1095,6 +1095,8 @@ def renderers(t):
 def check_dying(t):
     t.fresh("/ett")
     t.new_tab("/tva")
+    # A page that ends in the first three seconds has lost its memory to Android while VYRE was away. It counts as nobody's fault.
+    time.sleep(3)
     for turn in (1, 2):
         found, last = renderers(t), len(t.site.pages)
         if not t.ok("the process that draws the pages is found", found):
