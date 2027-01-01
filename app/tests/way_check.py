@@ -1,4 +1,4 @@
-"""En adress på väg: den som användaren avstår från glöms, och den som laddas finns kvar när VYRE stängs. python way_check.py VYRE.exe arbetsmapp [adress|fonster]"""
+"""En adress på väg: den som användaren avstår från glöms, och den som laddas finns kvar när VYRE stängs. python way_check.py VYRE.exe arbetsmapp [adress|fonster|vidare]"""
 import http.server, shutil, sys, threading
 from drive import *
 exe, base = map(os.path.abspath, sys.argv[1:3]); folder = os.path.join(base, 'vag'); shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder); cdp = 9485; part = sys.argv[3] if sys.argv[3:] else ''; good = bad = 0; stop = threading.Event(); asked = []
@@ -12,13 +12,14 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         asked.append(self.path)
         if self.path.startswith('/hang'): stop.wait(40); return
-        body = f'<title>Sidan {self.path}</title><body>äkta'.encode()
+        if self.path.startswith('/flyttad'): self.send_response(302); self.send_header('Location', there + self.path.replace('flyttad', 'hang-ny')); self.send_header('Content-Length', '0'); self.end_headers(); return
+        body = (f'<title>Sidan {self.path}</title><body>äkta' + ('<img src=/hang-bild>' if self.path == '/halv' else '')).encode()
         self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Cache-Control', 'no-store'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     def handle_error(self, *a): pass
-s = Server(('127.0.0.1', 0), Site); threading.Thread(target=s.serve_forever, daemon=True).start(); here = f'http://127.0.0.1:{s.server_port}'
+s = Server(('127.0.0.1', 0), Site); threading.Thread(target=s.serve_forever, daemon=True).start(); here, there = (f'http://{x}:{s.server_port}' for x in ('127.0.0.1', 'localhost'))
 
 def rows(): v.do('state'); return [l for l in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines() if '\t' in l and not l.startswith('window')]
 def now():
@@ -27,7 +28,7 @@ def now():
 def go(path):
     n = asked.count(path); v.go(here + path); return until(lambda: asked.count(path) > n, 8)
 def shown(path): return until(lambda: now()['url'] == here + path and now()['loading'] == 'false', 8)
-def start(*a): return Vyre(exe, folder, *a, port=f'{cdp} --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"')  # inget får lämna datorn
+def start(*a): return Vyre(exe, folder, *a, port=f'{cdp} --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"')  # inget får lämna datorn
 def put(text):  # hela adressen på en gång, och inget annat
     keep, back = ctypes.create_unicode_buffer(text), ctypes.create_unicode_buffer(400); u.SendMessageTimeoutW(v.edit(), 0x0c, 0, ctypes.addressof(keep), 2, 1000, None)
     u.SendMessageTimeoutW(v.edit(), 0x0d, 400, ctypes.addressof(back), 2, 1000, None); assert back.value == text, back.value
@@ -82,6 +83,19 @@ def window():
     print('     fönstret var inte klart', early, 'gånger'); ok('en adress som skrivs medan fönstret öppnas blir öppnad', came, (now(), i))
     v.do('field'); put('vyre://settings'); v.key(13, v.edit()); time.sleep(.5); ok('och VYRE:s egna sidor öppnas som vanligt därefter', now()['url'] == 'vyre://settings', now())
 
-for name, run in (('adress', address), ('fonster', window)):
+def onward():
+    """Servern skickar vidare till ett annat namn, och en adress som avböjdes kommer inte tillbaka."""
+    global v, folder
+    folder = os.path.join(base, 'vidare'); shutil.rmtree(folder, ignore_errors=True); v = start(here + '/ett'); shown('/ett'); time.sleep(.5)
+    v.go(here + '/flyttad-a'); until(lambda: '/hang-ny-a' in asked, 8); time.sleep(.4); n = now(); ok('en skriven adress som servern skickar vidare är på väg', n['wanted'] == there + '/hang-ny-a' and n['url'] == here + '/ett', n)
+    v.do('reload'); time.sleep(.7); p = page(cdp, '/ett'); p.js("void window.open('/flyttad-b')", True); p.close(); until(lambda: '/hang-ny-b' in asked, 8); time.sleep(.4); n = now(); ok('ett nytt fönster som skickas vidare vet vart det ska', n['wanted'] == there + '/hang-ny-b', n)
+    end(); kept = [t[1] for t in saved_tabs(folder)]; ok('och sparas med den adressen', there + '/hang-ny-b' in kept and 'about:blank' not in kept, kept)
+    v = start(); ok('som öppnas vid nästa start', until(lambda: asked.count('/hang-ny-b') == 2, 8), asked); v.do('close'); time.sleep(.5); shown('/ett'); time.sleep(.5)
+    p = asks('/tva'); answer(p, False); until(lambda: now()['loading'] == 'false', 7); time.sleep(.5); p = page(cdp, '/ett'); p.js("onbeforeunload=null;setTimeout(()=>location.href='/halv',50)"); p.close()
+    until(lambda: '/hang-bild' in asked, 8); time.sleep(.5); n = now(); ok('en länk efter en avböjd adress går dit länken säger', n['url'] == here + '/halv' and n['loading'] == 'true' and n['wanted'] in ('', here + '/halv'), n)
+    halves = asked.count('/halv'); v.do('copy'); ok('en kopia följer länken', until(lambda: asked.count('/halv') > halves, 6) and '/tva' not in asked, asked); end()
+    ok('och det är den sidan som sparas', [t[0] for t in saved()] == ['/halv', '/halv'] and '/tva' not in str(saved()), saved())
+
+for name, run in (('adress', address), ('fonster', window), ('vidare', onward)):
     if part in ('', name): run(); v.process.poll() is None and v.process.terminate(); time.sleep(.5)
 stop.set(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

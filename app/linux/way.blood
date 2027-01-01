@@ -12,7 +12,8 @@ const WAY_SIZE: u64 = 16
 
 // For a page that is there, but whose address WebKit does not tell for certain.
 // It has no name, no lock and no right to ask the user for anything.
-const NOWHERE: str = "about:blank"
+// The sign at the end tells it from the empty page that every tab begins with.
+const NOWHERE: str = "about:blank#"
 
 fn way_here(p:u64) -> str needs { Sys } { if p==0 {""} else {text_at(get64(p+WAY_HERE))} }
 fn way_end(p:u64) needs { Sys } { raw_drop(get64(p+WAY_HERE)); put64(p+WAY_HERE,0) }

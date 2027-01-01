@@ -42,7 +42,11 @@ if part == 'rensa':
     ok('alla besök syns', len(s) == 10, str(len(s))); ok('nyast först, under rätt dag', s[0] == (day(T - 300), 'nyss.example') and s[-1] == (day(T - 400 * D), 'dagar400.example') and [x[0] for x in s] == sorted((x[0] for x in s), reverse=True)); v.shot(shots + r'\historik.png'); left = 10
     for span, seconds, names in (('1h', H, ['timmar3', 'timmar7', 'timmar20', 'dagar3', 'nyss', 'dagar20', 'dagar60', 'dagar400']), ('8h', 8 * H, ['timmar20', 'dagar3', 'nyss', 'dagar20', 'dagar60', 'dagar400']), ('24h', D, ['dagar3', 'nyss', 'dagar20', 'dagar60', 'dagar400']), ('7d', 7 * D, ['dagar20', 'dagar60', 'dagar400']), ('4v', 28 * D, ['dagar60', 'dagar400']), ('allt', 0, [])):
         pick(v, 'rensa', span); got = [x[1].split('/')[2].split('.')[0] for x in reversed(log())]; ok(f'{span}: rätt besök är borta ur filen', got == names, str(got)); ok(f'{span}: och från sidan', [x[1].split('.')[0] for x in visits(v)] == names)
-    v.shot(shots + r'\historik-tom.png'); v.close(); v = Vyre(exe, folder, port=port); v.do('past'); ok('tom även efter omstart', not visits(v) and not log()); v.close(); finish()
+    v.shot(shots + r'\historik-tom.png'); v.close(); v = Vyre(exe, folder, port=port); v.do('past'); ok('tom även efter omstart', not visits(v) and not log()); v.close()
+    import threading
+    write([(T - a, f'https://{n}.example/', n) for a, n in ages]); v = Vyre(exe, folder, port=port); v.do('past'); note = lambda: (v.do('places', more=1), open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().rstrip('\n').split('\t')[-1])[1]
+    f = open(file, encoding='utf-8'); pick(v, 'rensa', 'allt'); ok('en fil som hålls av någon annan: VYRE säger att inget raderades', 'kunde inte raderas' in note(), note()); ok('och allt är kvar', len(log()) == len(visits(v)) == len(ages)); f.close()
+    f = open(file, encoding='utf-8'); threading.Timer(.4, f.close).start(); pick(v, 'rensa', 'allt'); ok('hålls den bara en kort stund raderas allt', until(lambda: not log(), 4) and not visits(v) and 'är raderad' in note(), note()); v.close(); finish()
 
 if part == 'sida':
     local, seen = server(lambda p: None if p == '/favicon.ico' else f'<title>{p[1:].capitalize()}</title><h1>{p}</h1>'); h = f'http://127.0.0.1:{local}/'; engine = os.path.join(folder, 'WebView2', 'EBWebView', 'Default', 'History')

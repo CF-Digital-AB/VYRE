@@ -30,6 +30,10 @@ fn copy_folder(from:str,to:str,mut left:u64) -> bool needs { Sys } {
         let name=e.name.clone()
         if e.dir { if !copy_folder("$from\\$name","$to\\$name",mut left) { return false } }
         else if Sys.copy_file(wide("$from\\$name"),wide("$to\\$name"),0)==0 { return false }
+        else {
+            let h=Sys.open(wide("$to\\$name"),0x40000000,7,0,3,0x80,0)
+            if h!=std.u64.MAX { let _=Sys.flush(h); let _=Sys.close(h) }
+        }
     }
     true
 }
@@ -45,9 +49,8 @@ fn drop_folder(path:str) needs { Sys } {
 // This one waits for the disk. It is used when a version is added, handed to the
 // engine or taken away, and what is saved must be ahead of the files then.
 fn save_extras(mut b:Browser) needs { Sys } {
+    save_extras_soon(mut b)
     finish_saves(mut b)
-    let f=b.folder.clone()
-    let _=write_file("$f\\tillagg.txt",extras_write(b.extras))
 }
 fn save_extras_soon(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()

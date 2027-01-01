@@ -17,7 +17,7 @@ Extract the archive and run this in the folder:
 
 VYRE is placed in `~/.local/bin` and in the menu of your desktop, for you alone. The script asks before it turns on the sandbox in Ubuntu, which needs sudo, and before it makes VYRE your default browser. `./install.sh --remove` removes VYRE and keeps your profile.
 
-You can also start `./vyre` in the folder without installing it.
+You can also start `./vyre` in the folder without installing it. In Ubuntu, web pages then run without the sandbox, because the profile below only fits the installed VYRE.
 
 ## Stay up to date
 
@@ -46,11 +46,11 @@ If the sandbox does not work, VYRE still starts, and tells you so in the address
 - Press Ctrl + , for Settings: search engine, theme, tab position, language, memory and privacy.
 - Press Ctrl + H for history. Press Ctrl + F to find text in a page.
 - Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
-- Click the shield to pause filtering for a site.
+- Click the shield to pause filtering for a site. The page loads again, so send or copy what you have written first.
 
 ## What differs from Windows
 
-Extensions, and with them CF Auth Pass, work only on Windows. Videos that need DRM do not play. Other video formats need the GStreamer plugins of your distribution.
+Extensions, and with them CF Auth Pass, work only on Windows. VYRE does not suggest names and addresses in forms here. Videos that need DRM do not play. Other video formats need the GStreamer plugins of your distribution.
 
 ## Local data
 

@@ -25,13 +25,15 @@ VYRE is a browser for Windows, Linux and macOS by **CF Digital AB**. [Blood](htt
 | **Tabs your way** | One row, two rows or a sidebar, with color-coded folders you can name. |
 | **Password manager** | The bundled Windows edition includes CF Auth Pass for logins, addresses and cards. |
 | **Your choice of search** | Qwant by default. DuckDuckGo, Google, Bing or Yahoo in one click. |
-| **History you control** | Search it by day, or clear it by period. Private windows save nothing when they close. |
-| **Full-screen game mode** | The page gets the whole screen. Press Ctrl + Shift + F. |
+| **History you control** | See it day by day, search it, or clear it by period. Private windows forget history, cookies and cache when you close them. |
+| **Full-screen game mode** | The page gets the whole screen, and your other tabs are unloaded to free memory. Press Ctrl + Shift + F. |
 | **Light and dark theme** | Follows your system, or stays the way you set it. |
 
-VYRE itself sends no usage statistics. History, favorites and settings are plain text files on your computer.
+VYRE itself sends no usage statistics. History, favorites and settings are plain text files on your computer. History is kept until you clear it. If the file gets very large, only the 12,000 newest visits are kept. Files you download, favorites you add and settings you change in a private window stay when it closes.
 
-On Windows the web engine does contact Microsoft. Microsoft Defender SmartScreen is on and warns about dangerous pages and files. To do that it sends addresses that it does not know, and details of the files you download, to Microsoft. WebView2 also sends diagnostic data and crash reports. Read [what WebView2 sends](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) and [Microsoft's privacy statement](https://aka.ms/privacy).
+On Windows the web engine does contact Microsoft. Microsoft Defender SmartScreen is on and warns about dangerous pages and files. To do that it sends addresses that it does not know, and details of the files you download, to Microsoft. WebView2 also sends diagnostic data. It does not send crash reports: VYRE keeps them on your computer and deletes them the next time the web engine starts. Read [what WebView2 sends](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) and [Microsoft's privacy statement](https://aka.ms/privacy).
+
+On macOS, WebKit's own warning about fraudulent websites is on, as it is in Safari. Apple describes [what Safari sends for it](https://www.apple.com/legal/privacy/data/en/safari/).
 
 ## Install
 
@@ -59,14 +61,14 @@ Shield stops requests to advertising and tracking servers before they leave your
 - **Pop-ups.** A page cannot open a window that you did not click for.
 - **Empty ad boxes** from common ad systems are hidden.
 - **You see what happens.** On Windows the shield in the address bar counts what was stopped on the page. WebKit does not tell VYRE what it stopped.
-- **Pause it for one site** by clicking the shield, or turn it off in Settings.
-- **Add your own rules** in the file `shield-egna.txt` in [your profile](#where-your-data-is), one per line: `ads.example.com` or `example.com/ads/`. They apply the next time VYRE starts.
+- **Pause it for one site** by clicking the shield, or turn it off in Settings. The page then loads again, so send or copy what you have written first.
+- **Add your own rules** in the file `shield-egna.txt` in [your profile](#where-your-data-is), one per line: `ads.example.com` or `example.com/ads/`. A rule with only a name is not used on that site's own pages. Add a path to stop something there, such as `ads.example.com/banner`. Rules apply the next time VYRE starts.
 
 In our 0.10.0 test on Windows, requests to DoubleClick, Google Analytics and Google's ad server were stopped, and a YouTube video played without ads. Shield has far fewer rules than a full filter list such as EasyList, so some ads will get through. The rules are updated with new versions of VYRE, and YouTube can change in ways that bring ads back.
 
 ## Where the memory goes
 
-Open a hundred articles and keep the five most recent pages loaded under the default policy. VYRE remembers the other tabs and reloads them when you return. Audio, calls and unfinished forms can keep more pages awake.
+Open a hundred articles, and VYRE keeps the five most recent pages loaded. It remembers the other tabs and reloads them when you return. A page that you have not looked at for 30 minutes is unloaded too, and fewer are kept when your computer is short of memory. You can choose another level in Settings. Audio, calls and unfinished forms can keep more pages awake.
 
 | Windows 11 test | 0.8.0 | 0.9.0 with CF Auth Pass | 0.10.0 with CF Auth Pass |
 | --- | ---: | ---: | ---: |
@@ -85,9 +87,9 @@ On a Mac, press **Cmd** instead of Ctrl. History is **Cmd + Y** there.
 - **Organize a session.** Choose one row, two rows or a sidebar. Drag tabs into color-coded folders. Press **Ctrl + K** to find a tab.
 - **Pick a search engine.** Qwant is the default. DuckDuckGo, Google, Bing and Yahoo are one click away in Settings (**Ctrl + ,**), next to theme, tab position and language.
 - **Look back, or forget.** **Ctrl + H** shows your history by day. Search it, or clear the last hour, 8 hours, 24 hours, 7 days, 4 weeks or everything.
-- **Pause Shield for a site.** Click the shield in the address bar if blocking breaks the page.
-- **Play full screen.** Press **Ctrl + Shift + F** to enter game mode. WebGL and WebGPU availability depends on your runtime, hardware and driver.
-- **Fill logins, addresses and cards.** The bundled edition includes CF Auth Pass as the default password manager for new standard profiles. It never saves the card security code. Click its button beside the address bar. Private windows skip extensions.
+- **Pause Shield for a site.** Click the shield in the address bar if blocking breaks the page. The page loads again.
+- **Play full screen.** Press **Ctrl + Shift + F** to enter game mode. Your other tabs are unloaded, except those with sound, a call, a download or text that you have not sent. They load again when you open them. WebGL and WebGPU availability depends on your runtime, hardware and driver.
+- **Fill logins, addresses and cards.** The bundled edition adds CF Auth Pass as the password manager to every standard profile, also one that you already use, unless you have removed it there. It never saves the card security code. Click its button beside the address bar. Private windows skip extensions.
 
 The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/releases) include CF Auth Pass. The [builds from CI](https://github.com/CF-Digital-AB/VYRE/actions/workflows/build.yml) are **developer snapshots** without it. **Removing the extension deletes its local vault.** Disable it to keep your data. Use a disposable vault for preview testing.
 
@@ -103,7 +105,7 @@ The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/release
 | Shield | Yes | Yes | Yes |
 | Extensions and CF Auth Pass | Yes | No | No |
 | Films with DRM, such as Netflix | Depends on WebView2 | No | Not tested |
-| Hidden pages are put to sleep | Yes | WebKit slows them down | WebKit slows them down |
+| Hidden pages are put to sleep | Yes | No, WebKit slows them down | Yes |
 | Memory measured with 100 tabs | [Yes](docs/BENCHMARKS.md) | Not yet | Not yet |
 
 ## Where your data is

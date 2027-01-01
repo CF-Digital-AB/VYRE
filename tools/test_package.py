@@ -103,6 +103,15 @@ class Packaging(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.bundle(self.exe, self.dist, self.root)
 
+    def test_the_licences_of_the_extension_may_come_along(self):
+        for name in package.EXTENSION_TEXTS:
+            (self.dist / name).write_text("licence")
+        self.assertLessEqual(set(package.EXTENSION_TEXTS), set(package.extension_files(self.dist)))
+        (self.dist / "assets").mkdir(exist_ok=True)
+        (self.dist / "assets/LICENSE").write_text("licence")
+        with self.assertRaises(ValueError):
+            package.extension_files(self.dist)
+
     def test_no_source_or_maps(self):
         for name in ("source.ts", "popup.js.map", ".env", "secret.pem"):
             path = self.dist / name
@@ -255,6 +264,8 @@ class Packaging(unittest.TestCase):
         self.assertEqual(versions, {info["CFBundleShortVersionString"]})
         self.assertEqual(versions, {info["CFBundleVersion"]})
         self.assertEqual(versions, {shown})
+        manifest = (package.ROOT / "app/assets/vyre.manifest").read_text(encoding="utf-8")
+        self.assertEqual(versions, {re.search(r'name="VYRE" version="(\d+\.\d+\.\d+)\.0"', manifest)[1]})
         self.assertEqual(info["CFBundleExecutable"], "VYRE")
         self.assertEqual(info["CFBundleIconFile"].removesuffix(".icns"), "vyre")
 

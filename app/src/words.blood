@@ -89,6 +89,7 @@ Sidan visas i helskärm|The page is in full screen|网页正在全屏显示|Hala
 Avsluta med Esc.|Press Esc to leave.|按 Esc 退出。|Tekan Esc untuk keluar.
 Shield stoppade ett fönster som sidan försökte öppna|Shield stopped a window that the page tried to open|Shield 拦截了网页尝试打开的窗口|Shield menghentikan jendela yang coba dibuka halaman
 Rensa historik|Clear history|清除历史记录|Hapus riwayat
+Historiken kunde inte raderas. Försök igen.|The history could not be deleted. Try again.|无法删除历史记录。请重试。|Riwayat tidak dapat dihapus. Coba lagi.
 Historiken är raderad|The history has been deleted|历史记录已删除|Riwayat telah dihapus
 Vill du radera alla kakor, inloggningar, sparade lösenord och cachen i VYRE? Du loggas ut överallt. Det går inte att ångra.|Do you want to delete all cookies, sign-ins, saved passwords and the cache in VYRE? You will be signed out everywhere. This can't be undone.|要删除 VYRE 中的所有 Cookie、登录状态、已保存的密码和缓存吗？您将在所有网站退出登录。此操作无法撤销。|Hapus semua cookie, login, kata sandi tersimpan, dan cache di VYRE? Anda akan keluar dari semua situs. Tindakan ini tidak dapat dibatalkan.
 Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar.|What your extensions have saved, such as password vaults, is kept.|扩展保存的内容（例如密码库）会保留。|Data yang disimpan ekstensi, seperti brankas kata sandi, tetap ada.
@@ -225,6 +226,7 @@ Kakor, inloggningar och cache|Cookies, sign-ins and cache|Cookie、登录状态�
 Du loggas ut överallt|You are signed out everywhere|您将在所有网站退出登录|Anda keluar dari semua situs
 Du loggas ut överallt. Tilläggens uppgifter finns kvar|You are signed out everywhere. Extensions keep their data|您将在所有网站退出登录，扩展数据会保留|Anda keluar dari semua situs. Data ekstensi tetap ada
 Formulär och filer|Forms and files|表单与文件|Formulir dan file
+Filer|Files|文件|File
 Föreslå namn och adresser i formulär|Suggest names and addresses in forms|在表单中建议姓名和地址|Sarankan nama dan alamat di formulir
 Det du har skrivit förut sparas bara på den här datorn|What you have typed before is only saved on this computer|您填写过的内容仅保存在此电脑上|Yang pernah Anda ketik hanya disimpan di komputer ini
 Nedladdade filer|Downloaded files|下载的文件|File unduhan

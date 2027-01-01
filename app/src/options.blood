@@ -182,7 +182,7 @@ fn use_past(mut b:Browser,r:Row,choice:u64) needs { Sys } {
     let log=read_log(mut b)
     let left:Vec<Visit> = []
     for v in log { if v.url!=r.value || day_of(moment(v.when))!=day { left.push(v.clone()) } }
-    forget(mut b,log,left)
+    let _=forget(mut b,log,left)
 }
 fn forget_span(mut b:Browser,id:str) needs { Sys } {
     let log=read_log(mut b)
@@ -197,12 +197,13 @@ fn forget_span(mut b:Browser,id:str) needs { Sys } {
     for i in 0..log.len() { if i<n { let _=gone.insert(log[i].url.clone()) } }
     let kept:Vec<Kept> = []
     if back!=0 { for t in b.closed { if !gone.contains(t.url) { kept.push(t.clone()) } } }
+    let was=b.closed.clone()
     b.closed=kept
-    forget(mut b,log,left)
+    if !forget(mut b,log,left) { b.closed=was; return }
     tell(mut b,tr(b,"Historiken är raderad"))
 }
-fn forget(mut b:Browser,log:[Visit],left:[Visit]) needs { Sys } {
-    write_log(mut b,left)
+fn forget(mut b:Browser,log:[Visit],left:[Visit]) -> bool needs { Sys } {
+    if !write_log(mut b,left) { tell(mut b,tr(b,"Historiken kunde inte raderas. Försök igen.")); return false }
     forget_trails(mut b,log,left)
     save_anew(mut b)
     if on_past(b) {
@@ -213,9 +214,10 @@ fn forget(mut b:Browser,log:[Visit],left:[Visit]) needs { Sys } {
         b.hot=0
         redraw(b)
     }
-    for i in 0..b.tabs.len() { if b.tabs[i].view!=0 && b.tabs[i].ready { forget_view(b,i); return } }
+    for i in 0..b.tabs.len() { if b.tabs[i].view!=0 && b.tabs[i].ready { forget_view(b,i); return true } }
     b.forgetting=true
     warm(mut b)
+    true
 }
 
 fn draw_setup(b:Browser,k:Ink) needs { Sys } {

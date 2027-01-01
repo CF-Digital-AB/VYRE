@@ -7,9 +7,9 @@ Preview builds are not signed with an Apple developer certificate, so macOS stop
 - Press Cmd + L to enter a web address. Press Cmd + K to find a tab.
 - Press Cmd + , for Settings: search engine, theme, tab position, language, memory and privacy.
 - Press Cmd + Y for history. Press Cmd + F to find text in a page.
-- Press Cmd + Shift + F for game mode, which gives the page the whole screen.
+- Press Cmd + Shift + F for game mode, which gives the page the whole screen and unloads your other tabs until you open them again.
 - Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
-- Click the shield to pause filtering for a site.
+- Click the shield to pause filtering for a site. The page loads again, so send or copy what you have written first.
 
 ## Stay up to date
 
@@ -19,7 +19,7 @@ VYRE does not update itself. Look for a newer version at https://github.com/CF-D
 
 ## What differs from Windows
 
-Extensions, and with them CF Auth Pass, work only on Windows.
+Extensions, and with them CF Auth Pass, work only on Windows. VYRE does not suggest names and addresses in forms here.
 
 ## Local data
 

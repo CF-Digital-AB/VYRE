@@ -126,6 +126,7 @@ struct Browser {
     engine:str=""         // its name and version, when it says so
     engine_note:str=""    // what the user should know about it
     saves:Vec<Save> =[]   // files that wait to be written, the first one first
+    settled:str=""        // the settings as this window last read or saved them
     saving:u64=0          // the one that is being written. See save_soon.
     patterns:Vec<u64> =[]
     orphans:Vec<Orphan> =[]
@@ -236,9 +237,17 @@ fn leaving(t:Tab) -> bool { !t.wanted.is_empty() && (t.going==2 || !t.shown) }
 // Where the tab is on its way, or where it is.
 fn aim_of(t:Tab) -> str { if leaving(t) {t.wanted.clone()} else {t.url.clone()} }
 // The engine begins on the way to `goal`, which is empty when it does not say.
-fn set_out(mut t:Tab,goal:str) {
+// `sent_on` is true when it is the same way, which the server has sent on.
+fn set_out(mut t:Tab,goal:str,sent_on:bool=false) {
     if t.wanted.is_empty() { t.going=0 }
-    else if goal.is_empty() || goes_to(goal,t.wanted) { t.going=2 }
+    // WebKitGTK still says the old address when a link is followed.
+    else if t.going==0 && t.shown && goal==t.url { t.wanted="" }
+    else if goal.is_empty() || sent_on && t.going==2 || goes_to(goal,t.wanted) {
+        t.going=2
+        // From now on what the engine says counts, and not what was asked for.
+        // An extension's page is never believed because a server led to it.
+        if !goal.is_empty() && !is_plugin_page(goal) { t.wanted=goal.clone() }
+    }
     // The page goes somewhere by itself, perhaps before it is asked to leave.
     else if t.going==1 && t.shown { t.going=0 }
     else { t.going=0; t.wanted="" }

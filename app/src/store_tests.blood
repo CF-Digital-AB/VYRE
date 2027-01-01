@@ -26,6 +26,16 @@ test "settings survive and unknown values fall back" {
     let d=settings_read("tema=rosa\nminne=allt\nspråk=../x\nsök=x\nskräp\npausade='];alert(1)//\n")
     assert d.theme=="auto" && d.memory=="normal" && d.language=="auto" && d.engine=="qwant" && d.shield && d.paused.is_empty()
 }
+test "two windows change only their own settings" {
+    let was=Settings { theme:"auto", memory:"normal", paused:["svt.se"] }
+    let mine=was.clone()
+    mine.memory="sn\u{E5}l"
+    let there=was.clone()
+    there.theme="m\u{F6}rkt"
+    there.paused=["svt.se","dn.se"]
+    let s=settings_read(own_changes(settings_write(mine),settings_write(was),settings_write(there)))
+    assert s.memory=="sn\u{E5}l" && s.theme=="m\u{F6}rkt" && s.paused==["svt.se","dn.se"]
+}
 test "the old standard engine gives way, a chosen one stays" {
     assert settings_read("tema=auto\nsök=google\n").engine=="qwant" && settings_read("sök=duckduckgo\n").engine=="duckduckgo" && settings_read("sök=startpage\n").engine=="qwant"
     assert settings_read(settings_write(Settings { engine:"google" })).engine=="google"

@@ -51,6 +51,36 @@ test "a window that another page opened goes where it was asked to" {
     set_out(mut t,"https://other.example/")
     assert !leaving(t) && aim_of(t)=="about:blank"
 }
+test "an address that the server sends on is still on its way" {
+    let t=asked_tab()
+    set_out(mut t,"https://new.example/x",true)
+    set_out(mut t,"https://moved.example/y",true)
+    assert leaving(t) && keep_tab(t).url=="https://moved.example/y"
+    // An extension's page is not believed because a server led to it.
+    set_out(mut t,"chrome-extension://abcdefghijklmnopabcdefghijklmnop/a.html",true)
+    assert t.wanted=="https://moved.example/y"
+    // A page that goes somewhere by itself is not the same way.
+    let other=asked_tab()
+    set_out(mut other,"https://moved.example/y")
+    assert !leaving(other)
+}
+test "a declined address does not come back with the next link" {
+    let t=asked_tab()
+    t.wanted="https://c.example/asked"
+    t.going=0
+    set_out(mut t,"https://c.example/link")
+    assert aim_of(t)=="https://c.example/link"
+    // A name with other letters is written in another way by the engine, so it could be any.
+    t.wanted="https://r\u{E4}ksm\u{F6}rg\u{E5}s.example/"
+    t.going=0
+    set_out(mut t,"https://bank.example/")
+    assert aim_of(t)=="https://bank.example/"
+    // WebKitGTK still says the address of the page that is there.
+    t.wanted="https://c.example/asked"
+    t.going=0
+    set_out(mut t,"https://c.example/")
+    assert !leaving(t) && t.wanted.is_empty()
+}
 test "the lock waits for the engine" {
     let t=sample_tab()
     assert !locked(t)

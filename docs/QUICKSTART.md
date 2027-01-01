@@ -6,8 +6,8 @@ There are two ways to start. The setup program installs VYRE for you alone, with
 - Press Ctrl + , for Settings: search engine, theme, tab position, language, memory and privacy.
 - Press Ctrl + H for history. Clear it by period at the top of the page.
 - Right-click a tab and choose **New folder with the tab** to create a folder. Double-click its name to rename it.
-- Press Ctrl + Shift + F to toggle game mode.
-- Click the shield to pause filtering for a site.
+- Press Ctrl + Shift + F to toggle game mode. The page gets the whole screen, and your other tabs are unloaded until you open them again.
+- Click the shield to pause filtering for a site. The page loads again, so send or copy what you have written first.
 
 ## Setup program
 
@@ -15,7 +15,7 @@ Run the file that ends in `-setup.exe`. Choose whether VYRE should become the de
 
 The setup program is not signed yet. Windows SmartScreen may therefore say that it protected your PC, and it says the same about a false copy. Only use a file from https://github.com/CF-Digital-AB/VYRE/releases. Compare its checksum with the `.sha256` file on that page, and not with a number from another site, before you choose **More info** and **Run anyway**. In PowerShell, `Get-FileHash <file>` shows the checksum. There are [more ways to check](https://github.com/CF-Digital-AB/VYRE/blob/main/SECURITY.md#check-a-download).
 
-VYRE does not update itself. Look for a newer version at https://github.com/CF-Digital-AB/VYRE/releases now and then, and run the newer setup program to update. If VYRE is open it is asked to close first, and your tabs are saved. Private windows are closed too, and their tabs are not saved.
+VYRE does not update itself. Look for a newer version at https://github.com/CF-Digital-AB/VYRE/releases now and then, and run the newer setup program to update. If VYRE is open it is asked to close first. Your tabs come back if VYRE is set to open the tabs from last time, as it is from the start. Private windows are closed too, and their tabs are not saved.
 
 Uninstall under Installed apps in the Windows settings. Your profile stays in %LOCALAPPDATA%\VYRE unless you select **Remove my data as well**.
 
@@ -36,6 +36,8 @@ To remove the ZIP edition, first choose another default browser in the Windows s
 The official package keeps CF Auth Pass in the tillagg folder next to VYRE.exe. Keep both together. The button next to the address bar opens the vault. On a fresh standard profile, use it to save logins, names, addresses and payment cards and fill them on HTTPS pages. It never saves the card security code. The public developer ZIP omits the extension.
 
 Private windows do not load extensions. Disabling an extension preserves its data. Removing it deletes its local data, including any vault. Back up important data first. Use a disposable vault to evaluate preview builds.
+
+When CF Auth Pass is off or missing, the web engine offers to save passwords itself. They stay in your VYRE profile. **Cookies, sign-ins and cache** in Settings deletes them, but not the vault of CF Auth Pass.
 
 ## Local data
 

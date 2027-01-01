@@ -84,8 +84,9 @@ fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plug
     if !private_mode { out.push(press_row(say(w,"Historik"),say(w,"Se besökta sidor och rensa per tid"),"historik",say(w,"Visa"))) }
     out.push(press_row(say(w,"Kakor, inloggningar och cache"),say(w,if private_mode || extras.is_empty() {"Du loggas ut överallt"} else {"Du loggas ut överallt. Tilläggens uppgifter finns kvar"}),"webbdata",say(w,"Rensa")))
     if !private_mode {
-        out.push(head_row(say(w,"Formulär och filer")))
-        out.push(switch_row(say(w,"Föreslå namn och adresser i formulär"),say(w,"Det du har skrivit förut sparas bara på den här datorn"),"formulär",s.forms))
+        out.push(head_row(say(w,if plugins {"Formulär och filer"} else {"Filer"})))
+        // Only the engine on Windows remembers forms, and only that one has extensions.
+        if plugins { out.push(switch_row(say(w,"Föreslå namn och adresser i formulär"),say(w,"Det du har skrivit förut sparas bara på den här datorn"),"formulär",s.forms)) }
         out.push(press_row(say(w,"Nedladdade filer"),if s.downloads.is_empty() {say(w,"Mappen Hämtade filer")} else {s.downloads.clone()},"hämtningar",say(w,"Välj mapp")))
         if plugins {
             out.push(head_row(say(w,"Tillägg"),say(w,"Syns inte i privata fönster")))

@@ -756,6 +756,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_FIND { if b.panel.kind==.Find { stop_typing(mut b,true) } else { start_typing(mut b,.Find) } }
     else if n==DO_MARK {
         if own_page(url) { return }
+        renew_marks(mut b)
         let at=b.marks.len()
         for k in 0..b.marks.len() { if b.marks[k].url==url { at=k } }
         if at<b.marks.len() { let _=b.marks.remove(at) ?? Mark { url:"", title:"" }; tell(mut b,tr(b,"Favoriten togs bort")) }

@@ -128,6 +128,16 @@ fn settings_write(s:Settings) -> str {
     let paused=std.text.join(s.paused," ")
     "version=2\nflikar=$tabs\nsidbredd=$side\ntema=$theme\nsök=$engine\nminne=$memory\nspråk=$language\nshield=$shield\nåterställ=$restore\nklocka=$clock\nfavoriter=$marks\nformulär=$forms\nhämtningar=$downloads\npausade=$paused\n"
 }
+// Another window has settings of its own, so only the lines that were changed
+// in this one are changed in the file.
+fn own_changes(mine:str,was:str,there:str) -> str {
+    let a=mine.lines()
+    let b=was.lines()
+    let c=there.lines()
+    let out=""
+    for i in 0..a.len() { out.push(if i<b.len() && i<c.len() && a[i]==b[i] {c[i]} else {a[i]}); out.push("\n") }
+    out
+}
 fn is_language(s:str) -> bool {
     let b:[u8]=s
     if b.len()<2 || b.len()>12 { return false }

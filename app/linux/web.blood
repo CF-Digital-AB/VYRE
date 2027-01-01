@@ -23,6 +23,7 @@ const W_BOX: u64 = 808        // the sandbox: 0 not tried, 1 on, 2 does not work
 const W_PRIVATE: u64 = 812
 
 const V_TAB: u64 = 0
+const V_WRONG: u64 = 8        // the error page is what the tab shows
 const V_FAILED: u64 = 12
 const V_ERROR: u64 = 16       // 1 the error page is asked for, 2 it is loading
 const V_OURS: u64 = 20        // VYRE asked for the address, not the page
@@ -623,11 +624,13 @@ fn web_loads(view:u64,step_:i32,block:u64) needs { Sys } {
         put32(block+V_FAILED,0)
         // The error page is a load of its own, but not one to tell about.
         put32(block+V_ERROR,if error==1 {2} else {0})
-        if error!=1 { web_tells(block,ON_START) }
+        // Where it goes is told with the event, which may have to wait.
+        if error!=1 { let _=web_event(root(),ON_START,get64(block+V_TAB),0,0,raw_text(text_at(Sys.web_url_of(view)))) }
     } else if step_==2 {
         // The error page is made from text, and has the address that failed.
         let from=if error==2 {0} else {Sys.web_resource_of(view)}
         way_arrive(block+V_WAY,text_at(Sys.web_url_of(view)),if from==0 {""} else {text_at(Sys.web_resource_url(from))})
+        put32(block+V_WRONG,if error==2 {1} else {0})
         put32(block+V_OURS,0)
         put32(block+V_CALL,0)
         // An error page comes instead of the page that was there, and asks nothing.
@@ -642,7 +645,7 @@ fn web_loads(view:u64,step_:i32,block:u64) needs { Sys } {
         let failed=get32(block+V_FAILED)!=0
         // The address goes back to that of the page that is still there.
         if failed && error==0 { web_tells_way(block) }
-        web_tells(block,ON_LOADED,if !failed && web_status(view)<400 {1} else {0})
+        web_tells(block,ON_LOADED,if !failed && web_status(view)<400 {1} else if get32(block+V_WRONG)!=0 {2} else {0})
     }
 }
 // The address goes with the event, which may have to wait. What comes after it
@@ -661,8 +664,8 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.c==1 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.c==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
-// WebKit has the next address as its own from when it begins.
-fn web_goal(c:u64,_e:Event,view:u64) -> str needs { Sys } { web_url(c,view) }
+// Where a page that begins goes, which is not yet what is shown.
+fn web_goal(_c:u64,e:Event,_view:u64) -> str needs { Sys } { text_at(e.held) }
 
 // WebKit's own error page is a line of text on white.
 const WEB_ERROR: str = "<style>body{font:15px system-ui,sans-serif;max-width:34em;margin:18vh auto;padding:0 2em;color:CanvasText;background:Canvas}h1{font-size:1.6em;font-weight:600}p{opacity:.75}</style>"

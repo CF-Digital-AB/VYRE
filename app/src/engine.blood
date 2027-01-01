@@ -144,7 +144,7 @@ fn first_page(mut b:Browser,i:u64) needs { Sys } {
 fn take_over(mut b:Browser,i:u64,url:str) -> str {
     let t=b.tabs[i]
     if !is_plugin_page(url) { b.tabs[i].strange=""; b.tabs[i].lured=false; return url.clone() }
-    if url==t.url || url==t.wanted || t.shown && is_plugin_page(t.url) && host_of(t.url)==host_of(url) { return trust(mut b,i,url) }
+    if url==t.url || url==t.wanted || t.trusted.contains(url) || t.shown && is_plugin_page(t.url) && host_of(t.url)==host_of(url) { return trust(mut b,i,url) }
     let lured=t.lured || plugin_open(b.extras,url)
     b.tabs[i].lured=lured
     b.tabs[i].strange=url.clone()

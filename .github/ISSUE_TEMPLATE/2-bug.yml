@@ -44,7 +44,7 @@ body:
     id: release
     attributes:
       label: VYRE release
-      description: The name on the [Releases page](https://github.com/CF-Digital-AB/VYRE/releases) that you downloaded from. Settings, About shows only the first part.
+      description: The name on the [Releases page](https://github.com/CF-Digital-AB/VYRE/releases) that you downloaded from. From v0.10.0-rc.3 on you also find it in Settings, under About.
       placeholder: v0.10.0-rc.2
     validations:
       required: true
