@@ -495,6 +495,8 @@ def silence():
     time.sleep(.5)
     v.sh("input keyevent KEYCODE_BACK")
     ok("but Back is a no", "place 1" in text(p, "place"), text(p))
+    # The question that was answered has to be off the screen before another one can be told from it.
+    v.until(lambda: not any("wants to know where you are" in n for n in v.things()), 4)
     press(p, "place")
     ok("which holds as long as the page is there", not asks("map.example", 1.5), list(v.things()))
     p.close()

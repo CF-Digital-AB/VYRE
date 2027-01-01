@@ -272,7 +272,12 @@ class Test:
         self.phone.shell(f"input tap {round(r[2] + (r[4] - r[2]) * part)} {(r[3] + r[5]) // 2}")
 
     def hold(self, name, wait=10.0):
-        r = self.seen(name, wait)
+        # A finger that stays has to stay on the same thing, and what is above a keyboard moves while it comes.
+        def still():
+            r = self.seen(name)
+            time.sleep(0.4)
+            return r if r and r == self.seen(name) else None
+        r = until(still, wait) or self.seen(name)
         if not r:
             raise Missing(f"nothing is called {name}. There is: {self.names()}")
         x, y = (r[2] + r[4]) // 2, (r[3] + r[5]) // 2
