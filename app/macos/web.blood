@@ -15,7 +15,7 @@ const ENGINE_HELP: str = "Webbmotorn gick inte att starta."
 const WEB: u64 = KIT+256
 const WEB_HAND: u64 = WEB          // the object that WebKit talks to
 const WEB_PAGES: u64 = WEB+8       // the list of pages, see below
-const WEB_FILES: u64 = WEB+16      // downloads: next, download, tab, file name
+const WEB_FILES: u64 = WEB+16      // downloads: next, download, tab, file name, which page in the tab
 const WEB_ICONS: u64 = WEB+24      // icons on their way: next, task, tab, stamp, data
 const WEB_NET: u64 = WEB+32        // what fetches the icons
 const WEB_STORE: u64 = WEB+40      // cookies, cache and all else that sites save
@@ -467,6 +467,7 @@ fn shut_view(c:u64,controller:u64) needs { Sys } {
     raw_drop(get64(page+PAGE_TOLD))
     raw_drop(get64(page+PAGE_FIND))
     raw_drop(get64(page+PAGE_ICON))
+    deed_end(page+PAGE_DEEDS)
     raw_drop(page)
     let _=win_call(view,"stopLoading")
     let _=win_call(view,"removeFromSuperview")
@@ -735,7 +736,8 @@ pub fn vyre_page_arrived(_o:u64,_s:u64,view:u64,_go:u64) {
         let page=page_with(c,view)
         if page==0 { return }
         put32(page+PAGE_OWN,0)
-        if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) }
+        // An error page comes instead of the page that was there, and asks nothing.
+        if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) } else { deed_turn(page+PAGE_DEEDS) }
         web_told(c,view,true)
         if get32(page+PAGE_WRONG)!=0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,2) }
     }
@@ -945,6 +947,7 @@ const PERMIT_DECIDE: u64 = 0
 const PERMIT_KIND: u64 = 8
 const PERMIT_SAID: u64 = 12
 const PERMIT_FRAME: u64 = 16
+const PERMIT_TURN: u64 = 24
 fn permission_kind(ask:u64) -> i32 needs { Sys } { if ask==0 {0} else {get32(ask+PERMIT_KIND)} }
 // The origin that WebKit sends along is that of the whole page. The frame knows
 // who asks. A frame without a name of its own, such as a sandboxed one, is "?".
@@ -954,6 +957,7 @@ fn permission_from(ask:u64) -> str needs { Sys } {
     let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
     if host.is_empty() && !win_yes(frame,"isMainFrame") {"?"} else {host}
 }
+fn permission_turn(ask:u64) -> i32 needs { Sys } { if ask==0 {0} else {get32(ask+PERMIT_TURN)} }
 fn permission_answer(ask:u64,yes:bool) needs { Sys } {
     if ask==0 || get32(ask+PERMIT_SAID)!=0 { return }
     put32(ask+PERMIT_SAID,1)
@@ -961,13 +965,14 @@ fn permission_answer(ask:u64,yes:bool) needs { Sys } {
 }
 fn web_permit(view:u64,kind:i32,frame:u64,decide:u64) needs { Sys } {
     let c=root()
-    let tab=tab_with(c,view)
-    if tab==0 || web_deaf(c) { web_answer(decide,2); return }
-    let ask=raw_new(24)
+    let page=page_with(c,view)
+    if page==0 || web_deaf(c) { web_answer(decide,2); return }
+    let ask=raw_new(28)
     put64(ask+PERMIT_DECIDE,decide)
     put64(ask+PERMIT_FRAME,frame)
     put32(ask+PERMIT_KIND,kind)
-    let _=web_event(c,ON_PERMISSION,tab,ask)
+    put32(ask+PERMIT_TURN,get32(page+PAGE_DEEDS+DEED_TURN))
+    let _=web_event(c,ON_PERMISSION,get64(page+PAGE_TAB),ask)
     permission_answer(ask,false)
     raw_drop(ask)
 }
@@ -1123,9 +1128,11 @@ fn deeds_shown(c:u64) -> u64 needs { Sys } {
 }
 fn web_file(c:u64,view:u64,file:u64) needs { Sys } {
     let _=win_call(file,"setDelegate:",get64(c+WEB_HAND))
-    let p=raw_new(32)
+    let page=page_with(c,view)
+    let p=raw_new(36)
     put64(p+8,win_keep(file))
-    put64(p+16,tab_with(c,view))
+    put64(p+16,if page==0 {0} else {get64(page+PAGE_TAB)})
+    put32(p+32,if page==0 {0} else {get32(page+PAGE_DEEDS+DEED_TURN)})
     list_add(c+WEB_FILES,p)
 }
 @c_fn("vyre_file_begins")
@@ -1133,15 +1140,20 @@ pub fn vyre_file_begins(_o:u64,_s:u64,view:u64,_from:u64,file:u64) { provide { S
 @c_fn("vyre_file_wanted")
 pub fn vyre_file_wanted(_o:u64,_s:u64,view:u64,file:u64) { provide { Sys } { web_file(root(),view,file) } }
 @c_fn("vyre_file_named")
-pub fn vyre_file_named(_o:u64,_s:u64,file:u64,_answer:u64,wanted:u64,done:u64) {
+pub fn vyre_file_named(_o:u64,_s:u64,file:u64,answer_:u64,wanted:u64,done:u64) {
     provide { Sys } {
         let c=root()
         let p=list_find(c+WEB_FILES,8,file)
         let tab=if p==0 {0} else {get64(p+16)}
-        // The page can be gone already, and then there is nobody to ask about.
+        let turn=if p==0 {0} else {get32(p+32)}
         let page=list_find(c+WEB_PAGES,PAGE_TAB,tab)
-        let may=if page==0 {deed_save(c+DEED_LOST,false)} else {deed_save(page+PAGE_DEEDS,web_seen(page))}
-        if may==2 { save_later(c,tab,win_keep(file),win_keep(wanted),Sys.block_copy(done)) } else { web_name_file(c,file,wanted,done,may==1) }
+        // Where the file comes from in the end. What was asked for can have led
+        // on to another site.
+        let from=sender(web_link(win_call(answer_,"URL")),if page==0 {""} else {host_of(web_url(c,get64(page+PAGE_VIEW)))})
+        // The page can be gone already, also when its tab is there, and then
+        // there is nobody to ask about.
+        let may=if page!=0 && deed_same(page+PAGE_DEEDS,turn) {deed_save(page+PAGE_DEEDS,web_seen(page),from)} else {deed_save(c+DEED_LOST,false,from)}
+        if may==2 { save_later(c,tab,from,turn,win_keep(file),win_keep(wanted),Sys.block_copy(done)) } else { web_name_file(c,file,wanted,done,may==1) }
     }
 }
 fn save_answer(c:u64,file:u64,wanted:u64,done:u64,yes:bool) needs { Sys } {
