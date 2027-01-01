@@ -767,6 +767,8 @@ final class Root extends ViewGroup implements Part {
         // The landscape goes all the way up behind Android's signs.
         status.setBackgroundColor(start && !covered ? 0 : edge);
         setBackgroundColor(at.alone ? Color.BLACK : edge);
+        // Beside it too, behind a camera and Android's buttons, but not when a list lies between them.
+        ((ViewGroup) m.lists.over()).setClipToPadding(covered);
         if (!same) {
             moved();
             requestLayout();

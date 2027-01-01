@@ -991,6 +991,14 @@ def check_half(t):
     menu("turned")
 
 
+def edge(t):
+    """The colours down the right edge, where nothing of Android's is drawn. The bottom is the toolbar's."""
+    raw = t.phone.adb("exec-out", "screencap")
+    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    pixels = raw[len(raw) - w * h * 4:]
+    return {pixels[at:at + 3].hex() for at in (((h * part // 20) * w + w - 3) * 4 for part in range(3, 15))}
+
+
 def check_buttons(t):
     """Android's three buttons under VYRE, on a screen of 384 x 832 dp."""
     bars = "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar."
@@ -1014,6 +1022,15 @@ def check_buttons(t):
         t.key("BACK")
         t.key("BACK")
         t.ok("Android's own Back works", t.gone("Back to the page") and t.phone.top() == t.app)
+        with t.turned(1):
+            until(lambda: t.phone.size()[0] > t.phone.size()[1], 8)
+            time.sleep(1.5)
+            t.fresh()
+            t.ok("beside the start page the landscape goes on behind them", len(edge(t)) > 1, str(edge(t)))
+            t.overview()
+            time.sleep(1)
+            t.shot("three-buttons-turned")
+            t.ok("beside a list it does not", len(edge(t)) == 1, str(edge(t)))
     finally:
         t.phone.shell(f"wm size reset; wm density reset; {bars}gestural")
         time.sleep(2)
