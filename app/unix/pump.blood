@@ -342,5 +342,9 @@ struct Use { bytes:u64=0, processes:u64=0 }
 // Only Windows needs these: keys that a page hands back, requests that VYRE
 // answers itself, and the colours of the address field.
 fn on_page_key(mut _b:Browser,_e:Event) needs { Sys } {}
+// WebKit shows no page at all when the certificate is wrong, so every page that
+// is shown over https has a sound one.
+fn web_trust(mut _b:Browser,_i:u64) -> u64 { 1 }
+fn on_trust(mut _b:Browser,_i:u64,_e:Event) needs { Sys } {}
 fn stop_request(mut _b:Browser,_i:u64,_args:u64) needs { Sys } {}
 fn edit_colors(mut _b:Browser,_dc:u64) -> i64 needs { Sys } { 0 }

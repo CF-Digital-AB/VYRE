@@ -86,6 +86,11 @@ test "a question has the whole name of the site, and only the page that is shown
     assert asking(b,2)==""
     b.current=3
     assert asking(b,3)==""
+    // What stands after the address of an empty page is not where it is from.
+    for url in ["about:blank#https://example.com/","about:blank?#://example.com/"] {
+        b.tabs[3].url=url.clone()
+        assert asking(b,3)==""
+    }
 }
 test "a question names the site inside the page that asks, and the page around it" {
     let b=Browser { core:0, shield:Shield { rules:Map.new() }, words:words_for("en") }

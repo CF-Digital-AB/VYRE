@@ -1,0 +1,64 @@
+namespace vyre
+
+fn sample_tab() -> Tab { Tab { id:1, url:"https://c.example/", shown:true, life:.Awake, before:["https://a.example/"], seen:Trail { at:1, urls:["https://b.example/","https://c.example/","https://d.example/"] } } }
+test "the way to a tab goes on after an address that is too long to ask about" {
+    let t=sample_tab()
+    assert full_trail(t).urls.len()==4 && full_trail(t).at==2
+    // A step back to a page that the engine has told about, and then a new one.
+    t.long=true
+    t.url="https://b.example/"
+    assert full_trail(t).at==1 && full_trail(t).urls.len()==4
+    t.url="https://e.example/"
+    let way=full_trail(t)
+    assert way.at==3 && way.urls==["https://a.example/","https://b.example/","https://c.example/","https://e.example/"]
+    // Nothing was known when the long address came.
+    t.seen=Trail {}
+    assert full_trail(t).urls==["https://a.example/","https://e.example/"] && full_trail(t).at==1
+}
+fn asked_tab() -> Tab { let t=sample_tab(); t.title="C"; t.scroll=40; t.wanted="https://new.example/x"; t.going=1; t }
+test "an address on its way is saved after the page that is shown" {
+    let t=asked_tab()
+    set_out(mut t,"https://new.example/x")
+    let k=keep_tab(t)
+    assert leaving(t) && k.url=="https://new.example/x" && k.title=="new.example" && k.scroll==0
+    assert k.at==3 && k.trail==["https://a.example/","https://b.example/","https://c.example/","https://new.example/x"]
+    let s=session_read(session_write(Session { tabs:[k.clone()] }))
+    assert s.tabs[0].url=="https://new.example/x" && s.tabs[0].trail==k.trail && s.tabs[0].at==3
+    // The way stays as short as what is saved.
+    t.before=[]
+    for i in 0..40 { t.before.push("https://a.example/$i") }
+    assert way_on(t).urls.len()==TRAIL_CAP && way_on(t).at==TRAIL_CAP-1 && way_on(t).urls[TRAIL_CAP-2]=="https://c.example/"
+}
+test "an address that the user declined is not where the tab goes" {
+    let t=asked_tab()
+    let k=keep_tab(t)
+    assert !leaving(t) && aim_of(t)=="https://c.example/" && k.url=="https://c.example/" && k.title=="C" && k.scroll==40 && k.trail==full_trail(t).urls
+    // The page goes somewhere by itself and the user's own address comes after.
+    set_out(mut t,"https://c.example/other")
+    assert !leaving(t) && t.wanted=="https://new.example/x"
+    set_out(mut t,"https://new.example/x")
+    assert leaving(t)
+    // But not when it was on its way already.
+    set_out(mut t,"https://c.example/other")
+    assert !leaving(t) && t.wanted.is_empty()
+}
+test "a window that another page opened goes where it was asked to" {
+    let t=Tab { id:2, url:"about:blank", wanted:"https://new.example/x" }
+    assert leaving(t) && keep_tab(t).url=="https://new.example/x" && keep_tab(t).trail==["https://new.example/x"] && keep_tab(t).at==0
+    // The engine does not always say where it goes.
+    set_out(mut t,"")
+    assert leaving(t)
+    set_out(mut t,"https://other.example/")
+    assert !leaving(t) && aim_of(t)=="about:blank"
+}
+test "the lock waits for the engine" {
+    let t=sample_tab()
+    assert !locked(t)
+    t.trust=2
+    assert !locked(t)
+    t.trust=1
+    assert locked(t)
+    t.broken=true
+    assert !locked(t)
+    assert !locked(Tab { id:3, url:"http://a.example/", shown:true, trust:1 }) && !locked(Tab { id:4, url:"https://a.example/", trust:1 })
+}

@@ -341,7 +341,7 @@ fn web_view_of(_c:u64,controller:u64) -> u64 needs { Sys } { if controller==0 {0
 fn web_hold(_c:u64,object:u64) needs { Sys } { if object!=0 { let _=Sys.web_ref(object) } }
 fn web_drop(_c:u64,object:u64) needs { Sys } { if object!=0 { Sys.web_unref(object) } }
 
-fn web_attach(b:Browser,i:u64) needs { Sys } {
+fn web_attach(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let id=b.tabs[i].id
     let view=b.tabs[i].view
@@ -552,10 +552,10 @@ pub fn vyre_web_placed(view:u64,result:u64,note:u64) {
 fn web_place_of(e:Event) -> u64 needs { Sys } { e.c }
 
 // The addresses that can be reached with back and forward, one on each line
-// after a line with the number of the current one.
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// after a line with the number of the current one. True when an answer comes.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let view=b.tabs[i].view
-    if view==0 { return }
+    if view==0 { return false }
     let list=Sys.web_past_of(view)
     let urls=""
     let at:u64=0
@@ -569,6 +569,7 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
     }
     let stamp=b.tabs[i].stamp
     let _=report(b.core,Event { source:FROM_WEB, a:ON_TRAIL+b.tabs[i].id*256, b:0, c:0, d:stamp, held:raw_text("$at\n$urls") })
+    true
 }
 fn web_trail_of(e:Event) -> Trail needs { Sys } {
     let t=Trail {}
@@ -628,6 +629,8 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.c==1 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.c==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
+// WebKit has the next address as its own from when it begins.
+fn web_goal(c:u64,_e:Event,view:u64) -> str needs { Sys } { web_url(c,view) }
 
 // WebKit's own error page is a line of text on white.
 const WEB_ERROR: str = "<style>body{font:15px system-ui,sans-serif;max-width:34em;margin:18vh auto;padding:0 2em;color:CanvasText;background:Canvas}h1{font-size:1.6em;font-weight:600}p{opacity:.75}</style>"

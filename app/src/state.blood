@@ -10,8 +10,12 @@ struct Tab {
     life:Life=.Away
     shown:bool=false      // the engine has said that `url` is what it shows
     wanted:str=""         // asked for while something else is still shown
+    going:u64=0           // 1 when the engine has been asked for a page and has not begun, 2 while it is on its way to `wanted`
     trip:u64=0            // the engine's number for the way to the next page
     broken:bool=false     // the engine shows its own error page
+    trust:u64=0           // what the engine says about the connection to `url`: 0 nothing, 1 it is sound, 2 it is not
+    told:bool=false       // it has said so since it began on the page
+    hears:bool=false      // VYRE listens to what it says about that
     warned:bool=false     // told about a stopped window on this page
     controller:u64=0
     view:u64=0
@@ -33,6 +37,8 @@ struct Tab {
     can_back:bool=false
     can_forward:bool=false
     seen:Trail=Trail {}   // what the engine knows about the way here
+    asks:u64=0            // 1 while the engine is asked about that, 2 when it has changed since
+    long:bool=false       // it has been at an address too long to keep, so the engine is not asked
     before:Vec<str> =[]   // older addresses, from before the page was put away
     after:Vec<str> =[]
     icon:u64=0
@@ -53,7 +59,14 @@ enum Do {
     Switch(u64)
     Command(u64)
 }
-struct Line { icon:str="", title:str, note:str="", act:Do=.Nothing, on:bool=false }
+struct Line {
+    icon:str=""
+    title:str
+    name:str=""           // the site that %1 in the title stands for
+    note:str=""
+    act:Do=.Nothing
+    on:bool=false
+}
 @derive(Copy, Eq)
 enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name, Past, Seek }
 struct Panel {
@@ -143,7 +156,6 @@ struct Browser {
     fresh:Vec<Visit> =[]
     closed:Vec<Kept> =[]
     notice:str=""
-    doubted:Vec<str> =[]  // hosts whose certificate was wrong since VYRE started
     notice_until:u64=0
     page_full:bool=false
     window_full:bool=false
@@ -210,19 +222,45 @@ fn look(b:Browser,i:u64,now:u64) -> Look {
 fn tr(b:Browser,s:str) -> str { say(b.words,s) }
 // VYRE's own pages follow the language. Other pages have names of their own.
 fn title_of(b:Browser,t:Tab) -> str { if own_page(t.url) {tr(b,short_name(t.url))} else {t.title.clone()} }
+// True when the tab is on its way to another page than it shows. The page can
+// ask the user to stay, and the engine says nothing when the user does. So the
+// wish does not count before the engine has begun, unless nothing is shown.
+fn leaving(t:Tab) -> bool { !t.wanted.is_empty() && (t.going==2 || !t.shown) }
 // Where the tab is on its way, or where it is.
-fn aim_of(t:Tab) -> str { if t.wanted.is_empty() {t.url.clone()} else {t.wanted.clone()} }
+fn aim_of(t:Tab) -> str { if leaving(t) {t.wanted.clone()} else {t.url.clone()} }
+// The engine begins on the way to `goal`, which is empty when it does not say.
+fn set_out(mut t:Tab,goal:str) {
+    if t.wanted.is_empty() { t.going=0 }
+    else if goal.is_empty() || goes_to(goal,t.wanted) { t.going=2 }
+    // The page goes somewhere by itself, perhaps before it is asked to leave.
+    else if t.going==1 && t.shown { t.going=0 }
+    else { t.going=0; t.wanted="" }
+}
 // True when nothing that a page has written can be on the screen. A window that
 // another page opened starts out as about:blank, and that page can write in it.
 fn still_blank(t:Tab) -> bool { own_page(t.url) || !t.shown && t.url!="about:blank" }
 // The lock says that the page came from the site in the address over a
-// connection that nobody else could change.
-fn locked(b:Browser,t:Tab) -> bool { t.shown && !t.broken && secure(t.url) && !b.doubted.contains(host_of(t.url)) }
+// connection that nobody else could change. Only the engine knows that, so there
+// is no lock before it has said so about this page.
+fn locked(t:Tab) -> bool { t.shown && !t.broken && secure(t.url) && t.trust==1 }
 fn can_back(t:Tab) -> bool { t.can_back || !t.before.is_empty() }
 fn can_forward(t:Tab) -> bool { t.can_forward || !t.after.is_empty() }
-fn site_paused(b:Browser,url:str) -> bool { !b.settings.paused.is_empty() && b.settings.paused.contains(pause_name(host_of(url))) }
+// An empty page is no site, and so no pause is for it.
+fn site_paused(b:Browser,url:str) -> bool {
+    let host=host_of(url)
+    !host.is_empty() && !b.settings.paused.is_empty() && b.settings.paused.contains(pause_name(host))
+}
 fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
 
+// The engine has not told about the last pages. The one that is shown is either
+// among those it has told about, or comes after them.
+fn catch_up_way(mut r:Trail,t:Tab) {
+    if r.urls[r.at]==t.url { return }
+    for k in t.before.len()..r.urls.len() { if r.urls[k]==t.url { r.at=k; return } }
+    r.urls.truncate(r.at+1)
+    r.urls.push(t.url.clone())
+    r.at=r.at+1
+}
 // The whole way to a tab as one list, for saving and for putting it away.
 fn full_trail(t:Tab) -> Trail {
     let r=Trail {}
@@ -232,6 +270,7 @@ fn full_trail(t:Tab) -> Trail {
     else {
         r.at=r.at+t.seen.at
         for u in t.seen.urls { r.urls.push(u.clone()) }
+        if t.long { catch_up_way(mut r,t) }
     }
     for u in t.after { r.urls.push(u.clone()) }
     while r.urls.len()>TRAIL_CAP && r.at>0 {
@@ -240,9 +279,24 @@ fn full_trail(t:Tab) -> Trail {
     }
     r
 }
+// The same, with the page that the tab is on its way to as the last one.
+fn way_on(t:Tab) -> Trail {
+    let r=full_trail(t)
+    if !leaving(t) { return r }
+    // A window that still is empty is not a place to go back to.
+    if t.shown { catch_up_way(mut r,t); r.at=r.at+1 }
+    r.urls.truncate(r.at)
+    r.urls.push(t.wanted.clone())
+    while r.urls.len()>TRAIL_CAP {
+        let _=r.urls.remove(0) ?? ""
+        r.at=r.at-1
+    }
+    r
+}
 fn keep_tab(t:Tab) -> Kept {
-    let trail=full_trail(t)
-    Kept { url:if t.shown {t.url.clone()} else {aim_of(t)}, title:t.title.clone(), scroll:t.scroll, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
+    let trail=way_on(t)
+    let away=leaving(t)
+    Kept { url:aim_of(t), title:if away {short_name(t.wanted)} else {t.title.clone()}, scroll:if away {0} else {t.scroll}, awake:t.keep, folder:t.folder, at:trail.at, trail:trail.urls.clone() }
 }
 fn wake_tab(mut b:Browser,k:Kept) -> Tab {
     let t=new_tab(mut b,k.url)

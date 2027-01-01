@@ -74,6 +74,7 @@ onclick="document.documentElement.requestFullscreen()">Full screen</button>"""
 PAGES = {
     "/foralder": """<button id=b style="top:40px" onclick="w=open('/barn','x','width=300,height=200')">Open</button>
 <script>onmessage=e=>document.title='Svar '+e.data</script>""",
+    "/tom": """<button id=t style="top:40px" onclick="w=open('about:blank#https://bank.example/');w.document.write('Not the bank')">Open</button>""",
     "/barn": "<script>opener&&opener.postMessage('hej','*');setTimeout(()=>close(),900)</script>",
     "/form": """<form action="/sokt" style="top:40px"><input id=q name=q size=30></form>
 <textarea id=t style="top:120px" rows=4 cols=40></textarea>""",
@@ -209,6 +210,8 @@ class Site:
             to.reply(b"", code=302, Location="/framme")
         elif plain.endswith(".js"):
             to.reply(f"window.{plain[1:-3]}=1".encode(), "text/javascript")
+        elif plain == "/drojer":
+            time.sleep(20)  # The user has long been gone.
         elif plain == "/favicon.ico":
             to.reply(b"", code=404)
         else:
@@ -857,6 +860,10 @@ def check_new_windows(t):
     t.ok("a window that a click opens becomes a tab", t.when(lambda s: len(s.tabs) == 2, 4))
     t.ok("it can talk to the page that opened it", t.when(lambda s: s.tabs[0]["title"] == "Svar hej", 5))
     t.ok("it can close itself", t.when(lambda s: len(s.tabs) == 1 and s.now["url"].endswith("/foralder"), 5))
+    page = t.fresh("/tom")
+    t.hit_in(page, "#t")
+    s = t.when(lambda s: len(s.tabs) == 2 and "#" in s.now["url"], 4) or t.state()
+    t.ok("an empty window does not get the name of the site in its address", len(s.tabs) == 2 and s.now["host"] == "", str(s))
     page = t.fresh("/ett")
     page.js("void open('/pop')")
     time.sleep(1)
@@ -1059,6 +1066,9 @@ def check_full_screen(t):
     # On macOS WebKit shows the page in a window of its own, and VYRE is not told.
     own = t.system == "macos"
     full = (own or t.when(lambda s: s.window["full"], 4)) and until(lambda: fills(t), 5)
+    if not own:
+        said = t.when(lambda s: "127.0.0.1" in s.window["toast"] and "Esc" in s.window["toast"], 2)
+        t.ok("and VYRE says whose page it is and how to leave", said, str(said or t.state()))
     t.ok("a page fills the screen", full and until(lambda: page.js("innerHeight") >= t.desk.screen()[1] - 40, 3), str(page.js("innerHeight")))
     t.shot("full-screen")
     time.sleep(0.5)
@@ -1136,7 +1146,14 @@ def check_restore(t):
     page = t.site.page("/lang", last)
     t.ok("the page is where it was", until(lambda: abs(page.js("scrollY") - 1500) < 5, 5), str(page.js("scrollY")))
     t.ok("the window is where it was", until(lambda: t.desk.frame() == frame, 2), f"{frame} {t.desk.frame()}")
+    t.do("field")
+    t.write_address(t.site.here + "/drojer")
+    s = t.when(lambda s: s.now["wanted"] == t.site.here + "/drojer", 5) or t.state()
+    t.ok("a slow page is on its way", s.now["wanted"] and s.now["url"] == t.site.here + "/lang", str(s))
     leave(t, False)
+    kept = [s.split("\t") for s in (t.profile / "flikar.txt").read_text(encoding="utf-8").split("\n") if s.startswith("flik\t")]
+    t.ok("and it is saved after the page that was shown", kept and kept[-1][1] == t.site.here + "/drojer" and kept[-1][-2:] == [t.site.here + "/lang", t.site.here + "/drojer"], str(kept))
+    (t.profile / "flikar.txt").write_text(text, encoding="utf-8")
 
 
 def check_private(t):

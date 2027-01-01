@@ -402,7 +402,7 @@ fn web_watched(view:u64) -> Vec<str> needs { Sys } {
     if web_knows(view,"_isPlayingAudio") { all.push("_isPlayingAudio") }
     all
 }
-fn web_attach(b:Browser,i:u64) needs { Sys } {
+fn web_attach(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let view=b.tabs[i].view
     let page=page_with(c,view)
@@ -596,12 +596,12 @@ pub fn vyre_page_place(block:u64,result:u64,_error:u64) {
     }
 }
 // WebKit has the whole way here at hand. One line with the place of the page in
-// it, and then one line for each address.
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// it, and then one line for each address. True when an answer comes.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let t=b.tabs[i]
     let list=win_call(t.view,"backForwardList")
     let now=win_call(list,"currentItem")
-    if t.life!=.Awake || now==0 { return }
+    if t.life!=.Awake || now==0 { return false }
     let back=win_call(list,"backList")
     let on=win_call(list,"forwardList")
     let before=win_call(back,"count")
@@ -615,6 +615,7 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
         out.push(web_link(win_call(item,"URL")))
     }
     let _=report(b.core,Event { source:FROM_WEB, a:ON_TRAIL+t.id*256, b:0, c:0, d:t.stamp, held:raw_text(out) })
+    true
 }
 
 // ------------------------------------------------------------- What events carry
@@ -623,6 +624,8 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.b==0 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.b==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
+// Where a page that begins goes, which is not yet what is shown.
+fn web_goal(_c:u64,_e:Event,view:u64) -> str needs { Sys } { web_link(win_call(view,"URL")) }
 // What a page says to VYRE, or what the engine is called when it has started.
 fn web_word(_c:u64,e:Event) -> str needs { Sys } {
     if e.a!=ON_ENGINE { return text_at(e.held) }

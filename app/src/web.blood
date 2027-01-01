@@ -25,6 +25,7 @@ fn handler_id(kind:u64) -> str {
     if kind==ON_REQUEST { return "ab00b74c-15f1-4646-80e8-e76341d25d71" }
     if kind==ON_PLACE { return "49511172-cc67-4bca-9923-137112f4c4cc" }
     if kind==ON_TRAIL { return "5c4889f0-5ef6-4c5a-952c-d8f1b92d0574" }
+    if kind==ON_TRUST { return "e2fda4be-5456-406c-a261-3d452138362c" }
     if kind==ON_DOWNLOAD { return "efedc989-c396-41ca-83f7-07f845a55724" }
     if kind==ON_DOWNLOADED { return "81336594-7ede-4ba9-bf71-acf0a95b58dd" }
     if kind==ON_SCRIPT { return "b99369f3-9b11-47b5-bc6f-8e7895fcea17" }
@@ -94,7 +95,7 @@ fn web_view_of(c:u64,controller:u64) -> u64 needs { Sys } {
 fn web_hold(c:u64,object:u64) needs { Sys } { com_hold(c,object) }
 fn web_drop(c:u64,object:u64) needs { Sys } { com_drop(c,object) }
 // Everything that VYRE wants to know about a page, and its scripts.
-fn web_attach(b:Browser,i:u64) needs { Sys } {
+fn web_attach(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let id=b.tabs[i].id
     let view=b.tabs[i].view
@@ -116,6 +117,9 @@ fn web_attach(b:Browser,i:u64) needs { Sys } {
     listen(c,view,109,ON_ICON,id)
     listen(c,controller,15,ON_FOCUS,id)
     listen(c,controller,19,ON_KEY,id)
+    // The window of another page gets a new inside when that page has its answer,
+    // and what was listened to before then falls silent.
+    if b.tabs[i].request==0 { hear_trust(mut b,i) }
     if b.settings.shield {
         listen(c,view,55,ON_REQUEST,id)
         for p in b.patterns { let _=com(c,view,123,[p,0,0xffffffff]) }
@@ -212,17 +216,19 @@ fn ask_place(b:Browser,i:u64) needs { Sys } {
     raw_drop(script)
     handler_drop(handler)
 }
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// True when an answer comes, as ON_TRAIL.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let t=b.tabs[i]
-    if t.life!=.Awake { return }
+    if t.life!=.Awake { return false }
     let c=b.core
     let handler=handler_new(c,ON_TRAIL,t.id,t.stamp)
     let method=raw_text("Page.getNavigationHistory")
     let none=raw_text("{}")
-    let _=com(c,t.view,36,[method,none,handler])
+    let hr=com(c,t.view,36,[method,none,handler])
     raw_drop(method)
     raw_drop(none)
     handler_drop(handler)
+    hr>=0
 }
 fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
     let handler=handler_new(b.core,ON_ICON_DATA,b.tabs[i].id,b.tabs[i].stamp)
@@ -231,6 +237,47 @@ fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
 }
 
 // ------------------------------------------------------------- What events carry
+// What is known about a page that the engine has said nothing about.
+fn web_trust(mut b:Browser,i:u64) -> u64 needs { Sys } {
+    if b.tabs[i].hears { ask_trust(b.core,b.tabs[i].view) } else { hear_trust(mut b,i) }
+    0
+}
+fn hear_trust(mut b:Browser,i:u64) needs { Sys } {
+    let c=b.core
+    let view=b.tabs[i].view
+    let event=raw_text("Security.visibleSecurityStateChanged")
+    put64(c+OUT,0)
+    let _=com(c,view,42,[event,c+OUT])
+    raw_drop(event)
+    let source=get64(c+OUT)
+    if source==0 { return }
+    b.tabs[i].hears=true
+    listen(c,source,3,ON_TRUST,b.tabs[i].id)
+    com_drop(c,source)
+    ask_trust(c,view)
+}
+// The engine tells at once how the connection to the page is, and then every
+// time that it changes.
+fn ask_trust(c:u64,view:u64) needs { Sys } {
+    let none=raw_text("{}")
+    for name in ["Security.disable","Security.enable"] {
+        let method=raw_text(name)
+        let _=com(c,view,36,[method,none,0])
+        raw_drop(method)
+    }
+    raw_drop(none)
+}
+fn on_trust(mut b:Browser,i:u64,e:Event) needs { Sys } {
+    b.tabs[i].told=true
+    b.tabs[i].trust=0
+    if e.c==0 { ask_trust(b.core,b.tabs[i].view) }
+    else {
+        let root=std.json.Value.parse(com_read(b.core,e.c,3)) ?? std.json.Value.Null
+        let word=json_text(root,["visibleSecurityState","securityState"])
+        b.tabs[i].trust=if word=="secure" {1} else if word.starts_with("insecure") {2} else {0}
+    }
+    redraw_bar(b)
+}
 // The number of the way to a page. It stays the same when the address is sent on.
 fn web_trip(c:u64,e:Event,start:bool) -> u64 needs { Sys } {
     if e.held!=0 || e.c==0 { return 0 }
@@ -238,6 +285,8 @@ fn web_trip(c:u64,e:Event,start:bool) -> u64 needs { Sys } {
     if com(c,e.c,if start {9} else {5},[c+OUT])<0 { return 0 }
     get64(c+OUT)
 }
+// Where the way goes, or nothing when the engine does not say.
+fn web_goal(c:u64,e:Event,_view:u64) -> str needs { Sys } { if e.held!=0 || e.c==0 {""} else {com_read(c,e.c,3)} }
 // Why no page came: 0 nothing to tell, 1 no contact with the site, 2 its
 // certificate is wrong. A stopped page and one that became a file are no trouble.
 fn web_trouble(c:u64,e:Event) -> i32 needs { Sys } {
@@ -286,6 +335,8 @@ fn on_page_key(mut b:Browser,e:Event) needs { Sys } {
     // Holding a key down must not close one tab after the other.
     let again=com_int(c,e.c,5).to_u32()/1073741824%2==1
     if vk==0x7b || vk==0x50 { return }
+    // A page can ask to have Esc for itself. VYRE has said that it leaves.
+    if vk==0x1b && b.page_full { let _=com(c,e.c,8,[1]); end_page_full(mut b); return }
     if again && (vk==0x57 || vk==0x7a || vk==0x46) { let _=com(c,e.c,8,[1]); return }
     if shortcut(mut b,vk) { let _=com(c,e.c,8,[1]) }
 }
