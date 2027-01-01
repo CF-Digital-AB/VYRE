@@ -498,7 +498,9 @@ def floods():
     ok("a huge title is cut", v.until(lambda: v.state()["title"].startswith("TTT"), 10) and len(v.state()["title"]) <= 300, len(v.state()["title"]))
     press(p, "a huge address")
     time.sleep(2)
-    ok("a huge address", "id" in v.state() and len(v.state()["url"]) <= 8000, len(v.state().get("url", "")))
+    ok("a huge address is not kept in part", v.until(lambda: not v.state()["url"] and v.state()["host"], 5), len(v.state().get("url", "")))
+    press(p, "forty of them")
+    ok("and VYRE bears many of them", "done" in text(p, "huge ones done", 30) and v.until(lambda: not v.state()["url"] and v.state()["host"], 5), text(p))
     v.go(WEB + "/flood.html?2", "Floods")
     p.close()
     p = v.page("flood.html?2")
@@ -664,6 +666,11 @@ def holds():
     time.sleep(.6)
     hold(p, "#script")
     ok("a link that is a script has nothing", not v.sees("Copy link", most=1.5), list(v.things()))
+    p.js("document.querySelector('#link').href='/echo/long?'+'x'.repeat(1.5e6)")
+    for what, want in (("Open in new tab", "too long for VYRE"), ("Copy link", "too long to copy"), ("Share link", "could not be shared")):
+        hold(p, "#link")
+        v.tap(what)
+        ok(f"a link without end: {what}", v.sees(want) and v.sh(f"pidof {app}", ok=True) and v.state()["url"].endswith("text.html"), list(v.things()))
     for word in ("This", "chosen", "apelsin"):
         got = hold_word(p, "#text", word)
         ok(f"the word that is held is chosen ({word})", got == word, repr(got))

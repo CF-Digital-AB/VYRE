@@ -95,6 +95,37 @@ test "a page that stops is opened again once and then left alone" {
     assert value(core_view(c,"tab\t0"),"state")=="wrong"
     assert say_to(mut c,"reload\t1").contains("load\t1\thttps://a.se/\n")
 }
+test "a page that Android takes while nobody looks is not called a crash" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let out=say_to(mut c,"!away\t1\n!gone\t1")
+    assert !out.contains("make\t") && !out.contains("load\t") && is_quiet(say_to(mut c,"!gone\t1"))
+    assert has_line(say_to(mut c,"!away\t0"),"load\t1\thttps://a.se/") && c.pages[0].failed.is_empty()
+    // Android had put VYRE to sleep, so it hears about it when it is seen again.
+    for _ in 0..2 { assert say_to(mut c,"!away\t1\n!away\t0\n!gone\t1").contains("make\t1\t") && tab(c,"state")!="wrong" }
+    let _=come(mut c,1,"https://a.se/")
+    c.now=c.now+AWAKENING
+    // One that stops in front of the user counts from the first time.
+    assert say_to(mut c,"!gone\t1").contains("make\t1\t") && !say_to(mut c,"!gone\t1").contains("make\t") && tab(c,"state")=="wrong"
+}
+test "a page that hung while nobody looked says so" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"!away\t1\n!gone\t1\t1")
+    assert !say_to(mut c,"!away\t0").contains("make\t") && tab(c,"state")=="wrong"
+}
+test "what another app opens loads when VYRE is seen, and once" {
+    // Android may tell about the link before it shows VYRE, or after.
+    for lines in ["open\thttps://b.se/\toutside|!away\t0","!away\t0|open\thttps://b.se/\toutside"] {
+        let c=filled(1)
+        let _=say_to(mut c,"!away\t1")
+        let out=""
+        for line in lines.split("|") { out.push(say_to(mut c,line)) }
+        assert count_of(out,"make\t")==1 && count_of(out,"load\t2\thttps://b.se/\n")==1 && count_of(out,"front\t2\n")>0 && c.current==2
+    }
+}
 test "without a place of its own there are no private tabs" {
     let c=core_open(Files {},"sv-SE")
     let _=core_turn(mut c,1000,1767200000,"!start\t0")
@@ -304,6 +335,13 @@ test "a page that failed without a network loads once when it is back" {
     assert out.contains("load\t2\thttps://b.se/\n") && !out.contains("load\t1")
     assert !say_to(mut c,"!online").contains("load\t") && say_to(mut c,"show\t1").contains("load\t1\thttps://a.se/\n")
 }
+test "a network that comes back while nobody looks loads nothing until somebody does" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=say_to(mut c,"!failed\t1\toffline\tnet::ERR_INTERNET_DISCONNECTED\thttps://a.se/")
+    assert !say_to(mut c,"!away\t1\n!online").contains("load\t")
+    assert say_to(mut c,"!away\t0").contains("load\t1\thttps://a.se/\n")
+}
 test "a page that did not open is called by its host, whatever WebView calls its own error page" {
     let c=fresh()
     let _=say_to(mut c,"go\t1\thttps://a.se/\n!started\t1\thttps://a.se/\n!title\t1\tA\n!failed\t1\tsilent\tx\thttps://a.se/b\n!title\t1\tWebbsidan är inte tillgänglig\n!finished\t1\t200")
@@ -433,6 +471,18 @@ test "the tabs come back whole, and the tab on show too" {
     let again=core_open(Files { session:best_session([text]) },"sv-SE")
     assert again.current==1 && again.pages.len()==2 && again.pages[0].title=="Ett \u{1F600} å|b" && again.pages[1].keep && again.folders.len()==1 && again.pages[1].folder==again.folders[0].id
 }
+test "a tab on a page without an address of its own comes back on the page before" {
+    let c=filled(2)
+    let _=say_to(mut c,"!title\t2\tBanken\n!started\t2\tblob:https://s2.se/123\n!trail\t2\t2\thttps://s2.se/\thttps://s2.se/konto\tblob:https://s2.se/123\n!title\t2\tKvitto\n!finished\t2\t200")
+    let s=session_read(saved(mut c,"flikar.txt"))
+    assert s.tabs.len()==2 && s.active==1 && s.tabs[1].url=="https://s2.se/konto" && s.tabs[1].title.is_empty()
+    let again=core_open(Files { session:s },"sv-SE")
+    assert again.current==2 && again.pages[1].before==["https://s2.se/"] && again.pages[1].after.is_empty()
+    // A window that only ever had such a page is nothing to come back to.
+    let _=say_to(mut c,"!window\t2\t1")
+    let _=come(mut c,3,"blob:https://s2.se/9")
+    assert session_read(core_session(c)).tabs.len()==2
+}
 test "a file that was cut short gives way to the one before it" {
     let c=fresh()
     for n in 0..104 { let _=say_to(mut c,"open\thttps://s$n.se/\tbehind") }
@@ -460,6 +510,9 @@ test "nothing is restored when the user does not want it" {
     let c=core_open(Files { settings:"version=2\nåterställ=av\n", session:session_read("VYRE 2\nflik\thttps://a.se/\tA\t0\t0\t0\n") },"sv-SE")
     let _=core_turn(mut c,1,1,"!start\t1")
     assert c.pages.len()==1 && c.pages[0].url==START
+    // To come back is not to start: Android ended VYRE, and nobody else did.
+    let back=core_open(Files { again:true, settings:"version=2\nåterställ=av\n", session:session_read("VYRE 2\nflik\thttps://a.se/\tA\t0\t0\t0\n") },"sv-SE")
+    assert back.pages.len()==1 && back.pages[0].url=="https://a.se/" && !back.settings.restore
 }
 test "files that could not be written are written again" {
     let c=fresh()

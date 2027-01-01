@@ -19,7 +19,13 @@ final class Clip {
             quiet.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
             c.getDescription().setExtras(quiet);
         }
-        m.getSystemService(ClipboardManager.class).setPrimaryClip(c);
+        try {
+            m.getSystemService(ClipboardManager.class).setPrimaryClip(c);
+        } catch (RuntimeException e) {
+            // A page can have a link of two million characters.
+            m.root.note(m.core.say("Det är för långt att kopiera"), null, null);
+            return;
+        }
         if (Build.VERSION.SDK_INT < 33) m.root.note(links == 1 ? m.core.say("Länken kopierades") : m.core.say("%1 länkar kopierades", links), null, null);
     }
 
@@ -28,7 +34,7 @@ final class Clip {
             m.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null));
         } catch (RuntimeException e) {
             // Too long a text for Android to carry, or no app at all.
-            android.util.Log.w("VYRE", "Nothing to share with");
+            m.root.note(m.core.say("Det gick inte att dela"), null, null);
         }
     }
 

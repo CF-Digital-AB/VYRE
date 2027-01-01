@@ -7,8 +7,8 @@ import java.util.Set;
 
 /** Addresses and file names that a stranger has written. Nothing here is Android's, so it is tested on the computer. */
 final class Names {
-    /** The longest address that the core keeps. */
-    static final int LONG = 8000;
+    /** The longest address that the core keeps, LONGEST in store.blood. In a list of many each has to be shorter, ADDRESS_CAP there. */
+    static final int LONG = 100_000, LISTED = 8000;
     /** An address that ends in one of these names a program on the server, not the file that came from it. */
     private static final Set<String> SERVER = Set.of("php", "asp", "aspx", "jsp", "do", "cgi", "ashx", "axd");
 
@@ -187,5 +187,15 @@ final class Names {
 
     static String cut(String s, int most) {
         return s.length() <= most ? s : s.substring(0, most);
+    }
+
+    /** An address for the core. One that is too long still is so when it gets there, and then no part of it is ever opened. */
+    static String told(String url) {
+        return cut(url, LONG + 1);
+    }
+
+    /** An address in a list for the core. It knows that an empty one is a page that it cannot open. */
+    static String listed(String url) {
+        return url.length() > LISTED ? "" : url;
     }
 }

@@ -20,6 +20,20 @@ fn filled(n:u64) -> Core {
     c
 }
 
+// Tab 1 to n, without all the turns it takes to open them.
+fn crowded(n:u64) -> Core {
+    let s=Session { active:n-1 }
+    for k in 1..n+1 { s.tabs.push(Kept { url:"https://s$k.se/", title:"Sida $k" }) }
+    let c=core_open(Files { session:s },"sv-SE")
+    let _=core_turn(mut c,1000,1767200000,"!start\t1\tW")
+    c
+}
+fn close_all(mut c:Core) -> str {
+    let ids=""
+    for p in c.pages { ids.push("${p.id} ") }
+    say_to(mut c,"close\t$ids")
+}
+
 // ------------------------------------------------------------- Closing
 test "closing many is one operation with one undo" {
     let c=filled(6)
@@ -215,6 +229,39 @@ test "there is an end to how many tabs there can be" {
     assert say_to(mut c,"close\t2").contains("say") && say_to(mut c,"new\t0").contains("front\t1001")
 }
 
+test "closed tabs come back as far as there is room" {
+    let c=crowded(TAB_CAP)
+    // The empty tab that stands in for all of them takes no place.
+    let _=close_all(mut c)
+    assert c.pages.len()==1 && !say_to(mut c,"undo").contains("say\t") && c.pages.len()==TAB_CAP && c.closed.is_empty()
+    let before=row_of(c).replace("*","")
+    let _=say_to(mut c,"close\t500 600 700\nopen\thttps://ny.se/\tbehind\nopen\thttps://ny.se/2\tbehind")
+    let out=say_to(mut c,"undo")
+    assert has_line(out,"say\tVYRE kan ha högst $TAB_CAP flikar öppna") && c.pages.len()==TAB_CAP && page_at(c,500)<c.pages.len() && tab(c,"closed")=="2"
+    let text=saved(mut c,"flikar.txt")
+    assert is_whole(text,session_read(text).tabs.len())
+    // There is no room at all, and then there is.
+    assert has_line(say_to(mut c,"reopen"),"say\tVYRE kan ha högst $TAB_CAP flikar öppna") && c.pages.len()==TAB_CAP && tab(c,"closed")=="2"
+    for id in [TAB_CAP+2,TAB_CAP+3] { let _=c.pages.remove(page_at(c,id)) ?? Page { id:0, url:"" } }
+    let _=say_to(mut c,"reopen")
+    assert row_of(c).replace("*","")==before && tab(c,"closed")=="0"
+}
+test "the file of very many tabs has all of them, and a shorter way back" {
+    let c=crowded(TAB_CAP)
+    for i in 0..TAB_CAP { for k in 0..20 { c.pages[i].before.push(stretched("https://s$i.se/$k?",900)); if k<9 { c.pages[i].after.push(stretched("https://s$i.se/$k!",900)) } } }
+    c.pages[7].before=["https://kort.se/"]
+    c.pages[7].after=[]
+    unsaved(mut c,"flikar")
+    let text=saved(mut c,"flikar.txt")
+    let s=session_read(text)
+    assert text.len()<SESSION_BYTES && is_whole(text,TAB_CAP) && s.tabs.len()==TAB_CAP && s.tabs[7].trail==["https://kort.se/","https://s8.se/"]
+    // What is nearest is left on both sides.
+    let k=s.tabs[9]
+    assert k.trail.len()>3 && k.trail.len()<12 && k.trail[k.at]==k.url && k.trail[k.at-1]==c.pages[9].before[19] && k.trail[k.at+1]==c.pages[9].after[0]
+    let _=close_all(mut c)
+    let closed=saved(mut c,"stangda.txt")
+    assert closed.len()<SESSION_BYTES && is_whole(closed,TAB_CAP)
+}
 test "a window that nobody asked for waits for an answer" {
     let c=filled(2)
     let out=say_to(mut c,"!window\t2\t0")

@@ -88,6 +88,8 @@ final class Web extends WebView {
     private volatile String address = "";
     /** Where the page is on its way, or null. */
     private volatile String coming;
+    /** About how much there is in the list of the way back. An address can be two million characters, and VYRE ends when WebView has no memory for a copy of them all. */
+    private long weight;
     /** The last address that a form was sent to. It cannot be asked for again. */
     private volatile String posted = "";
     private volatile boolean shielded = true;
@@ -181,7 +183,7 @@ final class Web extends WebView {
         if (gone) return;
         List<String> lines = new ArrayList<>();
         if (moved && !refused) {
-            lines.add(line("!address", Names.cut(address, Names.LONG)));
+            lines.add(line("!address", Names.told(address)));
             trail(lines);
         }
         if (title != null) lines.add(line("!title", title));
@@ -194,12 +196,14 @@ final class Web extends WebView {
     }
 
     private void trail(List<String> lines) {
+        // The list can be far ahead of what has been told here: fifty, each just under this, still fit.
+        if (weight > 500_000) return;
         WebBackForwardList list = copyBackForwardList();
         int here = list.getCurrentIndex(), from = Math.max(0, here - 15), to = Math.min(list.getSize(), from + 30);
         if (here < 0) return;
         Object[] row = new Object[to - from + 1];
         row[0] = here - from;
-        for (int i = from; i < to; i++) row[i - from + 1] = Names.cut(list.getItemAtIndex(i).getUrl(), Names.LONG);
+        for (int i = from; i < to; i++) row[i - from + 1] = Names.listed(list.getItemAtIndex(i).getUrl());
         lines.add(line("!trail", row));
     }
 
@@ -550,7 +554,7 @@ final class Web extends WebView {
     private void fail(String kind, Object code, String url) {
         arrived();
         failed = Names.page(url);
-        tell("!failed", kind, code, Names.cut(url, Names.LONG));
+        tell("!failed", kind, code, Names.told(url));
     }
 
     private void count() {
@@ -586,7 +590,7 @@ final class Web extends WebView {
                 words = 0;
                 listen();
             }
-            tell("!started", Names.cut(url, Names.LONG));
+            tell("!started", Names.told(url));
             // At the latest a moment after the document has come, also when it draws nothing.
             if (!drawn) clock.postDelayed(Web.this::ready, 1200);
         }
@@ -603,6 +607,7 @@ final class Web extends WebView {
         @Override public void doUpdateVisitedHistory(WebView v, String url, boolean again) {
             if (gone || refused) return;
             address = url;
+            weight += url.length() - weight / 50;
             moved = true;
             // A new document is told at once. A page that only writes a new address for itself can do so all the time.
             if (soon) return;
@@ -650,7 +655,7 @@ final class Web extends WebView {
                     if (!r.isForMainFrame()) return false;
                     if (scheme.equals("http") && !m.pages.plain(Names.host(url))) {
                         going(url);
-                        tell("!link", Names.cut(url, Names.LONG), r.isRedirect() ? 1 : 0);
+                        tell("!link", Names.told(url), r.isRedirect() ? 1 : 0);
                         return true;
                     }
                     going(url);

@@ -95,6 +95,15 @@ test "a log that is too big loses its oldest half" {
     assert log_end("a\nb\n")=="a\nb\n"
 }
 
+test "a log of long addresses is not written again for every visit" {
+    let c=with_log("")
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    for n in 0..260 { let url=stretched("https://a.se/$n?",ADDRESS_CAP); let _=say_to(mut c,"!started\t1\t$url\n!finished\t1\t200") }
+    assert c.log_size<LOG_BYTES && c.log.len()>150 && c.log.len()<260 && saved(mut c,"historik.txt").len()<LOG_BYTES
+    let _=come(mut c,1,"https://b.se/")
+    let parts=batch_parts(core_save(mut c))
+    for p in parts { if p.name=="historik.txt" { assert p.how=="add" && p.text.ends_with("\thttps://b.se/\t\n") } }
+}
 test "a visit that was cut short in the file does not spoil the next one" {
     let c=with_log("1767100000\thttps://b.se/\tB\n1767110000\thttps://a.se/la")
     assert c.log.len()==1 && c.log[0].url=="https://b.se/"

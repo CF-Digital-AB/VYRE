@@ -33,7 +33,7 @@ fn core_view(c:Core,ask:str) -> str {
 fn put(mut out:str,parts:[str]) {
     for i in 0..parts.len() {
         if i>0 { out.push("\t") }
-        out.push(clean(parts[i],20000))
+        out.push(clean(parts[i],LONGEST*2))
     }
     out.push("\n")
 }
@@ -50,17 +50,20 @@ fn state_of(p:Page) -> str {
 }
 // A page that did not open is called what it was asked for, since the reason
 // stands in its place.
-fn shown_url(p:Page) -> str {
+fn place_of(p:Page) -> str {
     let url=if p.failed.is_empty() {p.url.clone()} else {aim_of(p)}
-    if may_open(url) && url!=START {url} else {""}
+    if is_web(url) {url} else {""}
 }
+// The same, when it can be copied, shared, changed or saved. An address that is
+// too long has a name to show but only a part is left of it.
+fn shown_url(p:Page) -> str { let url=place_of(p); if may_open(url) {url} else {""} }
 fn tab_view(c:Core,id:u64) -> str {
     let i=page_at(c,id)
     let out=""
     if i==c.pages.len() { return out }
     let p=c.pages[i]
     let url=shown_url(p)
-    let host=host_of(url)
+    let host=host_of(place_of(p))
     let going=if p.failed.is_empty() {host_of(p.wanted)} else {""}
     let loaded:u64=0
     for q in c.pages { if q.secret==p.secret && q.life!=.Away { loaded=loaded+1 } }
@@ -74,7 +77,7 @@ fn tab_view(c:Core,id:u64) -> str {
     put(mut out,["title",title_of(c,p)])
     put(mut out,["loading",flag(p.loading)])
     put(mut out,["private",flag(p.secret)])
-    put(mut out,["shield",if !c.settings.shield || c.unguarded {"off"} else if is_paused(c,url) {"paused"} else {"on"}])
+    put(mut out,["shield",if !c.settings.shield || c.unguarded {"off"} else if is_paused(c,place_of(p)) {"paused"} else {"on"}])
     put(mut out,["blocked","${p.blocked}"])
     put(mut out,["count","${count_pages(c,p.secret)}"])
     put(mut out,["loaded","$loaded"])
@@ -96,7 +99,7 @@ fn tab_view(c:Core,id:u64) -> str {
 }
 fn bare(host:str) -> str { if host.starts_with("www.") {cut(host,4,host.len())} else {host.clone()} }
 fn title_of(c:Core,p:Page) -> str {
-    let host=bare(host_of(shown_url(p)))
+    let host=bare(host_of(place_of(p)))
     if !p.failed.is_empty() || p.title.is_empty() && !host.is_empty() { host } else if p.title.is_empty() || p.url==START { say(c.words,"Ny flik") } else { p.title.clone() }
 }
 // The place of a folder's colour in the design, or nothing.
@@ -134,7 +137,7 @@ fn tabs_view(c:Core,secret:bool,find:str) -> str {
                 let f=c.folders[at]
                 let n:u64=0
                 let hosts:Vec<str> = []
-                for q in c.pages { if q.folder==folder { n=n+1; if hosts.len()<5 { hosts.push(bare(host_of(shown_url(q)))) } } }
+                for q in c.pages { if q.folder==folder { n=n+1; if hosts.len()<5 { hosts.push(bare(host_of(place_of(q)))) } } }
                 let line:Vec<str> = ["folder","${f.id}",f.name.clone(),"${f.color}",flag(f.shut),"$n"]
                 for h in hosts { line.push(h.clone()) }
                 put(mut out,line)
@@ -155,7 +158,7 @@ fn tab_row(c:Core,p:Page) -> Vec<str> {
     if p.unsaved { marks.push("u") }
     if !p.failed.is_empty() { marks.push("e") }
     if p.keep { marks.push("k") }
-    ["tab","${p.id}",title_of(c,p),bare(host_of(shown_url(p))),"${p.folder}",marks]
+    ["tab","${p.id}",title_of(c,p),bare(host_of(place_of(p))),"${p.folder}",marks]
 }
 // The last used first. Private tabs are only found from a private one.
 fn recent_view(c:Core,most:u64) -> str {

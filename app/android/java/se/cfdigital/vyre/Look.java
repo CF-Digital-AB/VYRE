@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
+import android.text.InputFilter;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
@@ -142,7 +143,7 @@ final class Look {
 
     /** A field in a sheet. The one in the toolbar is its own. */
     EditText field(String hint, String s) {
-        EditText v = new EditText(m);
+        EditText v = whole(new EditText(m));
         v.setTextSize(TypedValue.COMPLEX_UNIT_SP, SIZE[ROW]);
         v.setTextColor(text);
         v.setHintTextColor(muted);
@@ -158,6 +159,12 @@ final class Look {
         ground.addState(new int[] {}, shape(field, 14));
         v.setBackground(ground);
         written(v);
+        return v;
+    }
+
+    /** Before it gets its one line: Android ends such a text after 5000 characters without a word, and a part of an address leads somewhere else. */
+    static EditText whole(EditText v) {
+        v.setFilters(new InputFilter[] {new InputFilter.LengthFilter(Names.LONG + 1)});
         return v;
     }
 

@@ -31,7 +31,7 @@ pub fn vyre_open(env:u64,folder:u64,locale:u64,again:u64) -> u64 {
             again:again!=0,
             settings:kept_text("$f/installningar.txt",60000),
             phone:kept_text("$f/telefon.txt",60000),
-            marks:kept_text("$f/favoriter.txt",2000000),
+            marks:kept_text("$f/favoriter.txt",MUCH),
             session:kept_session("$f/flikar.txt"),
             closed:kept_session("$f/stangda.txt"),
             visits:log_end(kept_text("$f/historik.txt",16000000)),
@@ -93,10 +93,16 @@ pub fn vyre_write(env:u64,folder:u64,batch:u64) -> u64 {
     } }
 }
 fn kept_text(path:str,cap:u64) -> str needs { Sys } { std.text.from_utf8_lossy(read_bytes(path,cap)) }
+// More than there ever is. The end of a longer one would be lost for good when
+// the file is written again.
+const MUCH: u64 = 64000000
 // The tabs are saved without waiting for the disk, so the last version is
 // used if the new one is damaged.
 fn kept_session(path:str) -> Session needs { Sys } {
-    best_session([kept_text(path,8000000),kept_text("$path.ny",8000000),kept_text("$path.gammal",8000000)])
+    let text=kept_text(path,MUCH)
+    let s=session_read(text)
+    if is_whole(text,s.tabs.len()) { return s }
+    best_session([text,kept_text("$path.ny",MUCH),kept_text("$path.gammal",MUCH)])
 }
 // The first one that is whole. If none is, the one with the most tabs: what is
 // left of a file that was cut short may be less than the version before it.

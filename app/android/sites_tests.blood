@@ -17,6 +17,53 @@ test "a long text is cut before it is searched for" {
     let url=phone_address(long,"qwant")
     assert url.starts_with("https://www.qwant.com/") && url.len()<12000 && is_search(long,"qwant") && !is_search("exempel.se","qwant")
 }
+// Sign-in links can be very long, and a part of one leads somewhere else.
+test "a long address is opened whole or not at all" {
+    let long=stretched("https://a.se/in?",LONGEST)
+    let c=filled(1)
+    for line in ["open\t$long\toutside","open\tLogga in här: $long.\tshared","open\t$long\tfront\t1","go\t1\t$long","open\t${cut(long,8,long.len())}\toutside"] {
+        assert say_to(mut c,line).contains("\t$long\n")
+    }
+    let n=c.pages.len()
+    for line in ["open\t${long}x\toutside","open\tLogga in här: ${long}x.\tshared","open\t${long}x\tbehind\t1","go\t1\t${long}x","open\t${cut(long,8,long.len())}x\toutside","!link\t1\thttp${cut(long,5,long.len())}xx\t0"] {
+        let out=say_to(mut c,line)
+        assert has_line(out,"say\tAdressen är för lång för VYRE") && !out.contains("load\t") && !out.contains("make\t") && c.pages.len()==n
+    }
+    // After a whole document there may still be an address.
+    let words=""
+    for _ in 0..2000 { words.push("och ") }
+    assert shared_address("$words https://exempel.se/ $words")=="https://exempel.se/"
+    let _=say_to(mut c,"markedit\t0\tLång\t${long}x")
+    assert !c.marks[0].url.contains("a.se/in")
+    let _=say_to(mut c,"markedit\t0\tLång\t$long")
+    assert c.marks[0].url==long && marks_read(marks_write(c.marks))[0].url==long
+}
+test "a page that goes to an address too long to keep is never opened by a part of it" {
+    let long=stretched("https://s1.se/#",LONGEST+1)
+    let c=filled(1)
+    // Java ends it where the core can still see that it is too long.
+    let _=say_to(mut c,"!address\t1\t$long\n!trail\t1\t1\thttps://s1.se/\t\n!title\t1\tFilm")
+    assert tab(c,"host")=="s1.se" && tab(c,"state")=="safe" && tab(c,"title")=="Film" && tab(c,"url").is_empty() && has_line(core_view(c,"tabs\t0\t"),"tab\t1\tFilm\ts1.se\t0\tcl")
+    assert !say_to(mut c,"!tick\t94\nfree\nmark\t1").contains("drop\t") && c.log.len()==1 && mark_at(c,c.pages[0].url)==c.marks.len()
+    let kept=session_read(core_session(c)).tabs[0]
+    assert kept.url=="https://s1.se/" && kept.title.is_empty() && say_to(mut c,"reload\t1").contains("reload\t1\n")
+    let out=say_to(mut c,"duplicate\t1")
+    assert out.contains("load\t2\thttps://s1.se/\n") && say_to(mut c,"show\t1\n!gone\t1").contains("load\t1\thttps://s1.se/\n")
+    // One that did not open either is asked for again by WebView, which has all of it.
+    let _=say_to(mut c,"!failed\t1\tsilent\tx\t$long")
+    let again=say_to(mut c,"reload\t1")
+    assert again.contains("reload\t1\n") && !again.contains("load\t1\thttps")
+}
+test "an address on the way back that is too long is passed over" {
+    let long=stretched("https://s1.se/?",ADDRESS_CAP+1)
+    let c=filled(1)
+    let _=say_to(mut c,"!started\t1\t$long\n!trail\t1\t1\thttps://s1.se/\t\n!finished\t1\t200")
+    // It is the tab's own for now, and then it counts.
+    assert session_read(core_session(c)).tabs[0].url==long && c.log.len()==1
+    let _=say_to(mut c,"!started\t1\thttps://s1.se/sist\n!trail\t1\t2\thttps://s1.se/\t\thttps://s1.se/sist\n!finished\t1\t200\n!list\t1")
+    let _=say_to(mut c,"!gone\t1")
+    assert c.pages[0].url=="https://s1.se/sist" && c.pages[0].before==[START,"https://s1.se/"] && session_read(core_session(c)).tabs[0].trail.len()==3
+}
 test "http becomes https and back" {
     assert with_https("http://a.se:80/x:80")=="https://a.se/x:80" && with_https("http://a.se:8080")=="https://a.se:8080" && with_https("HTTP://a.se")=="https://a.se"
     assert with_http("https://a.se/ä")=="http://a.se/ä" && with_http("http://å")=="http://å" && is_plain("http://a.se") && !is_plain("https://a.se") && !is_plain("about:blank") && !is_plain("")

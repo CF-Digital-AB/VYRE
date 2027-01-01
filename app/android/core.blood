@@ -93,6 +93,7 @@ struct Core {
     front:u64=0           // the tab that Java has in front, which follows
     fronts:u64=0
     away:bool=false       // VYRE is not seen, so no page has to load
+    back_at:u64=0         // when it was seen again, in milliseconds
     listing:bool=false    // the overview is open, so no page has to load
     gaming:u64=0          // the tab in game mode
     can_hide:bool=false   // this WebView can keep private tabs apart
@@ -113,6 +114,7 @@ struct Core {
 }
 
 const LATEST: u64 = 99999999999
+const AWAKENING: u64 = 3000
 const EMPTY: str = "about:blank"
 
 fn page_at(c:Core,id:u64) -> u64 {
@@ -123,7 +125,7 @@ fn tell(mut c:Core,parts:[str]) {
     let line=""
     for i in 0..parts.len() {
         if i>0 { line.push("\t") }
-        line.push(clean(parts[i],20000))
+        line.push(clean(parts[i],LONGEST*2))
     }
     c.orders.push(line)
 }
@@ -307,6 +309,11 @@ fn load_page(mut c:Core,i:u64) {
     let id=c.pages[i].id
     let url=aim_of(c.pages[i])
     if !is_web(url) { return }
+    if !may_open(url) {
+        // Only WebView still has the whole of it.
+        if c.pages[i].life!=.Away { c.pages[i].loading=true; tell(mut c,["reload","$id"]); draw(mut c,"bar") }
+        return
+    }
     if needs_https(c,url) {
         url=with_https(url)
         c.pages[i].tried=.Linked
@@ -496,7 +503,7 @@ fn hint_once(mut c:Core,name:str,text:str) {
 }
 fn go(mut c:Core,i:u64,text:str) {
     let url=phone_address(text,c.settings.engine)
-    if url.is_empty() { return }
+    if url.is_empty() || too_long(mut c,url) { return }
     settled_thumb(mut c)
     if url==START {
         put_away(mut c,i)
@@ -621,6 +628,7 @@ fn event(mut c:Core,p:[str]) {
     else if verb=="!zone" { c.zone=zone_read(p); draw(mut c,"page"); draw(mut c,"past") }
     else if verb=="!away" {
         c.away=field(p,1)=="1"
+        if !c.away { c.back_at=c.now }
         let i=page_at(c,c.front)
         if i<c.pages.len() { c.pages[i].used=c.clock; unsaved(mut c,"flikar") }
     }
@@ -649,7 +657,7 @@ fn event(mut c:Core,p:[str]) {
         for i in 0..c.pages.len() {
             if c.pages[i].failed!="offline" { continue }
             // The others load when somebody looks at them.
-            if c.pages[i].id==c.current && !c.listing { load_page(mut c,i) } else { put_away(mut c,i); c.pages[i].failed="" }
+            if c.pages[i].id==c.current && !c.listing && !c.away { load_page(mut c,i) } else { put_away(mut c,i); c.pages[i].failed="" }
         }
     }
     else {
@@ -661,7 +669,8 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
     let verb=field(p,0)
     let id=c.pages[i].id
     if verb=="!started" || verb=="!address" {
-        let url=clean(field(p,2),8000)
+        // Java ends a long one just over the limit, so that it still is too long.
+        let url=clean(field(p,2),LONGEST+1)
         // Settings, history and the start page are for the user to open, and
         // before the first page WebView shows an empty one.
         if url.is_empty() || scheme_of(url)=="vyre" || url==EMPTY && !c.pages[i].shown && c.pages[i].url!=EMPTY { return }
@@ -679,7 +688,7 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
     }
     else if verb=="!trail" {
         let t=Trail { at:number(field(p,2)) }
-        for k in 3..std.num.min(p.len(),3+TRAIL_CAP) { t.urls.push(clean(p[k],8000)) }
+        for k in 3..std.num.min(p.len(),3+TRAIL_CAP) { t.urls.push(whole(p[k],ADDRESS_CAP)) }
         if t.at<t.urls.len() { c.pages[i].seen=t; draw(mut c,"bar"); unsaved(mut c,"flikar") }
     }
     else if verb=="!title" {
@@ -706,8 +715,8 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
         c.pages[i].tried=.No
         if number(field(p,2))<400 { remember_visit(mut c,i) }
     }
-    else if verb=="!failed" { failed(mut c,i,field(p,2),clean(field(p,3),80),clean(field(p,4),8000)) }
-    else if verb=="!link" { follow(mut c,i,clean(field(p,2),8000),field(p,3)=="1") }
+    else if verb=="!failed" { failed(mut c,i,field(p,2),clean(field(p,3),80),clean(field(p,4),LONGEST+1)) }
+    else if verb=="!link" { follow(mut c,i,clean(field(p,2),LONGEST+1),field(p,3)=="1") }
     else if verb=="!window" {
         // A finger can only have been on the page that is in front.
         if field(p,2)=="1" && id==c.front { new_window(mut c,i); return }
@@ -719,9 +728,11 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
         // All pages share a process, so this comes once for each of them.
         put_away(mut c,i)
         if id==c.front {
-            // Android takes the memory of pages that nobody sees.
-            if field(p,2)=="1" || !c.away && c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
-            if !c.away { c.crashed=std.num.max(c.now,1) }
+            // Android takes the memory of pages that nobody sees, and a VYRE
+            // that it has put to sleep hears about it just after it is back.
+            let unseen=c.away || c.back_at!=0 && c.now<c.back_at+AWAKENING
+            if field(p,2)=="1" || !unseen && c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
+            if !unseen { c.crashed=std.num.max(c.now,1) }
             draw(mut c,"page")
         }
     }
@@ -870,6 +881,13 @@ fn batch(mut out:str,name:str,how:str,text:str) {
     out.push("$name\t$how\t$n\n")
     out.push(text)
 }
+// What is opened again is the same tab as the one that was saved.
+fn keep(mut s:Session,p:Page) -> bool {
+    let k=last_open(kept_of(p))
+    if !may_open(k.url) || s.tabs.len()>=TAB_CAP { return false }
+    s.tabs.push(k)
+    true
+}
 fn kept_of(p:Page) -> Kept {
     let way=whole_trail(p.before,p.seen,p.after,p.url)
     // What somebody asked for comes first, if nothing has come in its place.
@@ -886,20 +904,33 @@ fn core_session(c:Core) -> str {
     let s=Session { folders:c.folders.clone() }
     let latest:u64=0
     for p in c.pages {
-        if p.secret { continue }
-        let k=last_open(kept_of(p))
-        if !may_open(k.url) { continue }
+        if p.secret || !keep(mut s,p) { continue }
         // Behind a private tab the last ordinary one is remembered.
-        if p.id==c.current || page_is_secret(c,c.current) && p.fronted>latest { s.active=s.tabs.len(); latest=p.fronted }
-        s.tabs.push(k)
+        if p.id==c.current || page_is_secret(c,c.current) && p.fronted>latest { s.active=s.tabs.len()-1; latest=p.fronted }
     }
     session_whole(s)
 }
 fn page_is_secret(c:Core,id:u64) -> bool { let i=page_at(c,id); i<c.pages.len() && c.pages[i].secret }
 // The last line says how many tabs there were, so a file that was cut short
-// is noticed. Older versions skip lines they do not know.
+// is noticed. Older versions skip lines they do not know. When a thousand tabs
+// have long ways back they are made shorter: all of it goes through Java's
+// memory, and is written again at every change.
+const SESSION_BYTES: u64 = 8000000
 fn session_whole(s:Session) -> str {
-    let text=session_write(s)
     let n=s.tabs.len()
-    "${text}slut\t$n\n"
+    let own:u64=0
+    let all:u64=0
+    for t in s.tabs { own=own+t.url.len()+t.title.len(); all=all+way_size(t.trail) }
+    if own+all<=SESSION_BYTES { return "${session_write(s)}slut\t$n\n" }
+    let less=s.clone()
+    let share=(SESSION_BYTES-std.num.min(own,SESSION_BYTES))/n
+    for i in 0..n {
+        while less.tabs[i].trail.len()>1 && way_size(less.tabs[i].trail)>share {
+            // The end that is farthest from the page goes.
+            let last=less.tabs[i].trail.len()-1
+            if less.tabs[i].at*2>last { let _=less.tabs[i].trail.remove(0) ?? ""; less.tabs[i].at=less.tabs[i].at-1 } else { less.tabs[i].trail.truncate(last) }
+        }
+    }
+    "${session_write(less)}slut\t$n\n"
 }
+fn way_size(urls:[str]) -> u64 { let n:u64=0; for u in urls { n=n+u.len()+1 }; n }

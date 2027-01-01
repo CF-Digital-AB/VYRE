@@ -549,6 +549,9 @@ Sidan svarar inte|The page isn't responding|网页没有响应|Halaman tidak mer
 Vänta|Wait|等待|Tunggu
 %1 kunde inte laddas ned|%1 could not be downloaded|无法下载 %1|%1 tidak dapat diunduh
 VYRE kan ha högst %1 flikar öppna|VYRE can have at most %1 tabs open|VYRE 最多可以打开 %1 个标签页|VYRE dapat membuka paling banyak %1 tab
+Adressen är för lång för VYRE|The address is too long for VYRE|地址太长，VYRE 无法打开|Alamatnya terlalu panjang untuk VYRE
+Det är för långt att kopiera|It is too long to copy|内容太长，无法复制|Terlalu panjang untuk disalin
+Det gick inte att dela|It could not be shared|无法分享|Tidak dapat dibagikan
 Fliken togs ut ur mappen|Tab taken out of the folder|标签页已移出文件夹|Tab dikeluarkan dari folder
 %1 flikar togs ut ur mappar|%1 tabs taken out of folders|已将 %1 个标签页移出文件夹|%1 tab dikeluarkan dari folder
 Det som %1 hade sparat är raderat|What %1 had saved has been deleted|%1 保存的内容已删除|Yang disimpan %1 telah dihapus

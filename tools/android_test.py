@@ -15,6 +15,7 @@ removes the app's data and changes settings of the phone, so it refuses everythi
 import argparse
 import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -45,6 +46,9 @@ window_test.PAGES.update({
     "/hemlig": PHONE + "<h1 style='top:20px'>Hemlig</h1><script>console.log('hemlig sida')</script>",
     "/annons": PHONE + "<h1 style='top:20px'>Annons</h1>",
     "/form": PHONE + "<h1 style='top:20px'>Form</h1><input id=q style='top:110px' size=20>",
+    "/klocka": PHONE + "<h1 style='top:20px'>Klocka</h1><script>let n=0;setInterval(()=>document.title='Klocka '+n++,250)</script>",
+    "/kvitto": PHONE + """<h1 style="top:20px">Kvitto</h1><a id=a href="#" style="top:110px"
+onclick="window.open('').document.write('<h1>Betalt</h1>');return false">The receipt</a>""",
 })
 
 
@@ -77,8 +81,8 @@ class Phone:
     def setting(self, space, name, value):
         """Gives back what puts it as it was."""
         before = self.shell(f"settings get {space} {name}").strip()
-        self.shell(f"settings put {space} {name} {value}")
-        return lambda: self.shell(f"settings delete {space} {name}" if before == "null" else f"settings put {space} {name} {before}")
+        self.shell(f"settings put {space} {name} {quoted(str(value))}")
+        return lambda: self.shell(f"settings delete {space} {name}" if before == "null" else f"settings put {space} {name} {quoted(before)}")
 
     def size(self):
         """Width and height as the screen is held now."""
@@ -568,6 +572,137 @@ def check_killed(t):
     t.ok("only the tab on show is loaded", sum("l" in x["letters"] for x in s.tabs) == 1)
 
 
+def ticks(t, when):
+    """The title of /klocka changes as long as the page's own timers run."""
+    was = t.when(lambda s: s.now["title"].startswith("Klocka "), 10)
+    t.ok(f"the page goes on {when}", was and t.when(lambda s: s.now["title"].startswith("Klocka ") and s.now["title"] != was.now["title"], 4),
+         t.state().now["title"])
+
+
+def ended(t):
+    """Android takes the whole process of a VYRE that nobody sees."""
+    t.key("HOME")
+    time.sleep(2)
+    t.mine(f"kill -9 {t.process()}")
+    if not until(lambda: not t.process(), 5):
+        raise Stuck("the process does not end")
+    t.pid = ""
+
+
+def check_rebuilt(t):
+    """Android may build the window again in the middle of everything, and end VYRE when nobody sees it."""
+    link = "-a android.intent.action.VIEW -d " + t.full("/tva")
+    t.fresh("/klocka")
+    number = t.state().now["id"]
+    # What the user chose is an empty VYRE when VYRE is started, and this is not to start it.
+    t.order(("set", "återställ", "av"), ("new", 1))
+    secret = t.when(lambda s: s.is_("private"), 5)
+    if secret:
+        t.go("/klocka").js("document.cookie='spar=hemlig;max-age=9999';localStorage.spar='hemlig'")
+    else:
+        print("     this WebView is too old for private tabs")
+    if t.api >= 31:
+        colours = {"android.theme.customization.system_palette": "B33B15", "android.theme.customization.color_source": "preset"}
+        for what, name, value in (("bold text", "font_weight_adjustment", 300), ("new colours", "theme_customization_overlay_packages", json.dumps(colours))):
+            with t.changed("secure", name, value):
+                time.sleep(2.5)
+                s = t.state()
+                same = t.alive() and s.now["id"] == (secret or s).now["id"] and s.now["state"] == "plain"
+                t.ok(f"the same tab is there with {what}", same, "" if same else str(s))
+                ticks(t, f"with {what}")
+    traces = lambda: t.mine("grep -rl hemlig . 2>/dev/null", ok=True).strip()
+    if secret:
+        t.ok("what the private page saved is on the phone", until(traces, 12, 0.5))
+    t.start(link + " -f 0x10008000")
+    s = t.came("/tva")
+    there = s and t.alive() and len(s.tabs) == 2 and s.tabs[0]["host"]
+    t.ok("a link that starts VYRE over leaves the tabs", there, "" if there else str(t.state()))
+    t.order(("show", number))
+    ticks(t, "after it")
+    if secret:
+        t.ok("the private tab is gone", not t.state().private)
+        t.ok("and what its page saved", until(lambda: not traces(), 15, 0.5), traces()[:300])
+    ended(t)
+    t.start()
+    s = t.state()
+    there = len(s.tabs) == 2 and s.now["state"] != "start"
+    t.ok("the tabs are back when Android has ended VYRE", there, "" if there else str(s))
+    ticks(t, "again")
+    t.key("HOME")
+    time.sleep(2)
+    held = re.findall(r"(?:Stack|RootTask) id=(\d+)|taskId=\d+: (\S+?)/", t.phone.shell("am stack list"))
+    task = next((held[n - 1][0] for n in range(1, len(held)) if held[n][1] == t.app), None)
+    if not task:
+        raise Missing("VYRE is not among the tasks")
+    t.phone.shell(f"am stack remove {task}")
+    t.ok("taken from the list of apps, VYRE ends", until(lambda: not t.process(), 8))
+    t.pid = ""
+    t.start()
+    s = t.state()
+    empty = s.now["state"] == "start" and len(s.tabs) == 1
+    t.ok("and then it starts empty, as the user chose", empty, "" if empty else str(s))
+
+
+def check_waiting(t):
+    """A tab where nothing has come yet is not an unused one."""
+    def look_and_leave(name):
+        t.tap(name)
+        if not until(lambda: any("EditText" in r[1] for r in t.places()), 8, 0.2):
+            raise Missing(f"no field to write in. There is: {t.names()}")
+        time.sleep(0.5)
+        t.key("BACK")
+        until(lambda: not any("EditText" in r[1] for r in t.places()), 8, 0.2)
+        time.sleep(0.5)
+
+    page = t.fresh("/kvitto")
+    t.site.gate.clear()
+    try:
+        t.start("-a android.intent.action.VIEW -d " + t.full("/trog"))
+        t.when(lambda s: len(s.tabs) == 2 and s.is_("loading"), 8)
+        look_and_leave("Address, ")
+        s = t.state()
+        t.ok("a page that takes its time keeps its tab when its address is looked at", len(s.tabs) == 2, "" if len(s.tabs) == 2 else str(s))
+    finally:
+        t.site.gate.set()
+    s = t.came("/trog")
+    t.ok("and comes", s, "" if s else str(t.state()))
+    t.order(("close", t.state().now["id"]))
+    t.came("/kvitto")
+    t.tap_in(page, "#a")
+    s = t.when(lambda s: len(s.tabs) == 2 and s.now["state"] == "blank", 8)
+    t.ok("a page writes in a window of its own", s, "" if s else str(t.state()))
+    look_and_leave("about:blank")
+    s = t.state()
+    t.ok("and the window stays when its address is looked at", len(s.tabs) == 2, "" if len(s.tabs) == 2 else str(s))
+
+
+def check_language(t):
+    """Android has a page of its own where the language of an app is chosen."""
+    if t.api < 33:
+        print("     this Android has no language for each app")
+        return
+    there = lambda: re.search(r"\[(.*?)\]", t.phone.shell(f"cmd locale get-app-locales {t.app} --user 0"))[1]
+
+    def agreed(language):
+        """And stays so: each of the two could answer the other for ever."""
+        # Older versions of Android write "in" for Indonesian.
+        both = lambda: t.state().app["choice"] == language and re.sub("^in", "id", there()).startswith(language)
+        return until(both, 8, 0.3) and not until(lambda: not both(), 2.5, 0.3)
+
+    t.fresh()
+    t.order(("set", "språk", "sv"))
+    t.ok("a language chosen in VYRE is Android's for it too", agreed("sv") and t.seen("Sök med ", 5), there())
+    t.phone.shell(f"cmd locale set-app-locales {t.app} --user 0 --locales id")
+    t.ok("one chosen in Android is VYRE's", agreed("id") and not t.seen("Sök med "), there())
+    t.key("HOME")
+    time.sleep(1)
+    t.phone.shell(f"cmd locale set-app-locales {t.app} --user 0 --locales en")
+    t.start()
+    t.ok("also while VYRE is not seen", agreed("en") and t.seen("Search with ", 5), there())
+    t.order(("set", "språk", "zh"))
+    t.ok("the last choice counts", agreed("zh"), there())
+
+
 def check_shield(t):
     host = f"http://localhost:{t.site.port}/annons"
     other = f"http://vyre.localhost:{t.site.port}/annons"
@@ -655,6 +790,50 @@ def check_outside(t):
         s = t.state()
         wrong = s.now["url"].split(":")[0] not in ("", "http", "https")
         t.ok(f"another app cannot open {bad.split(':')[0]}:", not wrong and t.alive() and t.phone.top() == t.app, s.now["url"][:120])
+
+
+def check_long(t):
+    """Links for signing in can be very long, and a part of one leads somewhere else."""
+    page = t.fresh("/ett")
+    page.js("history.pushState(0,'','#'+'x'.repeat(150000))")
+    s = t.when(lambda s: not s.now["url"], 6)
+    t.ok("a page with an address too long to keep has its name and nothing to copy", s and s.now["host"] == "127.0.0.1" and t.seen("Address, 127.0.0.1", 3), t.names())
+    ended(t)
+    t.start()
+    t.ok("and the next time the page before it opens", t.came("/ett"), t.state().now["url"][:80])
+    link = "/tva#" + "y" * 20000
+    t.start(f"-a android.intent.action.VIEW -d {t.full(link)}")
+    t.ok("a very long link opens whole", t.came(link) and t.site.page("/tva").js("location.hash.length") == 20001, len(t.state().now["url"]))
+    t.tap("Address, ")
+    if not until(lambda: any("EditText" in r[1] for r in t.places()), 8, 0.2):
+        raise Missing(f"no field to write in. There is: {t.names()}")
+    t.key("MOVE_END")
+    t.write("z")
+    t.ok("and can be changed in the field", t.came(link + "z"), len(t.state().now["url"]))
+    ended(t)
+    t.start(f"-a android.intent.action.VIEW -d {t.full('/tre')}")
+    s = t.came("/tre")
+    t.ok("a link to a VYRE that Android has ended opens beside the tabs", s and len(s.tabs) == 3, "" if s and len(s.tabs) == 3 else str(t.state()))
+    t.order(("show", t.state().titled("Tva")["id"]))
+    t.ok("and the long address is still whole", t.came(link + "z"), len(t.state().now["url"]))
+
+
+def check_many(t):
+    """A thousand tabs with long ways back are more than ten million characters."""
+    lines = ["VYRE 2", "aktiv\t0", f"flik\t{t.full('/ett')}\tEtt\t0\t0\t0"]
+    for n in range(1, 1000):
+        way = [f"https://s{n}.example/{k}?" + "x" * 340 for k in range(30)]
+        lines.append("\t".join(["flik", way[29], f"Sida {n}", "0", "0", "29", *way]))
+    t.clean()
+    t.mine("mkdir -p files/VYRE && cat > files/VYRE/flikar.txt", data="\n".join([*lines, "slut\t1000", ""]).encode())
+    t.start()
+    s = t.came("/ett")
+    t.ok("a thousand tabs are all there after a start", s and len(s.tabs) == 1000, len(t.state().tabs))
+    t.tap("Address, ")
+    t.write(t.full("/tva")[7:])
+    came = t.came("/tva")
+    last = until(lambda: (lambda x: x if "/tva" in x else "")(t.mine("head -n 3 files/VYRE/flikar.txt")) and t.mine("tail -n 1 files/VYRE/flikar.txt").strip(), 8)
+    t.ok("and in the file when it is written again", came and last == "slut\t1000", last)
 
 
 def check_windows(t):
@@ -933,8 +1112,9 @@ def check_released(t, apk, times):
 
 
 # ------------------------------------------------------------- All of it
-CHECKS = [check_start, check_address, check_search, check_back, check_tabs, check_reopen, check_folders, check_sleep, check_killed, check_shield, check_private,
-          check_outside, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download, check_keyboard, check_looks]
+CHECKS = [check_start, check_address, check_search, check_back, check_tabs, check_reopen, check_folders, check_sleep, check_killed, check_rebuilt, check_waiting,
+          check_language, check_shield, check_private, check_outside, check_long, check_many, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download,
+          check_keyboard, check_looks]
 SHORT = (check_start, check_address, check_back, check_tabs, check_killed, check_shield, check_rotation)
 
 
