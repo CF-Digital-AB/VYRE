@@ -55,7 +55,14 @@ enum Do {
     Switch(u64)
     Command(u64)
 }
-struct Line { icon:str="", title:str, note:str="", act:Do=.Nothing, on:bool=false }
+struct Line {
+    icon:str=""
+    title:str
+    name:str=""           // the site that %1 in the title stands for
+    note:str=""
+    act:Do=.Nothing
+    on:bool=false
+}
 @derive(Copy, Eq)
 enum Kind { Closed, Menu, Suggest, Find, TabMenu, Toast, Name, Past, Seek }
 struct Panel {

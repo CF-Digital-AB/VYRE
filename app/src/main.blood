@@ -418,7 +418,9 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
             if b.tabs[i].controller!=0 { web_show(c,b.tabs[i].controller,!small && page_shown(b.tabs[i])) }
         }
         if !small { relayout(mut b) }
-        close_menus(mut b)
+        // On Linux the window gets its size after the page has asked for the whole
+        // screen, and what is told about that must stay.
+        if small || b.panel.kind!=.Toast { close_menus(mut b) }
         answer(c,0)
     }
     else if msg==WAKE.to_u64() {
@@ -563,7 +565,7 @@ fn write_state(b:Browser) needs { Sys } {
     let whole=full(b)
     let notice=b.notice.clone()
     let toast_=""
-    if kind==.Toast { for l in b.panel.lines { toast_.push("|"); toast_.push(l.title.replace(" ","_")) } }
+    if kind==.Toast { let room=line_room(b,panel_area(b).w); for l in b.panel.lines { toast_.push("|"); toast_.push(line_text(b,l,room).replace(" ","_")) } }
     out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole toast=$toast_\t$notice\n")
     let f=b.folder.clone()
     let _=write_file("$f\\state.txt",out)
@@ -697,11 +699,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         if i!=b.current { return }
         let on=web_full(c,view)
         set_full(mut b,on,b.window_full,b.game_mode)
-        // A page can draw a whole browser when it has the whole screen.
-        if on {
-            let host=host_of(b.tabs[i].url)
-            toast(mut b,if host.is_empty() {tr(b,"Sidan visas i helskärm. Avsluta med Esc.")} else {fill(tr(b,"%1 visas i helskärm. Avsluta med Esc."),[short_host(host)])},"\u{E774}")
-        }
+        if on { let url=b.tabs[i].url.clone(); tell_full(mut b,url) }
     }
     else if kind==ON_CLOSE { close_tab(mut b,i) }
     else if kind==ON_SOUND {

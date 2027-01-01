@@ -288,6 +288,8 @@ fn on_page_key(mut b:Browser,e:Event) needs { Sys } {
     // Holding a key down must not close one tab after the other.
     let again=com_int(c,e.c,5).to_u32()/1073741824%2==1
     if vk==0x7b || vk==0x50 { return }
+    // A page can ask to have Esc for itself. VYRE has said that it leaves.
+    if vk==0x1b && b.page_full { let _=com(c,e.c,8,[1]); end_page_full(mut b); return }
     if again && (vk==0x57 || vk==0x7a || vk==0x46) { let _=com(c,e.c,8,[1]); return }
     if shortcut(mut b,vk) { let _=com(c,e.c,8,[1]) }
 }

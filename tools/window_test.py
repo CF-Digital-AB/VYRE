@@ -1064,6 +1064,9 @@ def check_full_screen(t):
     # On macOS WebKit shows the page in a window of its own, and VYRE is not told.
     own = t.system == "macos"
     full = (own or t.when(lambda s: s.window["full"], 4)) and until(lambda: fills(t), 5)
+    if not own:
+        said = t.when(lambda s: "127.0.0.1" in s.window["toast"] and "Esc" in s.window["toast"], 2)
+        t.ok("and VYRE says whose page it is and how to leave", said, str(said or t.state()))
     t.ok("a page fills the screen", full and until(lambda: page.js("innerHeight") >= t.desk.screen()[1] - 40, 3), str(page.js("innerHeight")))
     t.shot("full-screen")
     time.sleep(0.5)

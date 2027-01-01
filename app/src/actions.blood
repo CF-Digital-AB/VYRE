@@ -282,10 +282,18 @@ fn close_panel(mut b:Browser) needs { Sys } {
     let _=Sys.show(b.panel_window,0)
     redraw_bar(b)
 }
-fn toast(mut b:Browser,s:str,icon:str="\u{E7FC}") needs { Sys } {
-    b.panel=Panel { kind:.Toast, lines:[Line { icon:icon.clone(), title:s.clone() }] }
+fn toast(mut b:Browser,s:str) needs { Sys } { show_toast(mut b,[Line { icon:"\u{E7FC}", title:s.clone() }]) }
+fn show_toast(mut b:Browser,move lines:Vec<Line>) needs { Sys } {
+    b.panel=Panel { kind:.Toast, lines }
     show_panel(b)
     let _=Sys.timer(b.hwnd,3,3500,0)
+}
+// A page can draw a whole browser when it has the whole screen. So this says
+// whose page it is, and how to leave on a line that the name cannot push away.
+fn tell_full(mut b:Browser,url:str) needs { Sys } {
+    let name=short_host(host_of(url))
+    let what=if name.is_empty() {tr(b,"Sidan visas i helskärm")} else {tr(b,"%1 visas i helskärm")}
+    show_toast(mut b,[Line { icon:"\u{E774}", title:what, name, on:true },Line { title:tr(b,"Avsluta med Esc."), on:true }])
 }
 fn move_pick(mut b:Browser,by:i64) needs { Sys } {
     let n=b.panel.lines.len().to_i64()
@@ -648,6 +656,11 @@ fn set_full(mut b:Browser,page:bool,window:bool,game:bool) needs { Sys } {
     }
     relayout(mut b)
     focus_page(b)
+}
+// Only the page leaves. The window stays as it was before.
+fn end_page_full(mut b:Browser) needs { Sys } {
+    if b.tabs[b.current].view!=0 { run_script(b,b.current,"document.exitFullscreen&&document.exitFullscreen()") }
+    set_full(mut b,false,b.window_full,b.game_mode)
 }
 fn leave_full(mut b:Browser) needs { Sys } {
     if b.page_full && b.tabs[b.current].view!=0 { run_script(b,b.current,"document.exitFullscreen&&document.exitFullscreen()") }
