@@ -895,6 +895,9 @@ fn permission_kind(ask:u64) -> i32 needs { Sys } {
     if name=="WebKitUserMediaPermissionRequest" { return if Sys.web_wish_screen(wish)!=0 {2} else {1} }
     if name=="WebKitGeolocationPermissionRequest" {3} else if name=="WebKitNotificationPermissionRequest" {4} else if name=="WebKitMediaKeySystemPermissionRequest" {5} else {0}
 }
+// WebKitGTK does not tell which part of the page asks. Another site inside it
+// can only ask when the page itself has passed the right on.
+fn permission_from(_ask:u64) -> str { "" }
 fn permission_answer(ask:u64,yes:bool) needs { Sys } {
     let wish=get64(ask)
     let view=get64(ask+8)

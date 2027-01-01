@@ -281,6 +281,14 @@ fn system_key(mut b:Browser,e:Event) -> bool needs { Sys } {
 // page is not shown, or its address is not that of a site. The whole name of the
 // host, since the last part of it can belong to many.
 fn asking(b:Browser,i:u64) -> str { if i!=b.current || !b.tabs[i].shown || own_page(b.tabs[i].url) {""} else {host_of(b.tabs[i].url)} }
+// The words of the question. `from` is the host of the part of the page that
+// asks, "?" when that part has none, or "" when the engine does not tell. Another
+// site inside the page must not get a yes that was meant for the page itself.
+fn wish_text(b:Browser,host:str,from:str,thing:str) -> str {
+    if from=="?" { return fill(tr(b,"Vill du låta en okänd sida använda %1? Den är inbäddad på %2."),[thing.clone(),host.clone()]) }
+    if !from.is_empty() && from!=host { return fill(tr(b,"Vill du låta %1 använda %2? Innehållet är inbäddat på %3."),[from.clone(),thing.clone(),host.clone()]) }
+    fill(tr(b,"Vill du låta %1 använda %2?"),[host.clone(),thing.clone()])
+}
 // Asks before a page may use the camera and the like, or save many files.
 fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
     let c=b.core
@@ -299,7 +307,7 @@ fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
     let what=permission_kind(e.c)
     let thing=if what==1 {"kameran eller mikrofonen"} else if what==2 {"skärmen"} else if what==3 {"din plats"} else if what==4 {"aviseringar"} else if what==5 {"skyddad uppspelning"} else {""}
     if thing.is_empty() || deed_denied(deeds,what) { asks=false }
-    let yes=asks && sure(b,fill(tr(b,"Vill du låta %1 använda %2?"),[host,tr(b,thing)]),"VYRE")
+    let yes=asks && sure(b,wish_text(b,host,permission_from(e.c),tr(b,thing)),"VYRE")
     // Without a question nobody has said no.
     if asks && !yes { deed_deny(deeds,what) }
     permission_answer(e.c,yes)

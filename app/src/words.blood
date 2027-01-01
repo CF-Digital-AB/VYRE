@@ -170,6 +170,8 @@ Används i adressfältet och på startsidan|Used in the address bar and on the s
 Tema|Theme|主题|Tema
 Som systemet|Match system|跟随系统|Ikuti sistem
 Vill du låta %1 använda %2?|Do you want to let %1 use %2?|要允许 %1 使用%2吗？|Izinkan %1 menggunakan %2?
+Vill du låta %1 använda %2? Innehållet är inbäddat på %3.|Do you want to let %1 use %2? It is embedded on %3.|要允许 %1 使用%2吗？该内容嵌入在 %3 中。|Izinkan %1 menggunakan %2? Kontennya disematkan di %3.
+Vill du låta en okänd sida använda %1? Den är inbäddad på %2.|Do you want to let an unknown page use %1? It is embedded on %2.|要允许一个未知页面使用%1吗？它嵌入在 %2 中。|Izinkan halaman tak dikenal menggunakan %1? Halaman itu disematkan di %2.
 Vill du låta %1 spara fler filer?|Do you want to let %1 save more files?|要允许 %1 保存更多文件吗？|Izinkan %1 menyimpan lebih banyak file?
 kameran eller mikrofonen|the camera or microphone|摄像头或麦克风|kamera atau mikrofon
 skärmen|the screen|屏幕|layar

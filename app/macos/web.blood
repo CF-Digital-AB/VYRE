@@ -944,27 +944,37 @@ pub fn vyre_page_opens(_o:u64,_s:u64,view:u64,form:u64,action:u64,_features:u64)
 const PERMIT_DECIDE: u64 = 0
 const PERMIT_KIND: u64 = 8
 const PERMIT_SAID: u64 = 12
+const PERMIT_FRAME: u64 = 16
 fn permission_kind(ask:u64) -> i32 needs { Sys } { if ask==0 {0} else {get32(ask+PERMIT_KIND)} }
+// The origin that WebKit sends along is that of the whole page. The frame knows
+// who asks. A frame without a name of its own, such as a sandboxed one, is "?".
+fn permission_from(ask:u64) -> str needs { Sys } {
+    let frame=if ask==0 {0} else {get64(ask+PERMIT_FRAME)}
+    if frame==0 { return "?" }
+    let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
+    if host.is_empty() && !win_yes(frame,"isMainFrame") {"?"} else {host}
+}
 fn permission_answer(ask:u64,yes:bool) needs { Sys } {
     if ask==0 || get32(ask+PERMIT_SAID)!=0 { return }
     put32(ask+PERMIT_SAID,1)
     web_answer(get64(ask+PERMIT_DECIDE),if yes {1} else {2})
 }
-fn web_permit(view:u64,kind:i32,decide:u64) needs { Sys } {
+fn web_permit(view:u64,kind:i32,frame:u64,decide:u64) needs { Sys } {
     let c=root()
     let tab=tab_with(c,view)
     if tab==0 || web_deaf(c) { web_answer(decide,2); return }
-    let ask=raw_new(16)
+    let ask=raw_new(24)
     put64(ask+PERMIT_DECIDE,decide)
+    put64(ask+PERMIT_FRAME,frame)
     put32(ask+PERMIT_KIND,kind)
     let _=web_event(c,ON_PERMISSION,tab,ask)
     permission_answer(ask,false)
     raw_drop(ask)
 }
 @c_fn("vyre_page_camera")
-pub fn vyre_page_camera(_o:u64,_s:u64,view:u64,_origin:u64,_frame:u64,_kind:u64,decide:u64) { provide { Sys } { web_permit(view,1,decide) } }
+pub fn vyre_page_camera(_o:u64,_s:u64,view:u64,_origin:u64,frame:u64,_kind:u64,decide:u64) { provide { Sys } { web_permit(view,1,frame,decide) } }
 @c_fn("vyre_page_where")
-pub fn vyre_page_where(_o:u64,_s:u64,view:u64,_origin:u64,_frame:u64,decide:u64) { provide { Sys } { web_permit(view,3,decide) } }
+pub fn vyre_page_where(_o:u64,_s:u64,view:u64,_origin:u64,frame:u64,decide:u64) { provide { Sys } { web_permit(view,3,frame,decide) } }
 @c_fn("vyre_page_nowhere")
 pub fn vyre_page_nowhere(_o:u64,_s:u64,_view:u64,_origin:u64,_frame:u64,decide:u64) { provide { Sys } { web_answer(decide,2) } }
 
