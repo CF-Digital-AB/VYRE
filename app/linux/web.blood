@@ -23,7 +23,6 @@ const W_BOX: u64 = 808        // the sandbox: 0 not tried, 1 on, 2 does not work
 const W_PRIVATE: u64 = 812
 
 const V_TAB: u64 = 0
-const V_WAITS: u64 = 8        // a load has begun but nothing has arrived
 const V_FAILED: u64 = 12
 const V_ERROR: u64 = 16       // 1 the error page is asked for, 2 it is loading
 const V_OURS: u64 = 20        // VYRE asked for the address, not the page
@@ -34,7 +33,8 @@ const V_CALL: u64 = 36        // may use the camera or the microphone
 const V_MENU: u64 = 40        // when its menu was closed
 const V_SPOT: u64 = 48        // place and size, four numbers
 const V_KEY: u64 = 64         // the time of the last key that it got
-const V_DEEDS: u64 = 72       // see deeds.blood
+const V_WAY: u64 = 72         // see way.blood
+const V_DEEDS: u64 = 88       // see deeds.blood
 
 // ------------------------------------------------------------- Helpers
 fn web_on(o:u64,signal:str,f:u64,data:u64) needs { Sys } {
@@ -337,6 +337,7 @@ pub fn vyre_web_free(p:u64) { provide { Sys } { raw_drop(p) } }
 @c_fn("vyre_web_block_free")
 pub fn vyre_web_block_free(p:u64) {
     provide { Sys } {
+        way_end(p+V_WAY)
         deed_end(p+V_DEEDS)
         raw_drop(p)
     }
@@ -356,6 +357,7 @@ fn web_attach(b:Browser,i:u64) needs { Sys } {
     web_on(view,"load-changed",Sys.web_load_entry().raw(),block)
     web_on(view,"load-failed",Sys.web_broke_entry().raw(),block)
     web_on(view,"notify::uri",Sys.web_url_entry().raw(),block)
+    web_on(view,"notify::is-loading",Sys.web_url_entry().raw(),block)
     web_on(view,"notify::title",Sys.web_title_entry().raw(),block)
     web_on(view,"notify::favicon",Sys.web_icon_entry().raw(),block)
     web_on(view,"notify::is-playing-audio",Sys.web_sound_entry().raw(),block)
@@ -472,15 +474,29 @@ pub fn vyre_web_end(view:u64) -> i32 { provide { Sys } { web_end(view); 0 } }
 fn web_go(_c:u64,view:u64,url:str) needs { Sys } {
     let block=web_block(view)
     if block!=0 { put32(block+V_OURS,1); put32(block+V_ERROR,0); deed_go(block+V_DEEDS) }
+    way_ask(way_of(view))
     let p=raw_text(url)
     Sys.web_load(view,p)
     raw_drop(p)
 }
-fn web_url(_c:u64,view:u64) -> str needs { Sys } { text_at(Sys.web_url_of(view)) }
+// Where the page is, and not where it is going.
+fn web_url(_c:u64,view:u64) -> str needs { Sys } { way_here(way_of(view)) }
+fn way_of(view:u64) -> u64 needs { Sys } {
+    let block=web_block(view)
+    if block==0 {0} else {block+V_WAY}
+}
 fn web_title(_c:u64,view:u64) -> str needs { Sys } { text_at(Sys.web_title_of(view)) }
 fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { (if back {Sys.web_can_back(view)} else {Sys.web_can_forward(view)})!=0 }
-fn web_step(c:u64,view:u64,back:bool) needs { Sys } { deed_go(deeds_of(c,view)); if back { Sys.web_go_back(view) } else { Sys.web_go_forward(view) } }
-fn web_reload(c:u64,view:u64) needs { Sys } { deed_go(deeds_of(c,view)); Sys.web_load_again(view) }
+fn web_step(c:u64,view:u64,back:bool) needs { Sys } {
+    deed_go(deeds_of(c,view))
+    way_ask(way_of(view))
+    if back { Sys.web_go_back(view) } else { Sys.web_go_forward(view) }
+}
+fn web_reload(c:u64,view:u64) needs { Sys } {
+    deed_go(deeds_of(c,view))
+    way_ask(way_of(view))
+    Sys.web_load_again(view)
+}
 fn web_stop(_c:u64,view:u64) needs { Sys } { Sys.web_load_stop(view) }
 fn web_full(_c:u64,view:u64) -> bool needs { Sys } { let block=web_block(view); block!=0 && get32(block+V_FULL)!=0 }
 fn web_sounds(_c:u64,view:u64) -> bool needs { Sys } { Sys.web_plays(view)!=0 }
@@ -602,29 +618,37 @@ pub fn vyre_web_load(view:u64,step_:i32,block:u64) { provide { Sys } { web_loads
 fn web_loads(view:u64,step_:i32,block:u64) needs { Sys } {
     let error=get32(block+V_ERROR)
     if step_==0 {
-        put32(block+V_WAITS,1)
+        way_start(block+V_WAY)
         put32(block+V_FAILED,0)
         // The error page is a load of its own, but not one to tell about.
         put32(block+V_ERROR,if error==1 {2} else {0})
         if error!=1 { web_tells(block,ON_START) }
     } else if step_==2 {
-        put32(block+V_WAITS,0)
+        // The error page is made from text, and has the address that failed.
+        let from=if error==2 {0} else {Sys.web_resource_of(view)}
+        way_arrive(block+V_WAY,text_at(Sys.web_url_of(view)),if from==0 {""} else {text_at(Sys.web_resource_url(from))})
         put32(block+V_OURS,0)
         put32(block+V_CALL,0)
         // An error page comes instead of the page that was there, and asks nothing.
         if error!=2 { deed_come(block+V_DEEDS) } else { deed_turn(block+V_DEEDS) }
-        web_tells(block,ON_ADDRESS)
+        web_tells_way(block)
         web_tells(block,ON_HISTORY)
         if error==2 { web_tells(block,ON_LOADED,2) }
     } else if step_==3 {
-        put32(block+V_WAITS,0)
+        way_stop(block+V_WAY)
         put32(block+V_OURS,0)
         if error==2 { put32(block+V_ERROR,0); return }
         let failed=get32(block+V_FAILED)!=0
         // The address goes back to that of the page that is still there.
-        if failed && error==0 && Sys.text_length(Sys.web_url_of(view))>0 { web_tells(block,ON_ADDRESS) }
+        if failed && error==0 { web_tells_way(block) }
         web_tells(block,ON_LOADED,if !failed && web_status(view)<400 {1} else {0})
     }
+}
+// The address goes with the event, which may have to wait. What comes after it
+// in the line is then about the page that had that address.
+fn web_tells_way(block:u64) needs { Sys } {
+    let url=way_here(block+V_WAY)
+    if !url.is_empty() { let _=web_event(root(),ON_ADDRESS,get64(block+V_TAB),0,0,raw_text(url)) }
 }
 fn web_status(view:u64) -> u32 needs { Sys } {
     let from=Sys.web_resource_of(view)
@@ -653,13 +677,15 @@ fn web_breaks(view:u64,url:u64,error:u64,block:u64) -> bool needs { Sys } {
     let why=web_escape(text_at(get64(error+8)))
     let page=raw_text("<!doctype html><meta charset=utf-8><meta name=color-scheme content='light dark'><title>$title</title>$WEB_ERROR<h1>$title</h1><p>$why</p>")
     put32(block+V_ERROR,1)
+    way_ask(block+V_WAY)
     Sys.web_load_text(view,page,url,0)
     raw_drop(page)
     true
 }
+// The address, or whether something is loading, is another than before.
 @c_fn("vyre_web_url")
 pub fn vyre_web_url(view:u64,_what:u64,block:u64) {
-    provide { Sys } { if get32(block+V_WAITS)==0 && Sys.text_length(Sys.web_url_of(view))>0 { web_tells(block,ON_ADDRESS) } }
+    provide { Sys } { if way_move(block+V_WAY,text_at(Sys.web_url_of(view)),Sys.web_loads_now(view)!=0) { web_tells_way(block) } }
 }
 @c_fn("vyre_web_title")
 pub fn vyre_web_title(_view:u64,_what:u64,block:u64) { provide { Sys } { web_tells(block,ON_TITLE) } }
@@ -787,7 +813,7 @@ fn web_may_open(view:u64,url:str,kind:i32,block:u64) -> bool needs { Sys } {
     for good in ["http","https","about","blob","data","webkit-pdfjs-viewer"] { if scheme==good { return true } }
     // Back, forward and reload only lead to what was allowed before.
     if get32(block+V_OURS)!=0 || kind==2 || kind==3 { return true }
-    scheme=="file" && text_at(Sys.web_url_of(view)).starts_with("file:")
+    scheme=="file" && way_here(block+V_WAY).starts_with("file:")
 }
 // A page that is written in its own address can pretend to be any site. WebKit
 // stops links to them, but not when VYRE opens the address in a new tab.

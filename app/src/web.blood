@@ -171,6 +171,7 @@ fn shut_view(c:u64,controller:u64) needs { Sys } {
 }
 fn web_go(c:u64,view:u64,url:str) needs { Sys } { let _=com_write(c,view,5,url) }
 fn web_url(c:u64,view:u64) -> str needs { Sys } { com_read(c,view,4) }
+fn web_arrived(c:u64,view:u64,_e:Event) -> str needs { Sys } { web_url(c,view) }
 fn web_title(c:u64,view:u64) -> str needs { Sys } { com_read(c,view,48) }
 fn web_can(c:u64,view:u64,back:bool) -> bool needs { Sys } { com_int(c,view,if back {38} else {39})!=0 }
 fn web_step(c:u64,view:u64,back:bool) needs { Sys } { let _=com(c,view,if back {40} else {41},[]) }

@@ -118,6 +118,9 @@ fn web_event(c:u64,kind:u64,tab:u64,what:u64=0,more:u64=0,held:u64=0) -> bool ne
     report(c,Event { source:FROM_WEB, a:kind+tab*256, b:more, c:what, d:0, held })
 }
 
+// The address of the page that has arrived, as it was when the event was sent.
+fn web_arrived(_c:u64,_view:u64,e:Event) -> str needs { Sys } { text_at(e.held) }
+
 fn run(mut b:Browser) needs { Sys } {
     let c=b.core
     if b.testing {

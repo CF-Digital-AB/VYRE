@@ -490,8 +490,12 @@ fn web_go(c:u64,view:u64,url:str) needs { Sys } {
     let _=win_call(view,"loadRequest:",win_call(win_class("NSURLRequest"),"requestWithURL:",to))
 }
 // Where the page is. While it is leaving, "URL" is already the next address,
-// and a page could show its own content under it.
-fn web_url(_c:u64,view:u64) -> str needs { Sys } { web_link(win_call(view,if web_knows(view,"_committedURL") {"_committedURL"} else {"URL"})) }
+// and a page could show its own content under it. Should the first be missing
+// one day, the page has no name until everything has come.
+fn web_url(_c:u64,view:u64) -> str needs { Sys } {
+    if web_knows(view,"_committedURL") { return web_link(win_call(view,"_committedURL")) }
+    if win_yes(view,"isLoading") {"about:blank"} else {web_link(win_call(view,"URL"))}
+}
 fn web_title(_c:u64,view:u64) -> str needs { Sys } { win_text(win_call(view,"title")) }
 fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { win_yes(view,if back {"canGoBack"} else {"canGoForward"}) }
 fn web_step(c:u64,view:u64,back:bool) needs { Sys } {
@@ -726,7 +730,9 @@ fn web_told(c:u64,view:u64,always:bool) needs { Sys } {
     if url.is_empty() || !always && url==text_at(get64(page+PAGE_TOLD)) { return }
     keep_text(page+PAGE_TOLD,url)
     let tab=get64(page+PAGE_TAB)
-    let _=web_event(c,ON_ADDRESS,tab)
+    // The address goes with the event, which may have to wait. What comes after
+    // it in the line is then about the page that had that address.
+    let _=web_event(c,ON_ADDRESS,tab,0,0,raw_text(url))
     let _=web_event(c,ON_HISTORY,tab)
 }
 @c_fn("vyre_page_arrived")
@@ -749,6 +755,7 @@ pub fn vyre_page_loaded(_o:u64,_s:u64,view:u64,_go:u64) {
         let page=page_with(c,view)
         if page==0 || get32(page+PAGE_WRONG)!=0 { return }
         let tab=get64(page+PAGE_TAB)
+        web_told(c,view,false)
         let _=web_event(c,ON_LOADED,tab)
         let _=web_event(c,ON_ICON,tab)
     }

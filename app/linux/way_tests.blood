@@ -1,0 +1,275 @@
+namespace vyre
+
+// WebKitGTK, as far as an address goes. Written after PageLoadState.cpp,
+// WebPageProxy.cpp and WebKitWebView.cpp in version 2.52. `told` is the answer
+// of webkit_web_view_get_uri.
+struct Engine { asked:str="", coming:str="", url:str="", step:i32=0, shut:bool=false, told:str="", loads:bool=false, file:str="" }
+
+fn wk_page() -> u64 needs { Sys } { raw_new(WAY_SIZE) }
+// What the signals about the address and about loading lead to.
+fn wk_tells(mut e:Engine,p:u64) needs { Sys } {
+    let now=if !e.asked.is_empty() {e.asked.clone()} else if e.step==1 {e.coming.clone()} else {e.url.clone()}
+    let loads=!e.asked.is_empty() || e.step!=0
+    let news=loads!=e.loads
+    e.loads=loads
+    if !e.shut && now!=e.told { e.told=now; news=true }
+    if news { let _=way_move(p,e.told,e.loads) }
+}
+// VYRE asks. A page can make WebKit do the same when it goes back.
+fn wk_asks(mut e:Engine,p:u64,url:str,own:bool) needs { Sys } {
+    if own { way_ask(p) }
+    e.asked=url.clone()
+    wk_tells(mut e,p)
+}
+fn wk_begins(mut e:Engine,p:u64,url:str) needs { Sys } {
+    e.shut=true
+    // The end of a load that this one takes over from.
+    if e.step!=0 { way_stop(p) }
+    e.step=1
+    e.coming=url.clone()
+    e.asked=""
+    wk_tells(mut e,p)
+    e.file=""
+    e.shut=false
+    way_start(p)
+}
+fn wk_sends(mut e:Engine,p:u64,url:str) needs { Sys } {
+    e.file=url.clone()
+    if e.coming!=url { e.coming=url.clone(); wk_tells(mut e,p) }
+}
+fn wk_arrives(mut e:Engine,p:u64) needs { Sys } {
+    e.step=2
+    e.url=e.coming.clone()
+    wk_tells(mut e,p)
+    e.told=if e.asked.is_empty() {e.url.clone()} else {e.asked.clone()}
+    way_arrive(p,e.told,e.file)
+}
+fn wk_ends(mut e:Engine,p:u64) needs { Sys } {
+    e.step=0
+    e.coming=""
+    wk_tells(mut e,p)
+    way_stop(p)
+}
+fn wk_inside(mut e:Engine,p:u64,url:str) needs { Sys } {
+    e.url=url.clone()
+    e.asked=""
+    wk_tells(mut e,p)
+}
+fn wk_opens(mut e:Engine,p:u64,url:str) needs { Sys } {
+    wk_asks(mut e,p,url,true)
+    wk_begins(mut e,p,url)
+    wk_sends(mut e,p,url)
+    wk_arrives(mut e,p)
+    wk_ends(mut e,p)
+}
+
+test "a typed address is that of the page when the page is there" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        assert way_here(p)=="https://a.se/"
+        wk_asks(mut e,p,"https://b.se/",true)
+        assert e.told=="https://b.se/" && way_here(p)=="https://a.se/"
+        wk_begins(mut e,p,"https://b.se/")
+        assert way_here(p)=="https://a.se/"
+        wk_sends(mut e,p,"https://b.se/")
+        assert way_here(p)=="https://a.se/"
+        wk_arrives(mut e,p)
+        assert way_here(p)=="https://b.se/"
+        wk_ends(mut e,p)
+        assert way_here(p)=="https://b.se/"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "a link and where it leads on to count when the page is there" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        wk_begins(mut e,p,"https://b.se/")
+        wk_sends(mut e,p,"https://b.se/")
+        wk_sends(mut e,p,"https://c.se/in")
+        assert e.told=="https://c.se/in" && way_here(p)=="https://a.se/"
+        wk_arrives(mut e,p)
+        assert way_here(p)=="https://c.se/in"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "the way back counts when the page is there, and has no file when it is kept as it was" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        wk_opens(mut e,p,"https://b.se/")
+        wk_asks(mut e,p,"https://a.se/",true)
+        assert way_here(p)=="https://b.se/"
+        wk_begins(mut e,p,"https://a.se/")
+        assert way_here(p)=="https://b.se/"
+        wk_arrives(mut e,p)
+        assert way_here(p)=="https://a.se/"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "an address that changes inside a page counts at once" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        wk_inside(mut e,p,"https://a.se/two")
+        assert way_here(p)=="https://a.se/two"
+        wk_inside(mut e,p,"https://a.se/two#part")
+        assert way_here(p)=="https://a.se/two#part"
+        // Before everything in the page has come.
+        wk_begins(mut e,p,"https://a.se/three")
+        wk_sends(mut e,p,"https://a.se/three")
+        wk_arrives(mut e,p)
+        wk_inside(mut e,p,"https://a.se/four")
+        assert e.loads && way_here(p)=="https://a.se/four"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+// WebKit begins nothing then, and the address is the one that it told already.
+test "a typed part of the same page, or the way back to it, is not forgotten" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        wk_asks(mut e,p,"https://a.se/#part",true)
+        assert way_here(p)=="https://a.se/"
+        wk_inside(mut e,p,"https://a.se/#part")
+        assert way_here(p)=="https://a.se/#part"
+        wk_asks(mut e,p,"https://a.se/",true)
+        wk_inside(mut e,p,"https://a.se/")
+        assert way_here(p)=="https://a.se/"
+        assert get32(p+WAY_ASKED)==0
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "a load that is stopped leaves the address as it was" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        wk_asks(mut e,p,"https://b.se/",true)
+        e.asked=""
+        wk_tells(mut e,p)
+        assert way_here(p)=="https://a.se/"
+        wk_asks(mut e,p,"https://b.se/",true)
+        wk_begins(mut e,p,"https://b.se/")
+        wk_ends(mut e,p)
+        assert e.told=="https://a.se/" && way_here(p)=="https://a.se/"
+        // The page moved while the other one was on its way.
+        wk_begins(mut e,p,"https://b.se/")
+        wk_inside(mut e,p,"https://a.se/two")
+        assert way_here(p)=="https://a.se/"
+        wk_ends(mut e,p)
+        assert way_here(p)=="https://a.se/two"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "the page about an error has the address that did not work" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_opens(mut e,p,"https://a.se/")
+        wk_begins(mut e,p,"https://gone.se/")
+        wk_ends(mut e,p)
+        wk_asks(mut e,p,"https://gone.se/",true)
+        assert way_here(p)=="https://a.se/"
+        wk_begins(mut e,p,"https://gone.se/")
+        wk_arrives(mut e,p)
+        assert way_here(p)=="https://gone.se/"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "a window that a page opened has no address until something is there" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_begins(mut e,p,"https://b.se/")
+        assert way_here(p)==""
+        wk_ends(mut e,p)
+        assert way_here(p)==""
+        // The page that opened it writes in it. It then has that address.
+        wk_inside(mut e,p,"https://a.se/")
+        assert way_here(p)=="https://a.se/"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+// Asked for between the first and the last sign of an older page.
+test "a page never gets the address of the one that was asked for after it" {
+    provide { Sys } {
+        for own in [true,false] {
+            let p=wk_page()
+            let e=Engine {}
+            wk_opens(mut e,p,"https://a.se/")
+            wk_begins(mut e,p,"https://evil.se/")
+            wk_sends(mut e,p,"https://evil.se/")
+            wk_asks(mut e,p,"https://bank.se/",own)
+            wk_arrives(mut e,p)
+            assert e.told=="https://bank.se/"
+            assert way_here(p)==NOWHERE
+            wk_inside(mut e,p,"https://evil.se/two")
+            assert way_here(p)==NOWHERE
+            wk_ends(mut e,p)
+            assert way_here(p)=="https://evil.se/two"
+            way_end(p)
+            raw_drop(p)
+        }
+    }
+}
+test "nor when it is taken back as it was, or when the next one has sent something" {
+    provide { Sys } {
+        for sent in [false,true] {
+            let p=wk_page()
+            let e=Engine {}
+            wk_opens(mut e,p,"https://a.se/")
+            wk_begins(mut e,p,"https://evil.se/")
+            wk_asks(mut e,p,"https://bank.se/",true)
+            if sent { e.file="https://bank.se/" }
+            wk_arrives(mut e,p)
+            assert way_here(p)==NOWHERE
+            way_end(p)
+            raw_drop(p)
+        }
+    }
+}
+test "the next page makes an unknown address known" {
+    provide { Sys } {
+        let p=wk_page()
+        let e=Engine {}
+        wk_begins(mut e,p,"https://evil.se/")
+        wk_sends(mut e,p,"https://evil.se/")
+        wk_asks(mut e,p,"https://bank.se/",true)
+        wk_arrives(mut e,p)
+        assert way_here(p)==NOWHERE
+        wk_begins(mut e,p,"https://bank.se/")
+        wk_sends(mut e,p,"https://bank.se/")
+        assert way_here(p)==NOWHERE
+        wk_arrives(mut e,p)
+        assert way_here(p)=="https://bank.se/"
+        way_end(p)
+        raw_drop(p)
+    }
+}
+test "two addresses have the same root when a page can go between them by itself" {
+    assert way_root("https://a.se/x?y#z")=="https://a.se"
+    assert way_root("https://a.se?x")=="https://a.se"
+    assert way_root("https://a.se#x/y")=="https://a.se"
+    assert way_root("http://a.se:8080/")=="http://a.se:8080"
+    assert way_root("http://[::1]:8080/")=="http://[::1]:8080"
+    assert way_root("https://a.se.evil.se/")!=way_root("https://a.se/")
+    assert way_root("https://a.se/")!=way_root("http://a.se/")
+    assert way_root("file:///home/a/b.html")=="file://"
+    assert way_root("about:blank#x")=="about:blank"
+    assert way_root("")==""
+}

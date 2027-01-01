@@ -389,6 +389,7 @@ extern service Sys {
     fn web_title_of(v:u64) -> u64 = "webkit_web_view_get_title";
     fn web_icon_of(v:u64) -> u64 = "webkit_web_view_get_favicon";
     fn web_resource_of(v:u64) -> u64 = "webkit_web_view_get_main_resource";
+    fn web_resource_url(r:u64) -> u64 = "webkit_web_resource_get_uri";
     fn web_resource_answer(r:u64) -> u64 = "webkit_web_resource_get_response";
     fn web_can_back(v:u64) -> i32 = "webkit_web_view_can_go_back";
     fn web_can_forward(v:u64) -> i32 = "webkit_web_view_can_go_forward";
@@ -396,6 +397,7 @@ extern service Sys {
     fn web_go_forward(v:u64) = "webkit_web_view_go_forward";
     fn web_load_again(v:u64) = "webkit_web_view_reload";
     fn web_load_stop(v:u64) = "webkit_web_view_stop_loading";
+    fn web_loads_now(v:u64) -> i32 = "webkit_web_view_is_loading";
     fn web_plays(v:u64) -> i32 = "webkit_web_view_is_playing_audio";
     fn web_quiet(v:u64,on:i32) = "webkit_web_view_set_is_muted";
     fn web_zoom_of(v:u64) -> f64 = "webkit_web_view_get_zoom_level";

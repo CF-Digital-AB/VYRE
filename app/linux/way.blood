@@ -1,0 +1,64 @@
+namespace vyre
+
+// Which address a page has on Linux. WebKitGTK has one address for a page. That
+// is the next one as soon as somebody asks for it, while the old page is still
+// there. VYRE shows an address, and names it in a question, only when its page
+// has arrived. These rules say when that is. They know nothing but what WebKit
+// tells, so that the tests can play every order that it tells it in.
+const WAY_HERE: u64 = 0       // the address that has arrived
+const WAY_ASKED: u64 = 8      // VYRE has asked for a page, and WebKit has not begun with it
+const WAY_WAITS: u64 = 12     // a page is on its way
+const WAY_SIZE: u64 = 16
+
+// For a page that is there, but whose address WebKit does not tell for certain.
+// It has no name, no lock and no right to ask the user for anything.
+const NOWHERE: str = "about:blank"
+
+fn way_here(p:u64) -> str needs { Sys } { if p==0 {""} else {text_at(get64(p+WAY_HERE))} }
+fn way_end(p:u64) needs { Sys } { raw_drop(get64(p+WAY_HERE)); put64(p+WAY_HERE,0) }
+fn way_set(p:u64,url:str) needs { Sys } { way_end(p); put64(p+WAY_HERE,raw_text(url)) }
+
+// Scheme, host and port. Inside a page the address can change without a new
+// page, but never past these.
+fn way_root(url:str) -> str {
+    let b:[u8]=url
+    let from=url.find("://") ?? b.len()
+    let end=b.len()
+    for i in 0..b.len() {
+        if b[i]==35 || i>=from+3 && (b[i]==47 || b[i]==63) { end=i; break }
+    }
+    cut(url,0,end)
+}
+
+// VYRE asks for an address, a step or the same page again.
+fn way_ask(p:u64) needs { Sys } { if p!=0 { put32(p+WAY_ASKED,1) } }
+// WebKit has begun with a page. What was asked for before that is forgotten.
+fn way_start(p:u64) needs { Sys } {
+    put32(p+WAY_ASKED,0)
+    put32(p+WAY_WAITS,1)
+}
+// It came to nothing, or the page is complete.
+fn way_stop(p:u64) needs { Sys } { put32(p+WAY_WAITS,0) }
+// A page has arrived. `url` is the address that WebKit tells. Somebody can have
+// asked for another page in the meantime, and then it is that one. VYRE knows
+// when it has asked itself. A page can ask too, and then the address is another
+// one than that of `file`, which is what the page was made from. WebKit tells of
+// the file before the page that it became. A page that is taken back as it was
+// has no file.
+fn way_arrive(p:u64,url:str,file:str) needs { Sys } {
+    let sure_=get32(p+WAY_ASKED)==0 && (file.is_empty() || way_root(file)==way_root(url))
+    put32(p+WAY_WAITS,0)
+    way_set(p,if sure_ && !url.is_empty() {url} else {NOWHERE})
+}
+// The address has changed, or the page has begun or ended to load. When nothing
+// is loading, nobody is waiting for another page either. Until then the change
+// is believed when it stays within the site and nothing else is on its way. True
+// when the page has another address than before.
+fn way_move(p:u64,url:str,loads:bool) -> bool needs { Sys } {
+    if !loads { put32(p+WAY_ASKED,0) }
+    let here=way_here(p)
+    if url.is_empty() || url==here { return false }
+    if loads && (get32(p+WAY_ASKED)!=0 || get32(p+WAY_WAITS)!=0 || way_root(url)!=way_root(here)) { return false }
+    way_set(p,url)
+    true
+}

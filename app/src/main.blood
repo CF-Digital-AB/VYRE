@@ -638,7 +638,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_ADDRESS {
-        let url=web_url(c,view)
+        let url=web_arrived(c,view,e)
         // Before the first page the engine shows an empty one.
         if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
