@@ -9,10 +9,12 @@ def ok(name, v, note=''):
     if v: good += 1
     else: bad += 1
 
+served = []  # sidorna som servern har lämnat ut
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         script = self.path.endswith('.js'); body = b'window.hit=1' if script else f'<title>{self.headers["Host"]}</title>'.encode()
         self.send_response(200); self.send_header('Content-Type', 'text/javascript' if script else 'text/html'); self.send_header('Cache-Control', 'no-store'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+        if not script: served.append(self.headers['Host'])
     def log_message(self, *a): pass
 key, cert = os.path.join(base, 'paus.key'), os.path.join(base, 'paus.pem')
 subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=vyre-prov', '-keyout', key, '-out', cert], check=True, capture_output=True)
@@ -23,10 +25,18 @@ s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=Fal
 
 v = Vyre(exe, folder, 'https://www.alice.github.io/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors')
 def ad(host):
-    p = page(cdp, host if ':' in host else f'//{host}/'); until(lambda: p.js('document.readyState=="complete"'))
-    r = p.js("new Promise(r=>{const s=document.createElement('script');s.src='https://www.google-analytics.com/analytics.js';s.onload=()=>r('hämtad');s.onerror=()=>r('stoppad');document.head.append(s)})")
-    p.close(); return r
-def visit(host): v.go(f'https://{host}/'); until(lambda: v.title().startswith(host)); time.sleep(.3); return ad(host)
+    for last in (False, False, True):  # sidan kan bytas medan den blir tillfrågad
+        p = page(cdp, host if ':' in host else f'//{host}/')
+        try:
+            until(lambda: p.js('document.readyState=="complete"'))
+            return p.js("new Promise(r=>{const s=document.createElement('script');s.src='https://www.google-analytics.com/analytics.js';s.onload=()=>r('hämtad');s.onerror=()=>r('stoppad');document.head.append(s)})", timeout=6)
+        except (RuntimeError, TimeoutError) as e:
+            if last or isinstance(e, RuntimeError) and 'context was destroyed' not in str(e): raise
+            time.sleep(.5)
+        finally: p.close()
+def visit(host):
+    # Sidan kan vara samma som den som redan visas, så titeln räcker inte för att veta att den nya har kommit.
+    before = served.count(host); v.go(f'https://{host}/'); until(lambda: served.count(host) > before and v.title().startswith(host)); time.sleep(.3); return ad(host)
 paused = lambda: next(l[8:].strip() for l in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8') if l.startswith('pausade='))
 until(lambda: v.title().startswith('www.alice')); time.sleep(.3)
 ok('Shield är på från början', ad('www.alice.github.io') == 'stoppad')

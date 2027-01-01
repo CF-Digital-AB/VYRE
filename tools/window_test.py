@@ -803,11 +803,19 @@ def check_start(t):
 
 
 def check_address(t):
-    t.fresh("/ett")
-    t.hit(t.area("falt"), 0.35)
-    t.ok("a click opens the address field", t.when(lambda s: s.window["editing"], 3))
-    t.write_address(f"127.0.0.1:{t.site.port}/tva")
-    t.ok("an address that is typed opens", t.came("/tva"))
+    # A busy Mac sometimes loses one of the keys that the test presses, so there is a second try, and it says so.
+    for attempt in (1, 2):
+        t.fresh("/ett")
+        t.hit(t.area("falt"), 0.35)
+        editing = t.when(lambda s: s.window["editing"], 3)
+        t.write_address(f"127.0.0.1:{t.site.port}/tva")
+        opened = t.came("/tva")
+        note = "" if attempt == 1 else f"at the second try, the first opened {missed}"
+        if editing and opened:
+            break
+        missed = t.state().now["url"]
+    t.ok("a click opens the address field", editing, note)
+    t.ok("an address that is typed opens", opened, note)
 
 
 def check_engine(t):

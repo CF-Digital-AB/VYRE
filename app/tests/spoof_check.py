@@ -35,6 +35,7 @@ def choose(sock, name, _):
     if name in wrong: sock.context = false
 c.sni_callback = choose
 s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False); threading.Thread(target=s.serve_forever, daemon=True).start()
+open(os.path.join(folder, 'installningar.txt'), 'w', encoding='utf-8').write('språk=sv-SE\n')  # proven läser svensk text
 v = Vyre(exe, folder, 'https://evil.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors-spki-list={known}')
 def now():
     v.do('state'); lines = open(os.path.join(folder, 'state.txt'), encoding='utf-8').read().splitlines()
