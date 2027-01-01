@@ -49,6 +49,7 @@ final class Look {
 
     private final Main m;
     private final Map<Integer, Drawable> icons = new HashMap<>();
+    private final Map<String, String> owners = new HashMap<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     Look(Main m) {
@@ -257,6 +258,17 @@ final class Look {
         icon(c, on ? R.drawable.i_shield_tick : R.drawable.i_shield_dash, x, y, size, bar);
     }
 
+    /** The name that somebody has bought, which is what people call the site: "youtube.com" for "m.youtube.com". */
+    private String owner(String host) {
+        String name = owners.get(host);
+        if (name != null) return name;
+        name = m.core.text("owner", host).trim();
+        if (name.isEmpty()) return host;
+        if (owners.size() > 500) owners.clear();
+        owners.put(host, name);
+        return name;
+    }
+
     /** The site's own picture, or a coloured tile with its first letter. */
     void tile(Canvas c, String host, float x, float y, float size) {
         android.graphics.Bitmap own = m.pages.face(host);
@@ -264,6 +276,7 @@ final class Look {
             c.drawBitmap(own, null, new android.graphics.RectF(x, y, x + size, y + size), paint);
             return;
         }
+        host = owner(host);
         int n = 7;
         for (byte b : host.getBytes(java.nio.charset.StandardCharsets.UTF_8)) n = (n * 31 + (b & 255)) % 1000003;
         paint.setColor(solid(TILE[n % 8]));

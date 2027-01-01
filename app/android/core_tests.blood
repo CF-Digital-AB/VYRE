@@ -573,6 +573,12 @@ test "files that could not be written are written again" {
     for p in batch_parts(core_save(mut c)) { names.push("${p.name}:${p.how} ") }
     assert names.contains("historik.txt:safe") && names.contains("flikar.txt:alone") && names.contains("tillstand.txt:safe") && names.contains("stangda.txt:alone")
 }
+test "the letter of a site comes from the name its owner has" {
+    let c=core_open(Files {},"sv-SE")
+    for pair in [["sv.wikipedia.org","wikipedia.org"],["m.youtube.com","youtube.com"],["www.bbc.co.uk","bbc.co.uk"],["bt.co.uk","bt.co.uk"],["anna.github.io","anna.github.io"],["127.0.0.1","127.0.0.1"],["localhost","localhost"],["",""]] {
+        assert core_view(c,"owner\t${pair[0]}")==pair[1]
+    }
+}
 test "the batch is read as it was written" {
     let out=""
     batch(mut out,"a.txt","safe","rad ett\nå\t\u{1F600}\n")
