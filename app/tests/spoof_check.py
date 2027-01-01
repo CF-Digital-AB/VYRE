@@ -75,4 +75,10 @@ for name, address in (('kort', "'about:blank#https://login.bank.example/'"), ('l
     ok('och inte i helskärm heller', t and 'bank' not in t and ('evil.example' in t) == (not address), t)
 home(); before = len(tabs_now()); script("window.open('vyre://settings');window.open('VYRE://history');0"); time.sleep(1); ok('en sida kan inte öppna VYRE:s egna sidor', len(tabs_now()) == before, tabs_now())
 script("window.open('https://bank.example/riktig');0", False); time.sleep(.7); ok('ett fönster utan klick stoppas', len(tabs_now()) == before and 'Shield' in open(os.path.join(folder, 'state.txt'), encoding='utf-8').read())
+# Mycket långa adresser i historiken får inte göra fönstret döv.
+home('/vag'); script("window.n=0;window.h=setInterval(()=>{history.pushState(0,'','#'+n+'a'.repeat(1900000));if(++n==25)clearInterval(h)},150);0", False); began, longest, out = time.perf_counter(), 0, ctypes.c_ulonglong()
+while time.perf_counter() - began < 9:
+    at = time.perf_counter(); u.SendMessageTimeoutW(v.hwnd, 0, 0, 0, 2, 20000, ctypes.byref(out)); longest = max(longest, time.perf_counter() - at); time.sleep(.02)
+p = page(cdp, '//evil.example/'); n = p.js('n'); p.close(); ok('fönstret svarar medan en sida fyller historiken', n == 25 and longest < 1, (n, round(longest, 2)))
+v.go('https://evil.example/efter'); until(lambda: now()['title'].endswith('/efter')); n = now(); ok('och sidan går att lämna', n['url'] == 'https://evil.example/efter' and n['back'] == 'true', n)
 stop.set(); v.process.terminate(); print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

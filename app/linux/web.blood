@@ -552,10 +552,10 @@ pub fn vyre_web_placed(view:u64,result:u64,note:u64) {
 fn web_place_of(e:Event) -> u64 needs { Sys } { e.c }
 
 // The addresses that can be reached with back and forward, one on each line
-// after a line with the number of the current one.
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// after a line with the number of the current one. True when an answer comes.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let view=b.tabs[i].view
-    if view==0 { return }
+    if view==0 { return false }
     let list=Sys.web_past_of(view)
     let urls=""
     let at:u64=0
@@ -569,6 +569,7 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
     }
     let stamp=b.tabs[i].stamp
     let _=report(b.core,Event { source:FROM_WEB, a:ON_TRAIL+b.tabs[i].id*256, b:0, c:0, d:stamp, held:raw_text("$at\n$urls") })
+    true
 }
 fn web_trail_of(e:Event) -> Trail needs { Sys } {
     let t=Trail {}

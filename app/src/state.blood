@@ -33,6 +33,8 @@ struct Tab {
     can_back:bool=false
     can_forward:bool=false
     seen:Trail=Trail {}   // what the engine knows about the way here
+    asks:u64=0            // 1 while the engine is asked about that, 2 when it has changed since
+    long:bool=false       // it has been at an address too long to keep, so the engine is not asked
     before:Vec<str> =[]   // older addresses, from before the page was put away
     after:Vec<str> =[]
     icon:u64=0
@@ -227,6 +229,15 @@ fn site_paused(b:Browser,url:str) -> bool {
 }
 fn shielded(b:Browser,url:str) -> bool { b.settings.shield && !site_paused(b,url) }
 
+// The engine has not told about the last pages. The one that is shown is either
+// among those it has told about, or comes after them.
+fn catch_up_way(mut r:Trail,t:Tab) {
+    if r.urls[r.at]==t.url { return }
+    for k in t.before.len()..r.urls.len() { if r.urls[k]==t.url { r.at=k; return } }
+    r.urls.truncate(r.at+1)
+    r.urls.push(t.url.clone())
+    r.at=r.at+1
+}
 // The whole way to a tab as one list, for saving and for putting it away.
 fn full_trail(t:Tab) -> Trail {
     let r=Trail {}
@@ -236,6 +247,7 @@ fn full_trail(t:Tab) -> Trail {
     else {
         r.at=r.at+t.seen.at
         for u in t.seen.urls { r.urls.push(u.clone()) }
+        if t.long { catch_up_way(mut r,t) }
     }
     for u in t.after { r.urls.push(u.clone()) }
     while r.urls.len()>TRAIL_CAP && r.at>0 {

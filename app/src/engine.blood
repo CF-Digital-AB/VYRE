@@ -173,6 +173,8 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
     b.tabs[i].broken=false
     b.tabs[i].trip=0
     b.tabs[i].seen=Trail {}
+    b.tabs[i].asks=0
+    b.tabs[i].long=false
     b.tabs[i].loading=false
     b.tabs[i].sound=false
     b.tabs[i].media=false
@@ -267,6 +269,14 @@ fn go(mut b:Browser,i:u64,url:str) needs { Sys } {
         open_view(mut b,i)
     }
     touch(mut b)
+}
+
+// The answer has every address on the way here, and the window waits while it is
+// read. So there is one question at a time, and none when a page has filled the
+// way with addresses that are too long to keep.
+fn learn_trail(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].long { return }
+    if b.tabs[i].asks!=0 { b.tabs[i].asks=2 } else if ask_trail(b,i) { b.tabs[i].asks=1 }
 }
 
 // Steps within the page's own history when it has one, otherwise to an

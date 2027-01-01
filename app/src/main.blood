@@ -646,6 +646,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
         if host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
+        if url.len()>ADDRESS_CAP { b.tabs[i].long=true }
         b.tabs[i].url=url
         b.tabs[i].shown=true
         b.tabs[i].broken=false
@@ -655,7 +656,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     else if kind==ON_HISTORY {
         b.tabs[i].can_back=web_can(c,view,true)
         b.tabs[i].can_forward=web_can(c,view,false)
-        ask_trail(b,i)
+        learn_trail(mut b,i)
         redraw_bar(b)
     }
     else if kind==ON_LOADED {
@@ -742,8 +743,11 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         if b.leaving && i==b.current { b.done=true }
     }
     else if kind==ON_TRAIL {
+        let more=b.tabs[i].asks==2
+        b.tabs[i].asks=0
         let trail=web_trail_of(e)
-        if !trail.urls.is_empty() { b.tabs[i].seen=trail }
+        if !trail.urls.is_empty() && !b.tabs[i].long { b.tabs[i].seen=trail }
+        if more { learn_trail(mut b,i) }
     }
     else if kind==ON_DOWNLOAD {
         if !web_downloading(c,e,id) { return }

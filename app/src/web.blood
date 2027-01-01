@@ -212,17 +212,19 @@ fn ask_place(b:Browser,i:u64) needs { Sys } {
     raw_drop(script)
     handler_drop(handler)
 }
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// True when an answer comes, as ON_TRAIL.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let t=b.tabs[i]
-    if t.life!=.Awake { return }
+    if t.life!=.Awake { return false }
     let c=b.core
     let handler=handler_new(c,ON_TRAIL,t.id,t.stamp)
     let method=raw_text("Page.getNavigationHistory")
     let none=raw_text("{}")
-    let _=com(c,t.view,36,[method,none,handler])
+    let hr=com(c,t.view,36,[method,none,handler])
     raw_drop(method)
     raw_drop(none)
     handler_drop(handler)
+    hr>=0
 }
 fn ask_icon(mut b:Browser,i:u64) needs { Sys } {
     let handler=handler_new(b.core,ON_ICON_DATA,b.tabs[i].id,b.tabs[i].stamp)

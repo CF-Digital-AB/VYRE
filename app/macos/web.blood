@@ -596,12 +596,12 @@ pub fn vyre_page_place(block:u64,result:u64,_error:u64) {
     }
 }
 // WebKit has the whole way here at hand. One line with the place of the page in
-// it, and then one line for each address.
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// it, and then one line for each address. True when an answer comes.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let t=b.tabs[i]
     let list=win_call(t.view,"backForwardList")
     let now=win_call(list,"currentItem")
-    if t.life!=.Awake || now==0 { return }
+    if t.life!=.Awake || now==0 { return false }
     let back=win_call(list,"backList")
     let on=win_call(list,"forwardList")
     let before=win_call(back,"count")
@@ -615,6 +615,7 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
         out.push(web_link(win_call(item,"URL")))
     }
     let _=report(b.core,Event { source:FROM_WEB, a:ON_TRAIL+t.id*256, b:0, c:0, d:t.stamp, held:raw_text(out) })
+    true
 }
 
 // ------------------------------------------------------------- What events carry

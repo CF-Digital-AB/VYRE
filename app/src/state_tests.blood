@@ -1,0 +1,17 @@
+namespace vyre
+
+fn sample_tab() -> Tab { Tab { id:1, url:"https://c.example/", shown:true, life:.Awake, before:["https://a.example/"], seen:Trail { at:1, urls:["https://b.example/","https://c.example/","https://d.example/"] } } }
+test "the way to a tab goes on after an address that is too long to ask about" {
+    let t=sample_tab()
+    assert full_trail(t).urls.len()==4 && full_trail(t).at==2
+    // A step back to a page that the engine has told about, and then a new one.
+    t.long=true
+    t.url="https://b.example/"
+    assert full_trail(t).at==1 && full_trail(t).urls.len()==4
+    t.url="https://e.example/"
+    let way=full_trail(t)
+    assert way.at==3 && way.urls==["https://a.example/","https://b.example/","https://c.example/","https://e.example/"]
+    // Nothing was known when the long address came.
+    t.seen=Trail {}
+    assert full_trail(t).urls==["https://a.example/","https://e.example/"] && full_trail(t).at==1
+}
