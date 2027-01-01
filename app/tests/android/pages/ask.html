@@ -3,6 +3,7 @@
 <button onclick="media({video:true})">camera</button>
 <button onclick="media({audio:true})">microphone</button>
 <button onclick="media({video:true,audio:true})">both</button>
+<button onclick="navigator.mediaDevices.getUserMedia({video:true,audio:true}).then(s=>{window.line=s;say('call')},e=>say('call '+e.name))">call</button>
 <button onclick="navigator.geolocation.getCurrentPosition(p=>say('place ok'),e=>say('place '+e.code),{timeout:20000})">place</button>
 <button onclick="navigator.requestMIDIAccess({sysex:true}).then(()=>say('midi ok'),e=>say('midi '+e.name))">midi</button>
 <button onclick="navigator.requestMediaKeySystemAccess('com.widevine.alpha',[{initDataTypes:['cenc'],videoCapabilities:[{contentType:'video/mp4; codecs=\'avc1.42E01E\''}],distinctiveIdentifier:'required'}]).then(a=>a.createMediaKeys()).then(()=>say('film ok'),e=>say('film '+e.name))">protected film</button>

@@ -47,7 +47,8 @@ final class Loads {
         int state;
         String name = "", host = "", type = "";
         private String url = "", page = "";
-        private boolean hidden;
+        /** The private session that it came to, or null. */
+        private String session;
         private long tab;
 
         private String sign() {
@@ -105,21 +106,22 @@ final class Loads {
     /** WebView calls this instead of showing what it got. Nothing is saved before the user has said so. */
     void wanted(Web w, String url, String disposition, String type, long size) {
         // The answer may take the page away, and WebView is still in the middle of telling.
-        clock.post(() -> {
+        clock.post(() -> w.looked(() -> {
             String page = w.address();
+            boolean empty = w.empty();
             // A window that was only opened for the file has nothing to show.
-            if (w.empty()) m.core.turn(Core.line("unused", w.id));
-            Web by = w.empty() ? m.pages.front() : w;
-            if (by == null) return;
-            if (page.isEmpty() || page.equals("about:blank")) page = by.address();
-            offer(by, url, page, disposition, type == null ? "" : type, size, w.wasPosted(url), false);
-        });
+            if (empty) m.core.turn(Core.line("unused", w.id));
+            // Null at the start page.
+            Web by = empty ? m.pages.front() : w;
+            if (by != null && by.secret == w.secret && (page.isEmpty() || page.equals("about:blank"))) page = by.address();
+            offer(by, w.session, url, page, disposition, type == null ? "" : type, size, w.wasPosted(url), false);
+        }));
     }
 
-    /** `own` when it is the user who wants the file, and not the page. */
-    private void offer(Web w, String url, String page, String disposition, String type, long size, boolean posted, boolean own) {
+    /** `w` is the page that is seen, or null. The file may have come to another tab, which is gone by now: `session` is that one's. `own` when it is the user who wants the file, and not the page. */
+    private void offer(Web w, String session, String url, String page, String disposition, String type, long size, boolean posted, boolean own) {
         String site = Names.server(page);
-        if (!m.pages.seen(w) || !own && w.silent(site)) return;
+        if (!(w == null ? m.pages.open() : m.pages.seen(w)) || !own && w != null && w.silent(site)) return;
         boolean inside = url.startsWith("data:");
         // Only the page itself knows what a blob is, and the answer to a form cannot be asked for twice.
         if (posted || !inside && !Names.web(url)) {
@@ -140,15 +142,15 @@ final class Loads {
         o.page = page;
         o.size = size;
         o.host = Names.server(inside ? page : url);
-        o.hidden = w.secret;
-        o.tab = w.id;
+        o.session = session;
+        o.tab = w == null ? 0 : w.id;
         // A tab whose first page was a file is back at the start page by now, and the question is about the file.
-        m.pages.ask.put(w.empty() ? null : w, url, () -> {}, () -> {
+        m.pages.ask.put(w == null || w.empty() ? null : w, url, () -> {}, () -> {
             String title = m.core.say("Ladda ned %1?", o.name), much = o.size > 0 ? Formatter.formatFileSize(m, o.size) : m.core.say("Okänd storlek");
-            Sheet s = new Sheet(m, title).title(title).text(m.core.say("%1 från %2", much, o.host));
+            Sheet s = new Sheet(m, title).title(title).text(o.host.isEmpty() ? much : m.core.say("%1 från %2", much, o.host));
             if (o.type.equals(APK)) s.text(m.core.say("Filen kan installera en app. Öppna den bara om du litar på %1.", o.host));
-            if (o.hidden) s.text(m.core.say("Filen finns kvar på telefonen när du stänger den privata fliken."));
-            if (!own) m.pages.ask.tired(w, site, s);
+            if (o.session != null) s.text(m.core.say("Filen finns kvar på telefonen när du stänger den privata fliken."));
+            if (!own && w != null) m.pages.ask.tired(w, site, s);
             return s.ask(m.core.say("Avbryt"), m.core.say("Ladda ned"), false, yes -> {
                 if (yes) fetch(o);
             });
@@ -158,11 +160,11 @@ final class Loads {
     /** From the sheet for a link or picture. What it is called and how large it is only the server knows. */
     void get(Web w, String url) {
         if (!Names.web(url)) {
-            offer(w, url, w.address(), null, "", -1, false, true);
+            offer(w, w.session, url, w.address(), null, "", -1, false, true);
             return;
         }
         String to = url.startsWith("http:") && !m.pages.plain(Names.host(url)) ? "https" + url.substring(4) : url, page = w.address(), name = w.getSettings().getUserAgentString();
-        CookieManager jar = m.pages.jar(w.secret);
+        CookieManager jar = m.pages.jar(w.session);
         new Thread(() -> {
             String at = to, disposition = null, type = null;
             long size = -1;
@@ -181,7 +183,7 @@ final class Loads {
             }
             String last = at, how = disposition, what = type == null ? "" : type;
             long much = size;
-            clock.post(() -> offer(w, last, page, how, what, much, false, true));
+            clock.post(() -> offer(w, w.session, last, page, how, what, much, false, true));
         }).start();
     }
 
@@ -191,12 +193,12 @@ final class Loads {
         o.when = System.currentTimeMillis() / 1000;
         o.state = RUNNING;
         o.got = 0;
-        if (!o.hidden && Names.web(o.url)) try {
+        if (o.session == null && Names.web(o.url)) try {
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(o.url)).setTitle(o.name).setMimeType(o.type)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, o.name)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.addRequestHeader("User-Agent", name());
-            String cookie = m.pages.jar(false).getCookie(o.url), from = Names.referer(o.page, o.url);
+            String cookie = m.pages.jar(null).getCookie(o.url), from = Names.referer(o.page, o.url);
             if (cookie != null) r.addRequestHeader("Cookie", cookie);
             if (!from.isEmpty()) r.addRequestHeader("Referer", from);
             o.id = manager.enqueue(r);
@@ -208,7 +210,7 @@ final class Loads {
             Log.w("VYRE", "Android's downloads did not take a file: " + e.getClass().getSimpleName());
         }
         o.id = next--;
-        Fetch f = new Fetch(o, name(), m.pages.jar(o.hidden));
+        Fetch f = new Fetch(o, name(), m.pages.jar(o.session));
         own.put(o.id, f);
         f.start();
         read();
@@ -230,7 +232,7 @@ final class Loads {
             // Java asks for a packed answer by itself, and then the length is not that of the file.
             c.setRequestProperty("Accept-Encoding", "identity");
             c.setRequestProperty("User-Agent", agent);
-            String cookie = jar.getCookie(url), from = Names.referer(page, url), to;
+            String cookie = jar == null ? null : jar.getCookie(url), from = Names.referer(page, url), to;
             if (cookie != null) c.setRequestProperty("Cookie", cookie);
             if (!from.isEmpty()) c.setRequestProperty("Referer", from);
             int code = c.getResponseCode();

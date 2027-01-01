@@ -21,6 +21,7 @@ struct Page {
     loading:bool=false
     failed:str=""         // why the page did not open, see `wrong_view`
     stays:bool=false      // the page from before is still there, under the reason
+    wreck:bool=false      // what WebView has there is its own error page
     code:str=""           // the error's own name for it
     media:bool=false      // a film or song plays
     heard:u64=0
@@ -30,6 +31,7 @@ struct Page {
     unsaved:bool=false
     game:bool=false
     keep:bool=false
+    turns:u64=0           // how often in a row a server has sent us on
     hidden:u64=0          // when it was last left, in milliseconds
     used:u64=0            // the same in seconds since 1970, which is saved
     fronted:u64=0         // which time a tab came in front it was, 0 for never
@@ -359,6 +361,7 @@ fn put_away(mut c:Core,i:u64) {
     c.pages[i].life=.Away
     c.pages[i].shown=false
     c.pages[i].stays=false
+    c.pages[i].wreck=false
     c.pages[i].opened=false
     c.pages[i].loading=false
     c.pages[i].blocked=0
@@ -452,6 +455,7 @@ fn page_command(mut c:Core,i:u64,p:[str]) {
         c.pages[i].opened=false
         c.pages[i].wanted=""
         tell(mut c,["stop","$id"])
+        cover_wreck(mut c,i)
         draw(mut c,"bar")
     }
     else if verb=="nudge" { nudge(mut c,i,field(p,2)=="-1",field(p,2)=="1") }
@@ -574,6 +578,7 @@ fn step_page(mut c:Core,i:u64,back:bool) {
         c.pages[i].wanted=""
         c.pages[i].tried=.No
         guard_page(mut c,i)
+        tell(mut c,["uncover","$id"])
         for what in ["page","bar","tabs"] { draw(mut c,what) }
         return
     }
@@ -761,6 +766,7 @@ fn began(mut c:Core,i:u64,url:str) {
     if !c.pages[i].resume { c.pages[i].scroll=0 }
     c.pages[i].blocked=0
     c.pages[i].warned=false
+    c.pages[i].turns=0
     c.pages[i].due=false
     rest(mut c,i)
 }
@@ -769,9 +775,11 @@ fn arrived(mut c:Core,i:u64,url:str) {
     let first=!c.pages[i].shown
     let old=c.pages[i].url.clone()
     c.pages[i].shown=true
+    c.pages[i].wreck=false
     c.pages[i].opened=false
     if first { draw(mut c,"bar"); draw(mut c,"page") }
-    if old==url { return }
+    // It may have been on its way to a site with another answer about Shield.
+    if old==url { guard_page(mut c,i); return }
     // about:blank#https://bank.se/ has a host for whoever only looks for one.
     let host=if is_web(url) {host_of(url)} else {""}
     if host.is_empty() || host!=host_of(old) {
@@ -798,9 +806,17 @@ fn nothing_more(mut c:Core,i:u64) {
     guard_page(mut c,i)
     if c.pages[i].shown || c.pages[i].stopped { return }
     if c.pages[i].opened { close_pages(mut c,[id],.Unused); return }
-    if c.pages[i].before.is_empty() { return }
+    if c.pages[i].before.is_empty() { cover_wreck(mut c,i); return }
     step_page(mut c,i,true)
     c.pages[i].after=[]
+}
+// Nothing came in the place of WebView's own error page. It looks like nobody's
+// and has no way on, so a reason of ours has to stand over it again.
+fn cover_wreck(mut c:Core,i:u64) {
+    if !c.pages[i].wreck || !c.pages[i].failed.is_empty() { return }
+    c.pages[i].failed="other"
+    c.pages[i].code=""
+    for what in ["page","tabs"] { draw(mut c,what) }
 }
 fn failed(mut c:Core,i:u64,kind:str,code:str,url:str) {
     let known=one_of(["offline","host","silent","cert","danger"],kind)
@@ -813,6 +829,7 @@ fn failed(mut c:Core,i:u64,kind:str,code:str,url:str) {
     // WebView puts its own error page in the place of the old one, except
     // when it was told to stop.
     c.pages[i].stays=kind=="cert" || kind=="danger"
+    if !c.pages[i].stays { c.pages[i].wreck=true }
     if is_web(url) {
         if c.pages[i].stays { head_for(mut c,i,url) } else { c.pages[i].url=url.clone(); c.pages[i].shown=false; c.pages[i].wanted="" }
     }
@@ -843,6 +860,15 @@ fn tick(mut c:Core,load:u32) {
     }
 }
 fn every(c:Core) -> Vec<u64> { let out:Vec<u64> = []; for p in c.pages { out.push(p.id) }; out }
+// All pages share one process. True when it can be ended and nobody loses more
+// than the time it takes to load them again.
+fn is_calm(c:Core) -> bool {
+    for i in 0..c.pages.len() {
+        let l=look_at(c,i)
+        if l.life!=.Away && (l.sound || l.unsaved || l.keep) { return false }
+    }
+    true
+}
 // Never one that plays, has unsaved text, or that the user wants to keep.
 fn free_pages(mut c:Core,ids:[u64],told:bool) {
     let n:u64=0
@@ -860,8 +886,10 @@ fn free_pages(mut c:Core,ids:[u64],told:bool) {
 fn core_save(mut c:Core) -> str {
     let out=""
     for name in c.unsaved {
-        if name=="flikar" { batch(mut out,"flikar.txt","quick",core_session(c)) }
-        else if name=="stangda" { batch(mut out,"stangda.txt","quick",closed_session(c)) }
+        // The version before is kept, except when it has what the user has just deleted.
+        let how=if c.rewrite {"alone"} else {"quick"}
+        if name=="flikar" { batch(mut out,"flikar.txt",how,core_session(c)) }
+        else if name=="stangda" { batch(mut out,"stangda.txt",how,closed_session(c)) }
         else if name=="installningar" { batch(mut out,"installningar.txt","safe",settings_write(c.settings)) }
         else if name=="telefon" { batch(mut out,"telefon.txt","safe",phone_write(c.phone)) }
         else if name=="favoriter" { let text=marks_write(c.marks); batch(mut out,"favoriter.txt","safe",if text.is_empty() {"\n"} else {text}) }

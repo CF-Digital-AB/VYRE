@@ -18,6 +18,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 
 /**
  * Lets a test on the computer steer VYRE and see what it shows. Only in a build of one's own,
@@ -26,6 +27,8 @@ import java.nio.file.StandardCopyOption;
  *
  * order.txt: lines for the core. The file is taken away when they have been carried out.
  * "~back" and a part is instead a gesture of Back that is let go when it has come so far, which adb has no finger for.
+ * order.txt: lines for the core. The file is taken away when they have been carried out. When the first one is *,
+ * they come from a thread that may not talk to the core, and that does so all the time meanwhile.
  * state.txt: the views tab, app and tabs, after every change.
  * lage.txt: what can be touched or read, each with left, top, right, bottom, kind and name. Before the
  * name also what a screen reader offers ("+Next tab"), and what it says of a whole screen ("=Tabs, 3 open").
@@ -65,6 +68,10 @@ final class Test {
             if (order.exists()) {
                 String[] lines = new String(Files.readAllBytes(order.toPath()), StandardCharsets.UTF_8).split("\n");
                 if (lines[0].startsWith("~back ")) back(Float.parseFloat(lines[0].substring(6).trim()));
+                else if (lines[0].equals("*")) new Thread(() -> {
+                    m.core.turn(Arrays.copyOfRange(lines, 1, lines.length));
+                    for (int i = 0; i < 2000; i++) m.core.text("app");
+                }).start();
                 else m.core.turn(lines);
                 changed = true;
                 Files.delete(order.toPath());

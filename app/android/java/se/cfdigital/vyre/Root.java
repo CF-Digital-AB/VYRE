@@ -230,7 +230,7 @@ final class Root extends ViewGroup implements Part {
     void clear() {
         if (full != null) m.pages.leaveFull();
         quick(null);
-        if (sheet != null) sheet.refuse();
+        if (sheet != null) sheet.take();
         screen(null);
     }
 
@@ -270,7 +270,7 @@ final class Root extends ViewGroup implements Part {
         full = v;
         if (v != null) {
             quick(null);
-            if (sheet != null) sheet.refuse();
+            if (sheet != null) sheet.take();
             v.setBackgroundColor(Color.BLACK);
             addView(v);
             // A page can draw a toolbar of its own with any name in it.

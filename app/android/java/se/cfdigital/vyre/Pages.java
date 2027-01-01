@@ -11,6 +11,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.print.PrintManager;
 import android.util.Log;
 import android.view.View;
@@ -28,8 +29,10 @@ import androidx.webkit.Profile;
 import androidx.webkit.ProfileStore;
 import androidx.webkit.WebStorageCompat;
 import androidx.webkit.WebViewFeature;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -125,7 +128,13 @@ final class Pages implements Part {
     @Override public boolean order(String[] p) {
         switch (p[0]) {
             case "guard":
-                for (Web w : all.values()) w.scripts();
+                for (Web w : all.values()) {
+                    w.scripts();
+                    w.ways();
+                }
+                return true;
+            case "faces":
+                faces.only(new HashSet<>(Arrays.asList(p).subList(1, p.length)));
                 return true;
             case "clean":
                 clean();
@@ -161,7 +170,13 @@ final class Pages implements Part {
             // Android can only stop the timers of all pages at once. A page that is not seen is slowed down by the engine.
             case "sleep": if (w != null) w.onPause(); return true;
             case "wake": if (w != null && w == front) w.onResume(); return true;
-            case "drop": if (w != null) drop(w); return true;
+            case "drop":
+                if (w != null) {
+                    drop(w);
+                    alive(w);
+                }
+                return true;
+            case "uncover": if (w != null) w.uncovered(); return true;
             case "step": if (w != null) w.step(Main.number(p[2])); return true;
             case "reload": if (w != null) w.anew(); return true;
             case "stop": if (w != null) w.stopLoading(); return true;
@@ -198,6 +213,7 @@ final class Pages implements Part {
         }
         if (url.startsWith("http:")) plain.add(Names.host(url));
         w.load(url);
+        if (w.wreck && w == front) card(w);
     }
 
     /** Whether this site may be opened without https: at home, where nothing else exists, or because the user has said so. */
@@ -214,18 +230,19 @@ final class Pages implements Part {
         for (Web o : all.values()) o.setVisibility(o == w ? View.VISIBLE : View.INVISIBLE);
         box.requestLayout();
         m.root.progress(w == null ? 100 : w.getProgress());
-        if (w == null || w.drawn) {
-            m.root.ready();
-        } else {
-            Map<String, String> tab = m.core.card("tab", w.id);
-            m.root.card(tab.getOrDefault("host", ""), tab.getOrDefault("title", ""));
-            clock.postDelayed(() -> {
-                if (front == w) m.root.ready();
-            }, 10_000);
-        }
+        if (w == null || w.drawn) m.root.ready();
+        else card(w);
         if (w == null) return;
         if (!left) w.onResume();
         w.zoom(!m.root.game());
+    }
+
+    /** Stands in for a page that has nothing to show yet, for ten seconds at most. */
+    private void card(Web w) {
+        Map<String, String> tab = m.core.card("tab", w.id);
+        // Then there are words in its place.
+        if ("wrong".equals(tab.get("state"))) m.root.ready();
+        else m.root.card(tab.getOrDefault("host", ""), tab.getOrDefault("title", ""));
     }
 
     private void drop(Web w) {
@@ -270,6 +287,57 @@ final class Pages implements Part {
         if (what.equals("bar") && front != null) front.zoom(!m.root.game());
     }
 
+    // --------------------------------------------------------------- A sign of life
+
+    /** Loading and heavy games can keep a page busy for some seconds. */
+    private static final int PATIENCE = 8_000, LITTLE = 3_000;
+    private final Runnable judge = this::judge;
+    /** Who has been asked, without those in a process that has answered, and since when. */
+    private final List<Web> asked = new ArrayList<>();
+    private long since;
+    private boolean owed;
+
+    /**
+     * Pages share a process, and one thread in it. If `gone` was stuck there, the others are
+     * stuck as well, and WebView says nothing before somebody has touched one of them in vain.
+     */
+    void alive(Web gone) {
+        owed = left;
+        if (left || !asked.isEmpty()) return;
+        // Many may go at the same time, and they have nothing more to say.
+        clock.post(() -> {
+            if (!asked.isEmpty() || all.isEmpty()) return;
+            asked.addAll(all.values());
+            since = SystemClock.uptimeMillis();
+            for (Web w : all.values()) w.evaluateJavascript("1", x -> heard(w));
+            clock.postDelayed(judge, gone != null && gone.deaf ? LITTLE : PATIENCE);
+        });
+    }
+
+    /** A page has said something, and then all that share its process can. */
+    void heard(Web w) {
+        asked.removeIf(w::with);
+        if (asked.isEmpty()) quiet();
+        ask.awake(w);
+    }
+
+    private void quiet() {
+        clock.removeCallbacks(judge);
+        asked.clear();
+    }
+
+    private void judge() {
+        List<Web> dumb = new ArrayList<>(asked);
+        dumb.removeIf(w -> all.get(w.id) != w);
+        quiet();
+        if (dumb.isEmpty()) return;
+        boolean calm = m.core.text("calm").trim().equals("1");
+        // A page that is waiting for an answer from the user is silent with good reason. And what is written in another tab is only thrown away by somebody who can see the question.
+        if (ask.since(since) || !calm && !(seen(front) && dumb.contains(front))) alive(null);
+        else if (calm) dumb.get(0).stop();
+        else ask.hung(front, false);
+    }
+
     // --------------------------------------------------------------- Life
 
     /** The app has been left or is back. */
@@ -280,6 +348,9 @@ final class Pages implements Part {
         boolean call = false;
         for (Web w : all.values()) call |= w.call;
         if (away) {
+            // Android may hold everything still until VYRE is seen again, and then silence means nothing.
+            owed |= !asked.isEmpty();
+            quiet();
             if (front != null) {
                 full(front, null, null);
                 if (!front.call) front.onPause();
@@ -289,6 +360,7 @@ final class Pages implements Part {
         } else {
             if (!all.isEmpty()) timers(all.values().iterator().next(), true);
             if (front != null) front.onResume();
+            if (owed) alive(null);
         }
     }
 
@@ -331,8 +403,9 @@ final class Pages implements Part {
 
     // --------------------------------------------------------------- What sites save
 
-    CookieManager jar(boolean hidden) {
-        return hidden && secret != null ? ProfileStore.getInstance().getProfile(secret).getCookieManager() : CookieManager.getInstance();
+    /** `session` is that of the page, null for an ordinary one. There are no cookies for a private session that is over, and another one must not lend it its own. */
+    CookieManager jar(String session) {
+        return session == null ? CookieManager.getInstance() : session.equals(secret) ? ProfileStore.getInstance().getProfile(secret).getCookieManager() : null;
     }
 
     /** What is not a tab but works for one: a site's script that goes on by itself. */
@@ -400,7 +473,7 @@ final class Pages implements Part {
         }
         if (!every || canWipe()) return;
         CookieManager.getInstance().removeAllCookies(null);
-        if (secret != null) jar(true).removeAllCookies(null);
+        if (secret != null) jar(secret).removeAllCookies(null);
         // The cache belongs to the profile, but only a page can empty it.
         boolean mine = false;
         for (Web w : all.values()) {

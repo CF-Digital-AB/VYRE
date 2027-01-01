@@ -180,7 +180,7 @@ final class Sheet extends ViewGroup {
 
     void show() {
         shown = SystemClock.uptimeMillis();
-        if (m.root.sheet() != null) m.root.sheet().refuse();
+        if (m.root.sheet() != null) m.root.sheet().take();
         m.root.sheet(this);
         if (m.root.spoken()) read();
         if (!isInTouchMode()) post(() -> box.requestFocus(FOCUS_DOWN));
@@ -192,6 +192,15 @@ final class Sheet extends ViewGroup {
         Runnable g = gone;
         gone = null;
         if (g != null) g.run();
+    }
+
+    /** It was taken away before anybody had answered. */
+    boolean taken;
+
+    /** Something else needs its place, or what it was about is gone. Whoever asked gets a no all the same. */
+    void take() {
+        taken = answer != null;
+        refuse();
     }
 
     /** Back, or the space around the sheet. */

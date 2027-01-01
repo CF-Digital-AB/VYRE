@@ -8,6 +8,7 @@ import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
@@ -46,6 +47,7 @@ final class Ask {
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final ArrayDeque<One> waiting = new ArrayDeque<>();
     private One now;
+    private long ended;
 
     private static final class One {
         final Web web;
@@ -100,6 +102,7 @@ final class Ask {
         o.shown = o.sheet.get().closed(() -> {
             if (o.web != null) o.web.answered();
             if (now == o) now = null;
+            ended = SystemClock.uptimeMillis();
             clock.post(this::next);
         });
         o.shown.show();
@@ -120,7 +123,12 @@ final class Ask {
         for (One o : waiting) if (which.test(o)) out.add(o);
         waiting.removeAll(out);
         for (One o : out) o.no.run();
-        if (now != null && which.test(now)) now.shown.refuse();
+        if (now != null && which.test(now)) now.shown.take();
+    }
+
+    /** Whether a question has been up after `time`. A page that waits for an answer holds up all the others. */
+    boolean since(long time) {
+        return now != null || ended > time;
     }
 
     /** From the second question in a row the user can put an end to them. */
@@ -185,6 +193,19 @@ final class Ask {
         return true;
     }
 
+    /** To load the answer to a form again is to send the form again. WebView waits for one of the two, also when nobody can be asked. */
+    void resend(Web w, Message no, Message yes) {
+        Runnable not = () -> {
+            no.sendToTarget();
+            w.stays();
+        };
+        put(w, no, not, () -> new Sheet(m, m.core.say("Skicka formuläret igen?")).title(m.core.say("Skicka formuläret igen?")).text(m.core.say("Sidan är svaret på ett formulär. Det du skrev skickas en gång till."))
+                .ask(m.core.say("Avbryt"), m.core.say("Skicka igen"), false, ok -> {
+                    if (ok) yes.sendToTarget();
+                    else not.run();
+                }));
+    }
+
     void signIn(Web w, String url, HttpAuthHandler h) {
         String site = site(w, url);
         if (w.silent(site)) {
@@ -214,21 +235,24 @@ final class Ask {
         });
     }
 
-    /** The page's process does not answer. All pages share it, so none of them does. */
-    void hung(Web w) {
+    /** The page's process does not answer. Others share it, and they do not answer either. `self` when this page may be to blame, and then it is not opened again by itself. */
+    void hung(Web w, boolean self) {
         if (now != null && now.key == this) return;
         // Whatever else the page has asked can wait for ever.
         left(w);
         put(w, this, () -> {}, () -> new Sheet(m, m.core.say("Sidan svarar inte")).title(m.core.say("Sidan svarar inte"))
                 .ask(m.core.say("Vänta"), m.core.say("Stoppa"), false, yes -> {
-                    if (!yes || w.getWebViewRenderProcess() == null) return;
-                    w.hung = true;
-                    w.getWebViewRenderProcess().terminate();
+                    if (yes) {
+                        w.hung = self;
+                        w.stop();
+                    } else if (!self) {
+                        m.pages.alive(null);
+                    }
                 }));
     }
 
-    void awake() {
-        cancel(this);
+    void awake(Web w) {
+        drop(o -> o.key == this && o.web.with(w));
     }
 
     // --------------------------------------------------------------- Permissions
@@ -289,7 +313,8 @@ final class Ask {
             // Whoever says yes to a part of this page has not said yes to it in every other.
             if (!w.secret && Names.host(origin).equals(Names.host(w.address()))) s.toggle(0, m.core.say("Kom ihåg för %1", site), null, false, on -> keep[0] = on);
             return s.ask(m.core.say("Tillåt inte"), m.core.say("Tillåt"), false, yes -> {
-                m.core.turn(Core.line("allow", w.id, site, String.join(" ", kinds), yes ? 1 : 0, keep[0] ? 1 : 0));
+                // The page has gone on, or something else came. That is nobody's no.
+                if (!s.taken) m.core.turn(Core.line("allow", w.id, site, String.join(" ", kinds), yes ? 1 : 0, keep[0] ? 1 : 0));
                 if (yes) android(kinds, done);
                 else done.accept(false);
             }).even();
@@ -370,21 +395,24 @@ final class Ask {
         boolean empty = w.empty();
         // A window that was only opened for the link has nothing to show.
         if (empty) m.core.turn(Core.line("unused", w.id));
+        // Null at the start page.
         Web by = empty ? m.pages.front() : w;
-        if (!hand || by == null || url.length() > 20_000 || by.silent(url)) return;
+        String site = by == null ? "" : site(by, by.address());
+        if (!hand || url.length() > 20_000 || by != null && by.silent(site)) return;
         Intent i = intent(url);
         if (i == null) return;
         String back = i.getStringExtra("browser_fallback_url"), name = who(i);
         i.removeExtra("browser_fallback_url");
         if (name == null) {
-            if (back != null && Names.web(back)) m.core.turn(Core.line("go", by.id, back));
-            else if (m.pages.seen(by)) m.root.note(m.core.say("Ingen app kan öppna länken"), null, null);
+            // What began in a private tab does not go on in an ordinary one.
+            if (back != null && Names.web(back)) m.core.turn(by == null || by.secret != w.secret ? Core.line("open", back, w.secret ? "private" : "outside") : Core.line("go", by.id, back));
+            else if (seen(by)) m.root.note(m.core.say("Ingen app kan öppna länken"), null, null);
             return;
         }
         put(by, url, () -> {}, () -> {
             String title = m.core.say("Öppna i %1?", name);
             Sheet s = new Sheet(m, title).title(title).text(m.core.say("Sidan vill öppna en annan app."));
-            tired(by, url, s);
+            if (by != null) tired(by, site, s);
             return s.ask(m.core.say("Avbryt"), m.core.say("Öppna"), false, yes -> {
                 if (yes && !start(i)) m.root.note(m.core.say("Ingen app kan öppna länken"), null, null);
             });

@@ -127,7 +127,18 @@ fn keep_log(mut c:Core,move left:Vec<Visit>) {
     c.log_size=log_write(c.log).len()
     c.fresh=[]
     c.rewrite=true
-    unsaved(mut c,"historik")
+    // What is deleted here must not stay in the version before of another file,
+    // or as the name of a site's picture.
+    for file in ["historik","flikar","stangda"] { unsaved(mut c,file) }
+    let named:Set<str> = Set.new()
+    let line:Vec<str> = ["faces"]
+    let urls:Vec<str> = []
+    for m in c.marks { urls.push(m.url.clone()) }
+    for p in c.pages { if !p.secret { urls.push(shown_url(p)) } }
+    for b in c.closed { for p in b.closed { urls.push(p.url.clone()) } }
+    for v in c.visits { urls.push(v.url.clone()) }
+    for u in urls { let host=bare(host_of(u)); if !host.is_empty() && named.insert(host.clone()) { line.push(host) } }
+    tell(mut c,line)
     for what in ["past","setup"] { draw(mut c,what) }
 }
 // A closed tab is a visit too.

@@ -22,6 +22,7 @@ fn core_view(c:Core,ask:str) -> str {
     if what=="may" { return may_view(c,lower(field(p,1))) }
     if what=="allowed" { return allowed_view(c,number(field(p,1)),lower(field(p,2)),field(p,3)) }
     if what=="guarded" { return flag(is_guarded(c,field(p,1))) }
+    if what=="calm" { return flag(is_calm(c)) }
     if what=="script" { return page_script(c.settings.shield,c.settings.paused) }
     if what=="say" {
         let parts:Vec<str> = []

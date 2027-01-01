@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executor;
 
 /** Sites' own pictures, 48 x 48, by the name of the site without www. Nothing from a private tab comes here. */
@@ -70,6 +71,15 @@ final class Faces {
             if (all != null) for (File f : all) f.delete();
         });
         soon();
+    }
+
+    /** The history has been deleted, and a picture has the name of its site. */
+    void only(Set<String> names) {
+        known.keySet().removeIf(n -> !names.contains(n));
+        work.execute(() -> {
+            File[] all = folder.listFiles();
+            if (all != null) for (File f : all) if (!names.contains(f.getName().replaceFirst("\\.png$", ""))) f.delete();
+        });
     }
 
     private void take(String name, Bitmap b) {
