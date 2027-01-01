@@ -3,7 +3,7 @@ namespace vyre
 const VERSION: str = "0.10.0"
 // Which candidate for the version this is, as rc.3, and empty in the finished
 // one. tools/package.py reads it here for the names of the files.
-const CANDIDATE: str = "rc.3"
+const CANDIDATE: str = "rc.4"
 fn full_version(version:str) -> str { if CANDIDATE.is_empty() {version.clone()} else {"$version $CANDIDATE"} }
 // VYRE never looks for a newer version by itself. The user can.
 const RELEASES: str = "https://github.com/CF-Digital-AB/VYRE/releases"

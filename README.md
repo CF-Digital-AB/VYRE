@@ -8,13 +8,13 @@
 [![License](https://img.shields.io/badge/license-MPL_2.0-176657)](LICENSE)
 [![Blood](https://img.shields.io/badge/Blood-0.0.25-b43b32)](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 
-[Download](https://github.com/CF-Digital-AB/VYRE/releases) · Quick start for [Windows](docs/QUICKSTART.md), [Linux](docs/QUICKSTART-LINUX.md) and [macOS](docs/QUICKSTART-MACOS.md) · [Ad blocker](#shield-the-built-in-ad-blocker) · [Benchmarks](docs/BENCHMARKS.md) · [Build](#build) · [Contribute](CONTRIBUTING.md)
+[Download](https://github.com/CF-Digital-AB/VYRE/releases) · Quick start for [Windows](docs/QUICKSTART.md), [Linux](docs/QUICKSTART-LINUX.md), [macOS](docs/QUICKSTART-MACOS.md) and [Android](docs/QUICKSTART-ANDROID.md) · [Ad blocker](#shield-the-built-in-ad-blocker) · [Benchmarks](docs/BENCHMARKS.md) · [Build](#build) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
 ![VYRE's start page in English with the address bar, CF Auth Pass and a mountain lake illustration](docs/start.jpg)
 
-VYRE is a browser for Windows, Linux and macOS by **CF Digital AB**. [Blood](https://github.com/anomalyco/blood) powers the window, tab manager, session storage and Shield. Each system brings its own engine for web pages: [Microsoft Edge WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) on Windows, [WebKitGTK](https://webkitgtk.org/) on Linux and WebKit on macOS. This **0.10.0 preview** speaks Swedish, English, Simplified Chinese and Indonesian. The Linux and macOS versions are new and less tested than the Windows version.
+VYRE is a browser for Windows, Linux, macOS and Android by **CF Digital AB**. [Blood](https://github.com/anomalyco/blood) powers the window, tab manager, session storage and Shield. Each system brings its own engine for web pages: [Microsoft Edge WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/) on Windows, [WebKitGTK](https://webkitgtk.org/) on Linux, WebKit on macOS and [Android System WebView](https://developer.android.com/develop/ui/views/layout/webapps) on Android. This **0.10.0 preview** speaks Swedish, English, Simplified Chinese and Indonesian. The Linux, macOS and Android versions are new and less tested than the Windows version.
 
 ## What you get
 
@@ -45,8 +45,9 @@ Get the file for your system from [github.com/CF-Digital-AB/VYRE/releases](https
 | Windows 11, no installation | `…-windows-x64.zip` | Extract all of it into a new folder and start `VYRE.exe`. Keep the `tillagg` folder next to it. |
 | **Linux** | `…-linux-x64.tar.gz` or `…-linux-arm64.tar.gz` | Extract it and run `./install.sh`. [Packages you need](docs/QUICKSTART-LINUX.md). |
 | **macOS 15 or later**, Apple silicon | `…-macos-arm64.zip` | Move `VYRE.app` to Applications. [Allow the first start](docs/QUICKSTART-MACOS.md). |
+| **Android 10 or later**, 64-bit ARM | `…-android-arm64.apk` | Open it on the phone. [Android warns first, and this is what it means](docs/QUICKSTART-ANDROID.md). |
 
-**The files are not signed yet**, so Windows and macOS warn the first time. They give the same warning for a false copy. Before you choose to run a file anyway, make sure that it comes from the page above and compare it with the `.sha256` file there. A checksum on another site proves nothing. [How to check a download](SECURITY.md#check-a-download).
+**The files for Windows, Linux and macOS are not signed yet**, so Windows and macOS warn the first time. They give the same warning for a false copy. The APK is signed by us, and Android still warns because it does not come from a store. Before you choose to run a file anyway, make sure that it comes from the page above and compare it with the `.sha256` file there. A checksum on another site proves nothing. [How to check a download](SECURITY.md#check-a-download).
 
 **VYRE does not update itself.** Look for a newer version on the same page now and then. With a GitHub account you can choose **Watch**, **Custom** and **Releases** there to be told.
 
@@ -60,9 +61,9 @@ Shield stops requests to advertising and tracking servers before they leave your
 - **YouTube.** Shield removes ads from the data that the player reads. If one still starts, it is muted and skipped.
 - **Pop-ups.** A page cannot open a window that you did not click for.
 - **Empty ad boxes** from common ad systems are hidden.
-- **You see what happens.** On Windows the shield in the address bar counts what was stopped on the page. WebKit does not tell VYRE what it stopped.
+- **You see what happens.** On Windows and Android the shield counts what was stopped on the page. WebKit does not tell VYRE what it stopped.
 - **Pause it for one site** by clicking the shield, or turn it off in Settings. The page then loads again, so send or copy what you have written first.
-- **Add your own rules** in the file `shield-egna.txt` in [your profile](#where-your-data-is), one per line: `ads.example.com` or `example.com/ads/`. A rule with only a name is not used on that site's own pages. Add a path to stop something there, such as `ads.example.com/banner`. Rules apply the next time VYRE starts.
+- **Add your own rules** in the file `shield-egna.txt` in [your profile](#where-your-data-is), one per line: `ads.example.com` or `example.com/ads/`. A rule with only a name is not used on that site's own pages. Add a path to stop something there, such as `ads.example.com/banner`. Rules apply the next time VYRE starts. Android keeps that folder closed, so own rules are not for phones yet.
 
 In our 0.10.0 test on Windows, requests to DoubleClick, Google Analytics and Google's ad server were stopped, and a YouTube video played without ads. Shield has far fewer rules than a full filter list such as EasyList, so some ads will get through. The rules are updated with new versions of VYRE, and YouTube can change in ways that bring ads back.
 
@@ -95,18 +96,18 @@ The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/release
 
 ## What works where
 
-| | Windows x64 | Linux x64 and ARM64 | macOS on Apple silicon |
-| --- | --- | --- | --- |
-| Needs | Windows 11 with WebView2 | GTK 3 and WebKitGTK 4.1, for example Ubuntu 24.04 | macOS 15 or later |
-| [Who repairs the web engine](SECURITY.md#keep-the-web-engine-up-to-date) | Microsoft | Your distribution | Apple. Use the newest macOS |
-| Tabs, folders, search, history, settings | Yes | Yes | Yes |
-| Installation | Setup program or ZIP | Script | Move the app |
-| Helps you make it the default browser | Yes | Yes | No |
-| Shield | Yes | Yes | Yes |
-| Extensions and CF Auth Pass | Yes | No | No |
-| Films with DRM, such as Netflix | Depends on WebView2 | No | Not tested |
-| Hidden pages are put to sleep | Yes | No, WebKit slows them down | Yes |
-| Memory measured with 100 tabs | [Yes](docs/BENCHMARKS.md) | Not yet | Not yet |
+| | Windows x64 | Linux x64 and ARM64 | macOS on Apple silicon | Android on 64-bit ARM |
+| --- | --- | --- | --- | --- |
+| Needs | Windows 11 with WebView2 | GTK 3 and WebKitGTK 4.1, for example Ubuntu 24.04 | macOS 15 or later | Android 10 or later with Android System WebView 111 or later |
+| [Who repairs the web engine](SECURITY.md#keep-the-web-engine-up-to-date) | Microsoft | Your distribution | Apple. Use the newest macOS | Google, through Google Play |
+| Tabs, folders, search, history, settings | Yes | Yes | Yes | Yes |
+| Installation | Setup program or ZIP | Script | Move the app | Open the APK |
+| Helps you make it the default browser | Yes | Yes | No | Yes |
+| Shield | Yes | Yes | Yes | Yes |
+| Extensions and CF Auth Pass | Yes | No | No | No |
+| Films with DRM, such as Netflix | Depends on WebView2 | No | Not tested | Not tested |
+| Hidden pages are put to sleep | Yes | No, WebKit slows them down | Yes | Yes |
+| Memory measured with 100 tabs | [Yes](docs/BENCHMARKS.md) | Not yet | Not yet | Not yet |
 
 ## Where your data is
 
@@ -115,6 +116,7 @@ The Windows files under [Releases](https://github.com/CF-Digital-AB/VYRE/release
 | Windows | `%LOCALAPPDATA%\VYRE` |
 | Linux | `~/.local/share/vyre` |
 | macOS | `~/Library/Application Support/VYRE` |
+| Android | In the app. Other apps cannot read it, and uninstalling VYRE deletes it |
 
 On macOS, WebKit keeps cookies, sign-ins, site data and cache in folders named `se.cfdigital.vyre` under `~/Library/WebKit`, `~/Library/Caches` and `~/Library/HTTPStorages`. To remove them, clear **Cookies, sign-ins and cache** in Settings before you delete VYRE.
 
@@ -151,7 +153,7 @@ open build/macos-arm64/VYRE.app
 
 ### Android
 
-Nothing to install yet: the app is built and tested, but there is no signed APK on Releases. On Android the rules and the tabs are Blood, the window is a small Java shell around them, and Android System WebView shows the pages.
+On Android the rules and the tabs are Blood, the window is a small Java shell around them, and Android System WebView shows the pages.
 
 Use Python 3.11+, Java 21 and the Android SDK with platform 36, build-tools 36.0.0 and NDK 27. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME`. There is no Gradle. The one library, androidx.webkit, is checked against its SHA-256 before use.
 
