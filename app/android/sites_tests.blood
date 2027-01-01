@@ -41,6 +41,23 @@ test "Shield follows where the tab is going" {
     // Nothing came of it, so the page that is still there is what counts.
     assert say_to(mut c,"!loading\t1\t0").contains("shield\t1\t0\n")
 }
+test "Shield is right again when the page loads itself instead of going where it was sent" {
+    let c=filled(1)
+    let _=say_to(mut c,"shield\tb.se\t0")
+    assert say_to(mut c,"go\t1\thttps://b.se/").contains("shield\t1\t0\n")
+    assert say_to(mut c,"!started\t1\thttps://s1.se/").contains("shield\t1\t1\n")
+}
+test "servers that send us round and round are not followed for ever" {
+    let c=filled(1)
+    let _=say_to(mut c,"go\t1\thttps://b.se/")
+    let n:u64=0
+    for k in 0..60 { if say_to(mut c,if k%2==0 {"!link\t1\thttp://www.b.se/\t1"} else {"!link\t1\thttp://b.se/\t1"}).contains("load\t") { n=n+1 } else { break } }
+    assert n==20 && tab(c,"state")=="wrong" && value(core_view(c,"wrong\t1"),"code")=="net::ERR_TOO_MANY_REDIRECTS"
+    // The page from before still lies there, and a new try begins from nothing.
+    assert say_to(mut c,"back\t1").contains("uncover\t1") && tab(c,"url")=="https://s1.se/" && say_to(mut c,"!link\t1\thttp://c.se/\t1").contains("load\t")
+    // Links that are followed are not turns, however many they are.
+    for k in 0..60 { assert say_to(mut c,"!link\t1\thttp://s$k.se/\t${k%2}").contains("load\t") }
+}
 test "Shield that cannot be asked is not called on" {
     let c=filled(1)
     let out=say_to(mut c,"!unguarded")
@@ -78,6 +95,19 @@ test "a remembered answer is for one exact host and can be taken back" {
     assert core_view(c,"may\ts1.se")=="may\tcamera\t1\nmay\tplace\t0\n"
     let _=say_to(mut c,"disallow\ts1.se\tcamera")
     assert core_view(c,"allowed\t1\ts1.se\tcamera")=="ask" && saved(mut c,"tillstand.txt")=="\ns1.se\tplace\t0\n"
+}
+test "a camera that is taken back is taken from the page too" {
+    let c=filled(3)
+    let _=say_to(mut c,"allow\t3\ts3.se\tcamera mic\t1\t1\n!call\t3\t1\nallow\t2\tdel.se\tmic\t1\t0\n!call\t2\t1\nallow\t1\ts1.se\tcamera\t1\t1")
+    // Nothing but the end of the page is sure: it could refuse to be loaded again.
+    let out=say_to(mut c,"disallow\ts3.se\tcamera")
+    assert has_line(out,"drop\t3") && has_line(out,"load\t3\thttps://s3.se/") && !out.contains("drop\t2") && !c.pages[2].call
+    assert has_line(say_to(mut c,"disallow\tdel.se\tmic"),"drop\t2")
+    // These two have nothing that has to be taken from them.
+    assert !say_to(mut c,"disallow\ts1.se\tcamera").contains("drop\t")
+    let _=come(mut c,3,"https://s3.se/")
+    let _=say_to(mut c,"!call\t3\t1")
+    assert !say_to(mut c,"disallow\ts3.se\tplace\ndisallow\tannan.se\tcamera").contains("drop\t")
 }
 test "a private tab neither leaves an answer nor gets a yes from one" {
     let c=filled(1)

@@ -96,6 +96,18 @@ fn follow(mut c:Core,i:u64,url:str,sent:bool) {
         for what in ["page","bar","tabs"] { draw(mut c,what) }
         return
     }
+    c.pages[i].turns=if sent {c.pages[i].turns+1} else {0}
+    if c.pages[i].turns>20 {
+        // For WebView each turn is a new beginning, so its own limit is never reached.
+        c.pages[i].turns=0
+        head_for(mut c,i,url)
+        c.pages[i].loading=false
+        c.pages[i].failed="other"
+        c.pages[i].code="net::ERR_TOO_MANY_REDIRECTS"
+        c.pages[i].stays=true
+        for what in ["page","bar","tabs"] { draw(mut c,what) }
+        return
+    }
     c.pages[i].resume=false
     c.pages[i].tried=.No
     head_for(mut c,i,url)
@@ -204,7 +216,13 @@ fn disallow(mut c:Core,host:str,kind:str) {
     let n=c.grants.len()
     drop_grant(mut c.grants,host,kind)
     if c.grants.len()<n { unsaved(mut c,"tillstand") }
-    for i in 0..c.pages.len() { drop_grant(mut c.pages[i].grants,host,kind) }
+    for i in 0..c.pages.len() {
+        // What a page has been given it keeps as long as it lives. To load it again
+        // is not enough, for it can ask the user to stay.
+        let has=c.pages[i].call && (kind=="camera" || kind=="mic") && (is_own(c.pages[i],host) || grant_in(c.pages[i].grants,host,kind)=="yes")
+        drop_grant(mut c.pages[i].grants,host,kind)
+        if has { put_away(mut c,i) }
+    }
     draw(mut c,"bar")
 }
 // True when it is the page itself that asks, and not a site inside it.

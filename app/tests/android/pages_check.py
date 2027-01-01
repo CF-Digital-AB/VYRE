@@ -64,6 +64,30 @@ def hold_word(page, css, word):
     return page.js("String(getSelection())")
 
 
+def write(page, css, words):
+    """Writes in a field as somebody would. VYRE does not count what a script puts there."""
+    x, y = finger(page, css)
+    v.sh(f"input tap {x} {y}")
+    time.sleep(.7)
+    v.sh(f"input text {words}")
+    time.sleep(1)
+
+
+def colours(start, end):
+    """Those on the screen between two heights, which are parts of the whole."""
+    raw = v.adb("exec-out", "screencap", text=False)
+    w, h = (int.from_bytes(raw[i:i + 4], "little") for i in (0, 4))
+    first = len(raw) - w * h * 4
+    return {raw[i:i + 4] for y in range(int(h * start), int(h * end), 3) for i in range(first + y * w * 4, first + (y + 1) * w * 4, 12)}
+
+
+def another(how="behind"):
+    """A tab beside the one on show, which stays there if `how` is behind."""
+    was = [t[0] for t in v.state()["tabs"]]
+    v.order("open", WEB + "/echo/another", how, v.state()["id"])
+    return v.until(lambda: next((t[0] for t in v.state()["tabs"] if t[0] not in was and "another" in t[1]), None))
+
+
 def flags(text):
     """What WebView is told when it starts. Only works in a debuggable app or on an open device."""
     v.sh(f"echo '_ {text}' > {FLAGS}; chmod 644 {FLAGS}" if text else f"rm -f {FLAGS}")
@@ -128,6 +152,14 @@ def safe():
     p.js(f"location='{SAFE}/echo/secret';0", True)
     ok("a link to it stops as well", v.until(lambda: v.state()["state"] == "wrong", 10), v.state())
     v.tap("Go back")
+    v.until(lambda: v.state()["state"] == "plain", 8)
+    serve.shut.set()
+    try:
+        p.js(f"location='{SAFE}/echo/secret';0", True)
+        ok("nor is another fault at the same address taken for the page", v.until(lambda: v.state()["state"] == "wrong", 10) and v.sees("Try again"), (v.state(), list(v.things())))
+    finally:
+        serve.shut.clear()
+    v.order("back", v.state()["id"])
     v.until(lambda: v.state()["state"] == "plain", 8)
     p.js(f"document.body.append(Object.assign(new Image,{{src:'{SAFE}/sun.svg'}}));0")
     time.sleep(1.5)
@@ -328,7 +360,19 @@ def windows():
     time.sleep(2)
     s = v.state()
     ok("a window that the page writes in has no address", s["id"] != me and s["url"] == "" and s["state"] not in ("safe", "plain"), s)
-    v.order("close", v.state()["id"])
+    w = v.page("about:blank")
+    press(w, "call us")
+    ok("it stays when it asks for another app", v.sees("The page wants to open another app") and v.state()["id"] == s["id"], v.state())
+    time.sleep(.5)
+    v.tap("Cancel")
+    press(w, "the receipt")
+    ok("and when a file comes from it", v.sees("Download kvitto.txt?") and v.state()["id"] == s["id"], v.state())
+    time.sleep(.5)
+    v.sh("input keyevent KEYCODE_BACK")
+    time.sleep(.5)
+    ok("what it says is still there", "Written by the page" in w.js("document.body.textContent") and v.state()["id"] == s["id"], v.state())
+    w.close()
+    v.order("close", s["id"])
     v.order("show", me)
     # The page has been stopped a thousand times by now, and is only heard again when it is loaded anew.
     p.close()
@@ -420,8 +464,52 @@ def ask():
     p.close()
     p = v.page("plain.example")
     ok("https is tried first", v.state()["url"] == "https://plain.example/ask.html", v.state()["url"])
-    for name in ("camera", "mic"):
-        v.order("disallow", "cam.example", name)
+    p.close()
+    v.go(CAM + "/ask.html?3", "Permissions")
+    p = v.page("ask.html?3")
+    press(p, "call")
+    ok("a call is going on", text(p, "call") == "call" and p.js("line.getTracks().map(t=>t.readyState).join()") == "live,live", text(p))
+    p.close()
+    v.order("disallow", "cam.example", "camera")
+    ok("and ends when the camera is taken back", v.until(lambda: v.page("ask.html?3").js("typeof line") == "undefined", 8), v.state())
+    v.order("disallow", "cam.example", "mic")
+    time.sleep(2)
+    silence()
+
+
+def silence():
+    """A question that goes away before anybody has answered is not a no."""
+    asks = lambda site, most=6: v.sees(f"{site} wants to know where you are", most=most)
+    v.go("https://map.example/ask.html", "Permissions")
+    p = v.page("map.example")
+    press(p, "place")
+    asks("map.example")
+    time.sleep(.5)
+    v.tap("Remember for")
+    p.js("location='/ask.html?moved';0")
+    v.until(lambda: v.state()["url"].endswith("?moved") and v.state()["loading"] == "0", 8)
+    p.close()
+    p = v.page("?moved")
+    press(p, "place")
+    ok("a page that goes on while it asks may ask again", asks("map.example"), v.own("cat files/VYRE/tillstand.txt"))
+    time.sleep(.5)
+    v.sh("input keyevent KEYCODE_BACK")
+    ok("but Back is a no", "place 1" in text(p, "place"), text(p))
+    press(p, "place")
+    ok("which holds as long as the page is there", not asks("map.example", 1.5), list(v.things()))
+    p.close()
+    v.go("https://taxi.example/ask.html", "Permissions")
+    me, p = v.state()["id"], v.page("taxi.example")
+    press(p, "place")
+    asks("taxi.example")
+    v.start(link=WEB + "/echo/from-outside")
+    v.until(lambda: v.state()["title"].endswith("/echo/from-outside"), 10)
+    v.order("show", me)
+    time.sleep(1)
+    press(p, "place")
+    ok("nor is a link from another app, which takes the question's place", asks("taxi.example"), list(v.things()))
+    time.sleep(.5)
+    v.tap("Don't allow")
     p.close()
 
 
@@ -535,6 +623,11 @@ def floods():
 
 def apps():
     """Links that are not for the web."""
+    asks = lambda most=6: v.sees("The page wants to open another app", most=most)
+    v.start(link=WEB + "/go?to=tel%3A%2B4631000000")
+    ok("a link from another app that leads to an app, with nothing else open", asks(), (v.state(), list(v.things())))
+    time.sleep(.5)
+    v.tap("Cancel") if v.find("Cancel", 1) else None
     v.go(WEB + "/apps.html", "Other apps")
     p = v.page("apps.html")
     press(p, "telephone")
@@ -561,11 +654,31 @@ def apps():
     press(p, "with another way")
     ok("the page's other way is taken when there is no app", v.until(lambda: v.state()["url"].endswith("/echo/fallback"), 8), v.state())
     p.close()
+    v.go(WEB + "/apps.html?2", "Other apps")
+    p = v.page("apps.html?2")
+    press(p, "by way of a server later", False)
+    time.sleep(8)
+    ok("nor does a server open one without a finger", not asks(1), list(v.things()))
+    for name in ("telephone by way of a server", "telephone as the answer to a form"):
+        press(p, name)
+        ok(f"with a finger it is asked about ({name})", asks(), list(v.things()))
+        time.sleep(.5)
+        v.tap("Cancel") if v.find("Cancel", 1) else None
+        time.sleep(.5)
+    press(p, "another number each time")
+    asks()
+    time.sleep(.5)
+    v.tap("Stop this page from asking")
+    v.tap("Cancel")
+    time.sleep(.5)
+    press(p, "another number each time")
+    ok("a page that may not ask any more does not, whatever the number", not asks(1.5), list(v.things()))
+    p.close()
 
 
 def guard():
     """Shield: in the page and in the worker behind it."""
-    v.own("mkdir -p files/VYRE; cat > files/VYRE/shield.txt", give=b"ads.localhost\n")
+    v.own("mkdir -p files/VYRE; cat > files/VYRE/shield.txt", give=b"ads.localhost\ntrack.example\n")
     v.stop()
     v.start()
     serve.asked.clear()
@@ -587,7 +700,54 @@ def guard():
     p = v.page("guard.html")
     ok("and then it is stopped again", text(p, "ran") == "ran 0", text(p))
     p.close()
+    v.go("https://paused.example/ads.html", "Ads")
+    v.order("shield", "paused.example", 0)
+    v.go("https://guarded.example/ads.html", "Ads")
+    me, ran = v.state()["id"], []
+    for verb in ("back", "forward") * 4:
+        v.order(verb, me)
+        site = "paused.example" if verb == "back" else "guarded.example"
+        v.until(lambda: v.state()["host"] == site and v.state()["loading"] == "0", 8)
+        p = v.page(site)
+        ran.append(p.js("window.ran||0"))
+        p.close()
+    ok("back and forward between a site with a pause and one without", ran == [6, 0] * 4, ran)
     v.own("rm -f files/VYRE/shield.txt")
+
+
+def letters():
+    """A file that comes to a tab which is taken away for it: from another app, and from a link that was opened privately."""
+    v.start(link=WEB + "/file?name=brev.txt")
+    ok("a link from another app to a file, with nothing else open", v.sees("Download brev.txt?"), (v.state(), list(v.things())))
+    time.sleep(.5)
+    v.tap("Cancel") if v.find("Cancel", 1) else None
+    v.go(WEB + "/cookie?who=ordinary", "cookie")
+    me = v.state()["id"]
+    v.order("open", WEB + "/trickle?of=2", "private", me)
+    time.sleep(1)
+    v.tap("Show") if v.find("Show", 1) else None
+    ok("a file that was opened privately says that it stays", v.sees("Download stor.bin?", "The file stays on the phone"), list(v.things()))
+    time.sleep(.5)
+    v.tap("Download")
+    time.sleep(1.5)
+    ok("and is fetched without the cookies of the ordinary tabs", count("/trickle") > 1 and "Cookie" not in serve.seen["/trickle"], (serve.asked, serve.seen.get("/trickle")))
+    v.order("new", 1)
+    v.until(lambda: v.state()["private"] == "1", 5)
+    v.go(WEB + "/cookie?who=first", "cookie")
+    v.order("go", v.state()["id"], WEB + "/trickle?of=8&s=.4")
+    v.sees("Download stor")
+    time.sleep(.5)
+    v.tap("Download")
+    time.sleep(1)
+    ok("a private file is fetched with its own", serve.seen["/trickle"].get("Cookie") == "who=first", serve.seen["/trickle"])
+    v.order("close", v.state()["id"])
+    v.until(lambda: v.state()["private"] == "0", 5)
+    v.order("new", 1)
+    v.go(WEB + "/cookie?who=second", "cookie")
+    n = count("/trickle")
+    ok("it breaks off when the private tab is long gone", v.sees("could not be downloaded", most=12), list(v.things()))
+    v.tap("Try again")
+    ok("and is tried again without the cookies of anybody else", v.until(lambda: count("/trickle") > n, 8) and "Cookie" not in serve.seen["/trickle"], serve.seen["/trickle"])
 
 
 def secret():
@@ -618,6 +778,30 @@ def secret():
     left = v.own("grep -rl -e hemligheten -e hemlig=1 . | head")
     ok("nothing is left when VYRE has started again", not left.strip(), left)
     ok("and no private profile", "privat-" not in v.own("grep -ral privat- app_webview shared_prefs files | head"), v.own("grep -ral privat- . | head"))
+    v.order("new", 1)
+    v.go(WEB + "/echo/kept", "/echo/kept")
+    # As a mistake in VYRE would do it.
+    v.order("*\nopen", WEB + "/echo/beside", "behind", v.state()["id"])
+    time.sleep(1.5)
+    ok("a question to the core from another thread does not cost the private tabs", v.state()["private"] == "1" and v.state()["title"].endswith("/echo/kept"), v.state())
+
+
+def forget():
+    """The history is deleted, and the names of its sites with it."""
+    faces = lambda: v.own("ls cache/bilder").split()
+    for site in ("shop", "clinic"):
+        v.go(f"https://{site}.example/face.html", "A site with a picture")
+        v.order("mark", v.state()["id"]) if site == "shop" else None
+        ok(f"the picture of {site}.example is kept", v.until(lambda: f"{site}.example.png" in faces(), 8), faces())
+    v.order("new")
+    v.order("close", v.state()["tabs"][0][0])
+    time.sleep(3)
+    ok("the tab can be opened again", "clinic" in v.own("grep -r clinic.example files"), v.own("ls files/VYRE"))
+    v.order("forget", "allt")
+    time.sleep(3)
+    left = v.own("grep -rl clinic.example files")
+    ok("no file has the name of a site that was visited", not left.strip(), left)
+    ok("nor has a picture, except for the favorites", "shop.example.png" in faces() and "clinic.example.png" not in faces(), faces())
 
 
 def stuck():
@@ -645,6 +829,109 @@ def stuck():
     v.tap("Stop")
     ok("and can be ended", v.sees("The page stopped", most=15), (v.state(), list(v.things())))
     ok("after which others open", v.go(WEB + "/echo/after", "/echo/after"), v.state())
+    hang = "for(const t=Date.now();Date.now()-t<%d;);"
+    another("front")
+    p = v.page("/echo/another")
+    p.do(hang % 60000)
+    p.close()
+    time.sleep(.5)
+    v.order("close", v.state()["id"])
+    calm = v.page("/echo/after")
+    try:
+        calm.s.settimeout(15)
+        lives = calm.js("1+1") == 2
+    except OSError:
+        # The process has ended, and the page is there again in a new one.
+        lives = v.until(lambda: v.pages(), 5) and v.page("/echo/after").js("1+1") == 2
+    ok("when a page that hangs is closed the others go on", lives and v.state()["url"].endswith("/echo/after"), v.state())
+    calm.close()
+    v.go(WEB + "/form.html", "A form")
+    time.sleep(1)
+    p = v.page("form.html")
+    write(p, "#words", "apelsin")
+    ok("VYRE knows that something is written", v.until(lambda: v.state()["unsaved"] == "1", 4), v.state())
+    another("front")
+    q = v.page("/echo/another")
+    q.do(hang % 15000)
+    q.close()
+    time.sleep(.5)
+    v.order("close", v.state()["id"])
+    ok("what is written is not thrown away without a question", v.sees("The page isn't responding", most=12), list(v.things()))
+    time.sleep(.5)
+    v.tap("Wait") if v.find("Wait", 1) else None
+    ok("and is there when the page goes on", p.js("words.value") == "apelsin" and not v.sees("isn't responding", most=1), list(v.things()))
+    p.close()
+
+
+def again():
+    """Try again, Reload and Back where WebView has an answer of its own."""
+    v.go(WEB + "/echo/first", "/echo/first")
+    first = v.state()["id"]
+    serve.shut.set()
+    v.order("open", WEB + "/slow?s=13", "front", first)
+    ok("a server that says nothing", v.until(lambda: v.state()["state"] == "wrong", 10), v.state())
+    serve.shut.clear()
+    me = v.state()["id"]
+    time.sleep(.5)
+    v.tap("Try again")
+    time.sleep(1)
+    ok("WebView's own words are not seen while it is tried again", len(colours(.06, .2)) == 1, v.state())
+    v.shot(folder + "/again.png")
+    v.order("show", first)
+    time.sleep(.5)
+    v.order("show", me)
+    time.sleep(.5)
+    ok("nor after another tab", len(colours(.06, .2)) == 1, v.state())
+    time.sleep(8.5)
+    ok("nor when it takes long", v.state()["loading"] == "1" and len(colours(.06, .85)) == 1, v.state())
+    v.tap("Stop")
+    ok("when it is stopped the reason is back", v.sees("The page could not be opened", "Try again") and v.state()["state"] == "wrong", (v.state(), list(v.things())))
+    v.tap("Try again")
+    ok("and the page is seen when it comes", v.until(lambda: v.state()["title"] == "slow" and v.state()["loading"] == "0", 20) and v.until(lambda: len(colours(.06, .85)) > 1, 3), v.state())
+    v.order("show", first)
+    v.go(WEB + "/form.html", "A form")
+    time.sleep(1)
+    p = v.page("form.html")
+    write(p, "#words", "apelsin")
+    press(p, "send")
+    p.close()
+    v.until(lambda: v.state()["url"].endswith("/echo/answer") and v.state()["loading"] == "0", 8)
+    asks = lambda: v.sees("Send the form again?", "What you wrote will be sent once more")
+    for verb in ("reload", "desktop"):
+        v.order(verb, first, *([1] if verb == "desktop" else []))
+        ok(f"the answer to a form is not loaded again without a question ({verb})", asks(), (v.state(), list(v.things())))
+        v.shot(folder + "/resend.png")
+        time.sleep(.5)
+        v.sh("input keyevent KEYCODE_BACK")
+        ok("Back is no, and nothing loads", v.until(lambda: v.state()["loading"] == "0", 4) and count("/echo/answer") == 1 and v.state()["url"].endswith("/echo/answer"), v.state())
+    v.sh("input keyevent KEYCODE_HOME")
+    time.sleep(1)
+    v.order("reload", first)
+    time.sleep(1)
+    v.start()
+    ok("nobody is asked who cannot see it, and nothing is sent", v.until(lambda: v.state()["loading"] == "0", 4) and count("/echo/answer") == 1, v.state())
+    v.order("reload", first)
+    asks()
+    time.sleep(.5)
+    v.tap("Send again") if v.find("Send again", 1) else None
+    ok("yes sends it again", v.until(lambda: count("/echo/answer") == 2, 6) and v.until(lambda: v.state()["loading"] == "0", 4), (serve.asked, v.state()))
+    v.go(WEB + "/echo/after", "/echo/after")
+    v.order("back", first)
+    ok("back to an answer that may not be kept", v.until(lambda: v.state()["state"] == "wrong", 8) and not v.sees("offline", most=.5), list(v.things()))
+    time.sleep(.5)
+    v.tap("Try again")
+    ok("there it is asked about too", asks(), (v.state(), list(v.things())))
+    time.sleep(.5)
+    v.tap("Cancel") if v.find("Cancel", 1) else None
+    ok("and after a no the reason is there again", v.sees("The page could not be opened", "Try again"), list(v.things()))
+    time.sleep(.5)
+    v.tap("Try again")
+    asks()
+    time.sleep(.5)
+    v.tap("Send again") if v.find("Send again", 1) else None
+    ok("what was written goes with it", v.until(lambda: count("/echo/answer") == 3, 6) and serve.seen["/echo/answer"].get("Content-Length") == "13" and v.until(lambda: v.state()["state"] == "plain", 4), (serve.asked, serve.seen["/echo/answer"], v.state()))
+    v.order("go", first, "https://round.example/round")
+    ok("servers that send us round and round are left", v.until(lambda: v.state()["state"] == "wrong", 15) and count("/round") < 30, (count("/round"), v.state()))
 
 
 def holds():
@@ -796,6 +1083,31 @@ def danger():
     ok("and there is no way past", not any("nyway" in t for t in things), things)
     v.tap("Go back")
     ok("back is the page from before", v.until(lambda: v.state()["url"].endswith("/echo/before") and v.state()["state"] == "plain", 8), v.state())
+    p.js("location='/echo/moved';0")
+    ok("which may go on", v.until(lambda: v.state()["url"].endswith("/echo/moved") and v.state()["title"].endswith("/echo/moved"), 6), v.state())
+    v.go(WEB + "/slow?s=3", "slow")
+    v.go(WEB + "/echo/here", "/echo/here")
+    p.close()
+    p = v.page("/echo/here")
+    # The step back is still on its way when the warning is taken away.
+    p.js("setTimeout(()=>history.back(),1500);0")
+    p.post("Page.navigate", url="chrome://safe-browsing/match?type=malware")
+    v.sees("reported as dangerous", most=12)
+    time.sleep(1.5)
+    v.tap("Go back")
+    time.sleep(.5)
+    ok("the address is that of the page that is seen, not of one on its way", v.state()["url"].endswith("/echo/here"), v.state())
+    ok("and follows when it comes", v.until(lambda: v.state()["url"].endswith("/slow?s=3") and v.state()["title"] == "slow", 8), v.state())
+    p.close()
+    p = v.page("/slow")
+    p.post("Page.navigate", url="chrome://safe-browsing/match?type=malware")
+    v.sees("reported as dangerous", most=12)
+    time.sleep(1)
+    p.js("location='/echo/behind';0")
+    time.sleep(1.5)
+    ok("the warning stays when the page under it goes on", v.state()["state"] == "wrong" and v.sees("Go back"), v.state())
+    v.tap("Go back")
+    ok("and then the address is the new one", v.until(lambda: v.state()["url"].endswith("/echo/behind") and v.state()["title"].endswith("/echo/behind") and v.state()["state"] == "plain", 5), v.state())
     p.close()
     with network(False):
         v.order("go", v.state()["id"], "https://nowhere.example/")
@@ -846,7 +1158,7 @@ def prints():
     ok("and VYRE is there after it", app in v.sh("dumpsys activity activities | grep -m1 topResumedActivity"), v.state())
 
 
-PARTS = dict(find=find, site=site, danger=danger, sizes=sizes, prints=prints, plain=plain, safe=safe, spoof=spoof, dialogs=dialogs, windows=windows, ask=ask, files=files, floods=floods, apps=apps, guard=guard, secret=secret, stuck=stuck, holds=holds, film=film, look=look)
+PARTS = dict(find=find, site=site, danger=danger, sizes=sizes, prints=prints, plain=plain, safe=safe, spoof=spoof, dialogs=dialogs, windows=windows, ask=ask, files=files, floods=floods, apps=apps, guard=guard, letters=letters, secret=secret, forget=forget, stuck=stuck, again=again, holds=holds, film=film, look=look)
 
 if __name__ == "__main__":
     if not v.sh(f"pm path {app}", ok=True).strip():
@@ -858,7 +1170,7 @@ if __name__ == "__main__":
     for name in parts or PARTS:
         print(f"-- {name}: {PARTS[name].__doc__.splitlines()[0]}", flush=True)
         v.sh(f"input keyevent KEYCODE_WAKEUP; am force-stop {app}")
-        flags({"spoof": NAMES, "site": NAMES, "ask": NAMES + " " + MEDIA}.get(name))
+        flags({"spoof": NAMES, "site": NAMES, "ask": NAMES + " " + MEDIA, "guard": NAMES, "forget": NAMES, "again": NAMES}.get(name))
         serve.asked.clear()
         try:
             v.start(clear=True)

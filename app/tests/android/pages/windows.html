@@ -5,7 +5,7 @@
 <button onclick="setTimeout(()=>{w=window.open('/echo/late');say('late '+!!w)},7000)">open later</button>
 <button onclick="w=window.open('/file?name=fonster.txt');say('file')">open a file</button>
 <button onclick="w=window.open('/204');say('nothing')">open nothing</button>
-<button onclick="w=window.open('');w.document.write('<title>Written</title><h1>Written by the page</h1><button onclick=window.close()>close</button>');say('written')">write in a window</button>
+<button onclick="w=window.open('');w.document.write('<title>Written</title><h1>Written by the page</h1><button onclick=window.close()>close</button><a href=tel:+4631000000>call us</a><a href=/file?name=kvitto.txt>the receipt</a>');say('written')">write in a window</button>
 <button onclick="w=window.open('mailto:nn@exempel.se');say('mail')">open a letter</button>
 <button onclick="w&&w.close();say('closed')">close it</button>
 <button onclick="window.close();say('still here')">close this</button>

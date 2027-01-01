@@ -63,6 +63,32 @@ test "clearing the history also forgets the closed tabs of that time" {
     let _=say_to(mut c,"forget\tallt")
     assert c.closed.is_empty() && !saved(mut c,"stangda.txt").contains("s2.se") && !say_to(mut c,"undo").contains("front")
 }
+test "clearing the history leaves the names of its sites in no other file" {
+    let c=with_log("1767100000\thttps://www.b.se/\tB\n1767110000\thttps://a.se/\tA\n1767120000\thttps://a.se/2\tA\n")
+    c.marks=marks_read("https://www.favorit.se/x\tF\n")
+    let _=say_to(mut c,"go\t1\thttps://www.flik.se/")
+    let _=come(mut c,1,"https://www.flik.se/")
+    let _=say_to(mut c,"new\t1")
+    let _=say_to(mut c,"go\t2\thttps://hemlig.se/")
+    let _=come(mut c,2,"https://hemlig.se/")
+    let _=core_save(mut c)
+    // One visit: the other sites keep their pictures.
+    assert has_line(say_to(mut c,"unvisit\t1767100000\thttps://www.b.se/"),"faces\tfavorit.se\tflik.se\ta.se")
+    let _=say_to(mut c,"show\t1\nopen\thttps://gammal.se/\tfront")
+    let _=say_to(mut c,"close\t3")
+    assert has_line(say_to(mut c,"forget\t1h"),"faces\tfavorit.se\tflik.se\ta.se")
+    assert has_line(say_to(mut c,"forget\tallt"),"faces\tfavorit.se\tflik.se")
+    // The version before the last one goes too.
+    for name in ["flikar.txt","stangda.txt"] {
+        let how=""
+        for p in batch_parts(core_save(mut c)) { if p.name==name { how=p.how.clone() } }
+        assert how=="alone"
+        let _=say_to(mut c,"forget\tallt")
+    }
+    let _=core_save(mut c)
+    let _=say_to(mut c,"keep\t1\t1")
+    for p in batch_parts(core_save(mut c)) { assert p.how!="alone" }
+}
 test "to load again is not a new visit, and another day is" {
     let c=filled(1)
     let _=come(mut c,1,"https://s1.se/")

@@ -151,6 +151,10 @@ final class Core {
      */
     void turn(String... lines) {
         if (now != this) return;
+        if (!here()) {
+            clock.post(() -> turn(lines));
+            return;
+        }
         for (String l : lines) waiting.add(l);
         if (busy) return;
         busy = true;
@@ -158,6 +162,7 @@ final class Core {
             while (!waiting.isEmpty()) {
                 long seconds = System.currentTimeMillis() / 1000;
                 zone(seconds);
+                asked = waiting.stream().anyMatch(l -> !l.isEmpty() && l.charAt(0) != '!');
                 String all = String.join("\n", waiting), orders = null;
                 waiting.clear();
                 try {
@@ -178,6 +183,20 @@ final class Core {
         } finally {
             busy = false;
         }
+    }
+
+    private boolean asked;
+
+    /** Whether somebody has asked for what is being carried out. If not it comes from something that Android or a page has told. */
+    boolean asked() {
+        return asked;
+    }
+
+    /** Only the main thread may come here. For another one the core is taken, and that looks as if it had stopped: all pages would be loaded again, and the private tabs be gone. */
+    private static boolean here() {
+        if (Looper.myLooper() == Looper.getMainLooper()) return true;
+        Log.e("VYRE", "The core was asked from another thread", new IllegalStateException());
+        return false;
     }
 
     /** The core stopped. A new one starts from the files, and the pages with it. */
@@ -241,7 +260,7 @@ final class Core {
 
     /** An answer as it is. */
     String text(Object... ask) {
-        if (now != this) return "";
+        if (now != this || !here()) return "";
         String s = null;
         try {
             s = view(core, line(ask));
@@ -270,6 +289,10 @@ final class Core {
 
     void save() {
         if (now != this) return;
+        if (!here()) {
+            clock.post(this::save);
+            return;
+        }
         soon = false;
         String batch = null;
         try {

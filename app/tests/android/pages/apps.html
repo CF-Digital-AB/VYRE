@@ -12,5 +12,9 @@
 <a href="content://media/external/file">content</a>
 <a href="vyre://settings">VYRE's own page</a>
 <button onclick="setTimeout(()=>location='tel:+4631000000',7000)">telephone later</button>
+<a href="/go?to=tel%3A%2B4631000002">telephone by way of a server</a>
+<form method="post" action="/go?to=tel%3A%2B4631000003"><button>telephone as the answer to a form</button></form>
+<button onclick="setTimeout(()=>location='/go?to=tel%3A%2B4631000004',7000)">by way of a server later</button>
+<button onclick="location='tel:+46310'+(100000+Math.floor(Math.random()*9e5))">another number each time</button>
 <iframe src="tel:+4631000001" width="10" height="10"></iframe>
 <p id="out">nothing yet</p>

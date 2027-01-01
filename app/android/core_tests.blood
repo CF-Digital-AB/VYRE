@@ -293,6 +293,31 @@ test "when WebView shows its own error page Back goes to the page before" {
     let _=say_to(mut c,"!started\t1\thttps://a.se/")
     assert tab(c,"state")=="safe" && tab(c,"host")=="a.se"
 }
+test "a reason that is taken away is told, and the page under it may have moved" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"!failed\t1\tdanger\t1\thttps://ond.se/")
+    let _=say_to(mut c,"!address\t1\thttps://c.se/\n!title\t1\tC")
+    assert tab(c,"state")=="wrong" && tab(c,"host")=="ond.se"
+    assert has_line(say_to(mut c,"back\t1"),"uncover\t1") && tab(c,"url")=="https://c.se/" && tab(c,"title")=="C" && tab(c,"state")=="safe"
+}
+test "WebView's own error page never stands there without a reason" {
+    for end in ["stop\t2","!loading\t2\t0"] {
+        let c=filled(1)
+        let _=say_to(mut c,"open\thttps://b.se/\tfront")
+        let _=say_to(mut c,"!started\t2\thttps://b.se/\n!failed\t2\tsilent\tx\thttps://b.se/\n!finished\t2\t200")
+        let _=say_to(mut c,"reload\t2\n!loading\t2\t1")
+        assert tab(c,"state")=="blank"
+        let _=say_to(mut c,end)
+        assert tab(c,"state")=="wrong" && value(core_view(c,"wrong\t2"),"title")=="Sidan kunde inte öppnas" && value(core_view(c,"wrong\t2"),"code").is_empty()
+        // A page that came after it is a page like any other.
+        let _=say_to(mut c,"reload\t2")
+        let _=come(mut c,2,"https://b.se/")
+        let _=say_to(mut c,"reload\t2\n$end")
+        assert tab(c,"state")=="safe"
+    }
+}
 test "a page that failed without a network loads once when it is back" {
     let c=fresh()
     let _=say_to(mut c,"go\t1\thttps://a.se/")
@@ -366,6 +391,20 @@ test "the overview loads nothing until it closes" {
     let _=say_to(mut c,"close\t2")
     let shut=say_to(mut c,"!list\t0")
     assert count_of(shut,"make\t")==1 && has_line(shut,"front\t3")
+}
+test "the process of the pages is only ended by itself when nothing is lost" {
+    let c=filled(3)
+    assert core_view(c,"calm")=="1"
+    for p in ["!word\t1\tform|!word\t1\tklar","!word\t2\tspel|!started\t2\thttps://s2.se/","!call\t2\t1|!call\t2\t0","keep\t1\t1|keep\t1\t0","!started\t3\tabout:blank|!started\t3\thttps://s3.se/"] {
+        let q=p.split("|")
+        let _=say_to(mut c,q[0])
+        assert core_view(c,"calm")=="0"
+        let _=say_to(mut c,q[1])
+        assert core_view(c,"calm")=="1"
+    }
+    // What has been put away is not in it.
+    let _=say_to(mut c,"keep\t1\t1\n!gone\t1")
+    assert core_view(c,"calm")=="1"
 }
 test "sound, calls, downloads and unsaved text keep a page" {
     let c=fresh()
@@ -469,7 +508,7 @@ test "files that could not be written are written again" {
     let _=say_to(mut c,"!unwritten")
     let names=""
     for p in batch_parts(core_save(mut c)) { names.push("${p.name}:${p.how} ") }
-    assert names.contains("historik.txt:safe") && names.contains("flikar.txt:quick") && names.contains("tillstand.txt:safe") && names.contains("stangda.txt:quick")
+    assert names.contains("historik.txt:safe") && names.contains("flikar.txt:alone") && names.contains("tillstand.txt:safe") && names.contains("stangda.txt:alone")
 }
 test "the batch is read as it was written" {
     let out=""
@@ -485,7 +524,7 @@ test "the batch is read as it was written" {
 test "no line can stop the core" (seed:u64,mut random:std.Tape) {
     let verbs=["new","open","go","show","close","unused","undo","reopen","back","forward","reload","stop","move","nudge","duplicate","free","mute","keep","desktop","game","plain","window","folder\tnew","folder\tname","folder\tcolor","folder\tfold","folder\tdissolve","folder\tclose","folder\tfree","folder\tmove","mark","unmark","markedit","markmove","shield","allow","disallow","set","role","forget","unvisit","wipe","!start","!locale","!zone","!away","!tick","!trim","!list","!role","!unwritten","!unguarded","!online","!started","!address","!trail","!title","!finished","!failed","!loading","!stopped","!place","!word","!gone","!link","!window","!downloads","!call",""]
     let parts=["","0","1","2","3","4","1 2 3","2 2 9","-1","18446744073709551615","99999999999999999999999","-9223372036854775808","new","all","https://a.se/","http://b.se/x#y","https://å.se/ö?q=\u{1F600}","about:blank","vyre://start","vyre://settings","https://","https://:80","http://@","https://[::1]/","javascript:alert(1)","exempel.se","vad är klockan","\u{1F468}\u{200D}\u{1F469}","å","%1 %2","allt","24h","*","camera mic","place","form","media","tyst","cert","host","offline","silent","front","behind","private","outside","shared","på","av","tumme","shield","språk","zh-CN","snål","minne"]
-    let views=["tab\t0","tab\t2","app","tabs\t0\t","tabs\t1\ta","recent\t5","links\t1 2 3","start","hint\ta","hint\thttps://å","wrong\t1","wrong\t2","setup","paused","past\t\t5","past\ta\t18446744073709551615","spans","marks","may\ta.se","allowed\t1\ta.se\tcamera","guarded\thttps://a.se/","script","say\tNy flik\tå","","okänd"]
+    let views=["tab\t0","tab\t2","app","tabs\t0\t","tabs\t1\ta","recent\t5","links\t1 2 3","start","hint\ta","hint\thttps://å","wrong\t1","wrong\t2","setup","paused","past\t\t5","past\ta\t18446744073709551615","spans","marks","may\ta.se","allowed\t1\ta.se\tcamera","guarded\thttps://a.se/","script","calm","say\tNy flik\tå","","okänd"]
     let c=core_open(Files {},"sv-SE")
     let _=core_turn(mut c,1000,1767200000,"!start\t1\tW")
     for _ in 0..60 {

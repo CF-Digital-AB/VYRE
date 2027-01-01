@@ -145,6 +145,7 @@ fn batch_write(folder:str,batch:str) -> bool needs { Sys } {
         let path="$folder/${p.name}"
         if p.how=="add" { if !put_bytes(path,p.text,"ab",false) { ok=false } }
         else if p.how=="quick" { if !write_often(path,p.text) { ok=false } }
+        else if p.how=="alone" { if write_file(path,p.text) { drop_file("$path.gammal") } else { ok=false } }
         else if !write_file(path,p.text) { ok=false }
     }
     ok

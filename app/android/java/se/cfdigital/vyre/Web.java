@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.net.http.SslError;
 import android.os.Handler;
 import android.os.Looper;
@@ -44,9 +45,11 @@ import androidx.webkit.WebViewFeature;
 import androidx.webkit.WebViewMediaIntegrityApiStatusConfig;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,14 +65,20 @@ final class Web extends WebView {
 
     final long id;
     final boolean secret;
+    /** The private session it belongs to, or null. There may be another one later. */
+    final String session;
     /** A script opened it, so a script may close it. */
     boolean window;
     /** It has the camera or the microphone. */
     boolean call;
     /** The process does not answer, and the user knows. */
     boolean hung;
+    /** WebView has said that the process does not answer, and not yet that it does again. */
+    boolean deaf;
     /** The page has drawn something since it was made. */
     boolean drawn;
+    /** What it has to show is WebView's own error page. */
+    boolean wreck;
     /** How many documents have been shown in it. */
     int opened;
     /** The window that a page has asked for and nobody has answered yet. */
@@ -91,14 +100,18 @@ final class Web extends WebView {
     /** The last address that a form was sent to. It cannot be asked for again. */
     private volatile String posted = "";
     private volatile boolean shielded = true;
+    /** Whether Shield is on for what lies before and after this page. These threads may not ask the core. */
+    private volatile Map<String, Boolean> ways = Map.of();
     private final AtomicInteger stopped = new AtomicInteger();
     /** What was stopped on the page that is still on the screen while another one is on its way, or -1. */
     private volatile int before = -1;
     private final AtomicBoolean counting = new AtomicBoolean();
 
-    private boolean told = true, busy, begun, refused;
+    private boolean told = true, busy, begun, refused, looking;
     private int status = 200, icons, words;
     private long second, placed;
+    /** When somebody last set something on its way here, or 0 when the page has gone on by itself since then. */
+    private volatile long wanted;
     private String failed = "";
 
     // What waits to be told, so that a page cannot keep the core busy.
@@ -110,16 +123,17 @@ final class Web extends WebView {
     private long askedAt;
     private final Set<String> silent = new HashSet<>();
 
-    /** `profile` is the private session's, or null. */
+    /** `session` is the name of the private one's profile, or null. */
     @SuppressWarnings({"deprecation", "removal"})
     @SuppressLint({"SetJavaScriptEnabled", "RequiresFeature"})
-    Web(Main m, long id, String profile, boolean desktop) {
+    Web(Main m, long id, String session, boolean desktop) {
         super(m);
         this.m = m;
         this.id = id;
-        secret = profile != null;
+        this.session = session;
+        secret = session != null;
         // Has to be the first thing that happens to a WebView.
-        if (secret) WebViewCompat.setProfile(this, profile);
+        if (secret) WebViewCompat.setProfile(this, session);
         WebSettings s = getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -141,7 +155,7 @@ final class Web extends WebView {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEBVIEW_MEDIA_INTEGRITY_API_STATUS)) WebSettingsCompat.setWebViewMediaIntegrityApiStatus(s, new WebViewMediaIntegrityApiStatusConfig.Builder(WebViewMediaIntegrityApiStatusConfig.WEBVIEW_MEDIA_INTEGRITY_API_DISABLED).build());
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ATTRIBUTION_REGISTRATION_BEHAVIOR)) WebSettingsCompat.setAttributionRegistrationBehavior(s, WebSettingsCompat.ATTRIBUTION_BEHAVIOR_DISABLED);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOWNLOAD_FAVICONS_ENABLED)) WebSettingsCompat.setDownloadFaviconsEnabled(s, !secret);
-        m.pages.jar(secret).setAcceptThirdPartyCookies(this, false);
+        m.pages.jar(session).setAcceptThirdPartyCookies(this, false);
         setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, true);
         look();
         desktop(desktop);
@@ -180,7 +194,7 @@ final class Web extends WebView {
         soon = false;
         if (gone) return;
         List<String> lines = new ArrayList<>();
-        if (moved && !refused) {
+        if (moved) {
             lines.add(line("!address", Names.cut(address, Names.LONG)));
             trail(lines);
         }
@@ -201,6 +215,24 @@ final class Web extends WebView {
         row[0] = here - from;
         for (int i = from; i < to; i++) row[i - from + 1] = Names.cut(list.getItemAtIndex(i).getUrl(), Names.LONG);
         lines.add(line("!trail", row));
+        ways();
+    }
+
+    /** Also when Shield has been paused somewhere or is on again. */
+    void ways() {
+        WebBackForwardList list = copyBackForwardList();
+        int here = list.getCurrentIndex();
+        Map<String, Boolean> sites = new HashMap<>(), all = new HashMap<>();
+        for (int i = Math.max(0, here - 15); i < Math.min(list.getSize(), here + 15); i++) {
+            String url = Names.page(list.getItemAtIndex(i).getUrl());
+            all.put(url, sites.computeIfAbsent(Names.host(url), h -> guards(url)));
+        }
+        ways = all;
+    }
+
+    private boolean guards(String url) {
+        String on = m.core.text("guarded", url).trim();
+        return on.isEmpty() ? shielded : on.equals("1");
     }
 
     // --------------------------------------------------------------- What the page says
@@ -259,10 +291,19 @@ final class Web extends WebView {
     }
 
     void load(String url) {
-        ordered();
-        coming = url;
+        boolean again = wreck && posted.equals(url) && address.equals(url);
+        // Not when the page itself goes on, or when a tab is opened again at a start or because the network is back.
+        if (m.core.asked()) {
+            ordered();
+            wanted = SystemClock.uptimeMillis();
+        }
+        refused = false;
+        failed = "";
+        going(url);
         busy = true;
-        loadUrl(url);
+        // What was written in a form is only left in WebView. It asks before it sends it again.
+        if (again) reload();
+        else loadUrl(url);
     }
 
     void anew() {
@@ -274,6 +315,12 @@ final class Web extends WebView {
     void step(int way) {
         ordered();
         goBackOrForward(way);
+    }
+
+    /** The user has read why a page did not open and is back at the one under it. Where that one is the core knows: it has been told all the time. */
+    void uncovered() {
+        ordered();
+        tell("!stopped", stopped.get());
     }
 
     /** The user wants something of the page, so what it was refused before is forgotten. */
@@ -293,6 +340,7 @@ final class Web extends WebView {
         s.setTextZoom(Math.round(getResources().getConfiguration().fontScale * Math.max(50, Main.number(m.app.getOrDefault("size", "100")))));
         s.setSafeBrowsingEnabled(!"0".equals(m.app.get("warn")));
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, Main.is(m.app, "darken"));
+        if (wreck) veil(true);
     }
 
     /** Game mode: two thumbs on the glass must not zoom. */
@@ -337,10 +385,20 @@ final class Web extends WebView {
         gone = true;
         clock.removeCallbacksAndMessages(null);
         forget();
-        // Every page shares the process. One that is stuck in this page would hold up all the others.
-        if (hung && getWebViewRenderProcess() != null) getWebViewRenderProcess().terminate();
+        if (hung) stop();
         else stopLoading();
         destroy();
+    }
+
+    /** The ordinary pages share one process, and the private ones another. */
+    boolean with(Web w) {
+        return Objects.equals(session, w.session);
+    }
+
+    /** Ends the process, and with it every page that shares it. */
+    void stop() {
+        WebViewRenderProcess all = getWebViewRenderProcess();
+        if (all != null) all.terminate();
     }
 
     // --------------------------------------------------------------- The place on the page
@@ -484,7 +542,9 @@ final class Web extends WebView {
     /** The user chose not to leave the page, so nothing is on its way any more. */
     void stays() {
         arrived();
-        tell("!loading", 0);
+        // With nothing there but WebView's own error page, the reason comes back.
+        if (wreck) tell("stop");
+        else tell("!loading", 0);
     }
 
     // --------------------------------------------------------------- Windows
@@ -506,9 +566,33 @@ final class Web extends WebView {
         clock.post(() -> giving = false);
         // A window that the page writes in itself never says that it has begun.
         child.clock.postDelayed(() -> {
-            if (!child.begun && !child.busy && child.coming == null) child.ready();
+            if (child.begun || child.busy || child.coming != null) return;
+            child.ready();
+            child.looked(() -> { });
         }, 600);
+        // Nobody gets a window without having touched something.
+        child.wanted = SystemClock.uptimeMillis();
         return true;
+    }
+
+    /** A page can write in a window that it has opened, and WebView says nothing about it. `then` runs when it is known whether one has. */
+    void looked(Runnable then) {
+        if (begun || !window) {
+            then.run();
+            return;
+        }
+        // To ask an empty window makes WebView say that about:blank has begun in it.
+        looking = true;
+        evaluateJavascript("document.body&&document.body.firstChild?1:0", s -> {
+            clock.post(() -> looking = false);
+            if (gone) return;
+            if (s.equals("1") && !begun) {
+                begun = true;
+                tell("!started", "about:blank");
+                if (!busy) tell("!loading", 0);
+            }
+            then.run();
+        });
     }
 
     private final Runnable late = this::forget;
@@ -522,8 +606,7 @@ final class Web extends WebView {
     /** Something is on its way to `url`. Shield has to be right before the new page's first requests, which come before the core has heard of it. */
     private void going(String url) {
         coming = url;
-        String on = m.core.text("guarded", url).trim();
-        if (!on.isEmpty()) shielded = on.equals("1");
+        shielded = guards(url);
     }
 
     /** Whatever was on its way is here, or never came. */
@@ -549,6 +632,7 @@ final class Web extends WebView {
 
     private void fail(String kind, Object code, String url) {
         arrived();
+        refused = false;
         failed = Names.page(url);
         tell("!failed", kind, code, Names.cut(url, Names.LONG));
     }
@@ -559,23 +643,34 @@ final class Web extends WebView {
     }
 
     private void ready() {
-        if (gone || drawn) return;
+        if (gone || drawn || wreck) return;
         drawn = true;
+        veil(false);
         if (front()) m.root.ready();
+    }
+
+    /** WebView's own error page is never seen. Ours stands over it, and while another try is on its way an empty page does. */
+    private void veil(boolean on) {
+        setForeground(on ? new ColorDrawable(m.look.page) : null);
+        setImportantForAccessibility(on ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     private final class Client extends WebViewClient {
         /** The new document has taken the old one's place. WebView also says it before an error, and about a window that its opener writes in. */
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
-            if (gone || refused) return;
+            // It is said about a dangerous page too, which never comes.
+            if (gone || refused && failed.equals(Names.page(url)) || looking && !begun && url.equals("about:blank")) return;
+            m.pages.heard(Web.this);
             begun = true;
+            wreck = false;
             opened++;
             call = false;
-            address = url;
             // The new page's first requests may have been stopped already.
             if (before < 0) stopped.set(0);
             before = -1;
             arrived();
+            // The core will say the same, but the page does not wait for it.
+            told = shielded = guards(url);
             icons = 0;
             if (refusals >= 5) getSettings().setJavaScriptCanOpenWindowsAutomatically(true);
             refusals = 0;
@@ -586,7 +681,11 @@ final class Web extends WebView {
                 words = 0;
                 listen();
             }
-            tell("!started", Names.cut(url, Names.LONG));
+            // Under a warning the page before goes on. Then doUpdateVisitedHistory tells where it is, and the warning stays.
+            if (!refused) {
+                address = url;
+                tell("!started", Names.cut(url, Names.LONG));
+            }
             // At the latest a moment after the document has come, also when it draws nothing.
             if (!drawn) clock.postDelayed(Web.this::ready, 1200);
         }
@@ -601,7 +700,7 @@ final class Web extends WebView {
         }
 
         @Override public void doUpdateVisitedHistory(WebView v, String url, boolean again) {
-            if (gone || refused) return;
+            if (gone) return;
             address = url;
             moved = true;
             // A new document is told at once. A page that only writes a new address for itself can do so all the time.
@@ -612,11 +711,13 @@ final class Web extends WebView {
         }
 
         @Override public void onPageFinished(WebView v, String url) {
-            if (gone || refused) return;
+            if (gone) return;
+            int was = status;
+            status = 200;
+            if (refused) return;
             moved = true;
             flush();
-            tell("!finished", status);
-            status = 200;
+            tell("!finished", was);
             if (stopped.get() > 0) tell("!stopped", stopped.get());
         }
 
@@ -625,8 +726,17 @@ final class Web extends WebView {
             try {
                 String url = r.getUrl().toString();
                 if (r.isForMainFrame()) {
-                    if ("POST".equals(r.getMethod())) posted = url;
+                    if ("POST".equals(r.getMethod())) {
+                        posted = url;
+                        wanted = r.hasGesture() ? SystemClock.uptimeMillis() : 0;
+                    }
                     coming = url;
+                    Boolean on = ways.get(Names.page(url));
+                    if (on != null) shielded = on;
+                    // Where a form goes WebView has not told. The answer takes longer than to ask.
+                    else clock.post(() -> {
+                        if (!gone && url.equals(coming)) going(url);
+                    });
                     int old = stopped.getAndSet(0);
                     if (before < 0) before = old;
                     return null;
@@ -648,6 +758,8 @@ final class Web extends WebView {
             switch (scheme) {
                 case "https": case "http":
                     if (!r.isForMainFrame()) return false;
+                    if (r.hasGesture()) wanted = SystemClock.uptimeMillis();
+                    else if (!r.isRedirect()) wanted = 0;
                     if (scheme.equals("http") && !m.pages.plain(Names.host(url))) {
                         going(url);
                         tell("!link", Names.cut(url, Names.LONG), r.isRedirect() ? 1 : 0);
@@ -657,11 +769,16 @@ final class Web extends WebView {
                     return false;
                 case "about": case "blob": case "data": return false;
                 default:
-                    boolean hand = r.hasGesture();
+                    // When a server sends us there WebView no longer knows of the finger that began it.
+                    boolean hand = r.hasGesture() || r.isRedirect() && r.isForMainFrame() && wanted != 0 && SystemClock.uptimeMillis() - wanted < 20_000;
                     // The answer may take this page away, and WebView is still in the middle of asking.
-                    clock.post(() -> m.pages.ask.outside(Web.this, url, hand));
+                    clock.post(() -> looked(() -> m.pages.ask.outside(Web.this, url, hand)));
                     return true;
             }
+        }
+
+        @Override public void onFormResubmission(WebView v, Message no, Message yes) {
+            m.pages.ask.resend(Web.this, no, yes);
         }
 
         @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse answer) {
@@ -670,11 +787,17 @@ final class Web extends WebView {
 
         @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
             String url = r.getUrl().toString(), text = String.valueOf(e.getDescription());
-            if (gone || refused || !r.isForMainFrame() || text.contains("ERR_ABORTED")) return;
+            if (gone || !r.isForMainFrame() || text.contains("ERR_ABORTED")) return;
             // The reason has been told already, and this only says that nothing came.
             if (failed.equals(Names.page(url))) return;
+            wreck = true;
+            drawn = false;
+            veil(true);
+            // Back to the answer to a form, which the site does not let anybody keep. It is not the network that is missing.
+            boolean form = text.contains("ERR_CACHE_MISS");
+            if (form) posted = url;
             int code = e.getErrorCode();
-            fail(code == ERROR_UNSAFE_RESOURCE ? "danger" : !m.pages.online() && !Names.here(Names.host(url)) ? "offline" : code == ERROR_HOST_LOOKUP ? "host"
+            fail(form ? "other" : code == ERROR_UNSAFE_RESOURCE ? "danger" : !m.pages.online() && !Names.here(Names.host(url)) ? "offline" : code == ERROR_HOST_LOOKUP ? "host"
                     : code == ERROR_CONNECT || code == ERROR_TIMEOUT || code == ERROR_IO ? "silent" : "other", text, url);
         }
 
@@ -719,12 +842,14 @@ final class Web extends WebView {
         @Override public void onRenderProcessUnresponsive(WebView v, WebViewRenderProcess process) {
             long now = SystemClock.uptimeMillis();
             if (since == 0) since = now;
-            if (!gone && now - since > 4000) m.pages.ask.hung(Web.this);
+            deaf = true;
+            if (!gone && now - since > 4000) m.pages.ask.hung(Web.this, true);
         }
 
         @Override public void onRenderProcessResponsive(WebView v, WebViewRenderProcess process) {
             since = 0;
-            m.pages.ask.awake();
+            deaf = false;
+            m.pages.heard(Web.this);
         }
     }
 
@@ -742,12 +867,12 @@ final class Web extends WebView {
                 still();
             } else {
                 // Nothing has come yet, and a tab without a page is taken away. If it was a file, WebView tells in a moment.
-                clock.postDelayed(Web.this::still, 500);
+                clock.postDelayed(() -> looked(Web.this::still), 500);
             }
         }
 
         @Override public void onReceivedTitle(WebView v, String text) {
-            if (gone || refused) return;
+            if (gone) return;
             title = Names.cut(text == null ? "" : text, 300);
             soon();
         }

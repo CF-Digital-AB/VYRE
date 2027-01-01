@@ -16,13 +16,15 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 
 /**
  * Lets a test on the computer steer VYRE and see what it shows. Only in a build of one's own,
  * which Android calls debuggable, and only when adb has set debug.vyre.test to 1. The released
  * APK has neither.
  *
- * order.txt: lines for the core. The file is taken away when they have been carried out.
+ * order.txt: lines for the core. The file is taken away when they have been carried out. When the first one is *,
+ * they come from a thread that may not talk to the core, and that does so all the time meanwhile.
  * state.txt: the views tab, app and tabs, after every change.
  * lage.txt: what can be touched or read, each with left, top, right, bottom, kind and name.
  */
@@ -60,7 +62,11 @@ final class Test {
             File order = new File(folder, "order.txt");
             if (order.exists()) {
                 String[] lines = new String(Files.readAllBytes(order.toPath()), StandardCharsets.UTF_8).split("\n");
-                m.core.turn(lines);
+                if (lines[0].equals("*")) new Thread(() -> {
+                    m.core.turn(Arrays.copyOfRange(lines, 1, lines.length));
+                    for (int i = 0; i < 2000; i++) m.core.text("app");
+                }).start();
+                else m.core.turn(lines);
                 changed = true;
                 Files.delete(order.toPath());
             }
