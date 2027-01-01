@@ -27,6 +27,17 @@ final class Ward {
     }
 
     /**
+     * The page itself is asked for. `guarded` is null when that cannot be known at once. Then what was said
+     * when it began to come holds, or what holds for the same site now, and otherwise Shield is on.
+     */
+    synchronized void asked(String url, Boolean guarded) {
+        String site = Names.host(url);
+        if (guarded != null) coming(url, guarded);
+        else if (to == null || !Names.host(to).equals(site)) coming(url, !Names.host(at).equals(site) || on);
+        else coming(url, then);
+    }
+
+    /**
      * Nothing loads any more. It may be the page before that is told about, just after the next one has
      * been asked for, and so that one is not forgotten.
      */

@@ -764,7 +764,7 @@ final class Web extends WebView {
                     }
                     coming = url;
                     Boolean on = ways.get(Names.page(url));
-                    ward.coming(url, on != null ? on : ward.here());
+                    ward.asked(url, on);
                     // Where a form goes WebView has not told. The answer takes longer than to ask.
                     if (on == null) clock.post(() -> {
                         if (!gone && url.equals(coming)) going(url);

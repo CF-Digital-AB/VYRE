@@ -62,6 +62,19 @@ final class WardTest {
         w.stays();
         is(!w.guards(OTHER) && !w.guards("") && w.page("") == null, "and has the pause again when it is known");
 
+        // The page itself is asked for before the core can be.
+        w = on(PAUSED, false);
+        w.coming(GUARDED, true);
+        w.asked(GUARDED, null);
+        is(w.guards("") && w.guards(GUARDED) && !w.guards(PAUSED), "what was said of it holds, not the pause on the page before");
+        w = on(PAUSED, false);
+        w.asked(GUARDED, null);
+        is(w.guards("") && w.guards(GUARDED), "on for a site that nobody has told about, as where a form goes");
+        w.asked("https://paused.example/form", null);
+        is(!w.guards("") && !w.guards(PAUSED), "the same site keeps its pause");
+        w.asked(GUARDED, false);
+        is(!w.guards(GUARDED), "and what is known is used");
+
         // Turned on and off, for a whole site.
         w = on(GUARDED, true);
         w.turn("https://guarded.example/elsewhere", false);
