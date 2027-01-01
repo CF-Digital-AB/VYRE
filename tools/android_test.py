@@ -269,15 +269,20 @@ class Test:
         r = self.seen(name, wait)
         if not r:
             raise Missing(f"nothing is called {name}. There is: {self.names()}")
+        # A menu slides in, and a finger aims at the row where it stops.
+        if re.split(r"[ $]", r[1].split(" +")[0])[-1] in ("Line", "Tile"):
+            r = until(lambda: self.still(name), 4) or r
         self.phone.shell(f"input tap {round(r[2] + (r[4] - r[2]) * part)} {(r[3] + r[5]) // 2}")
+
+    def still(self, name):
+        """The place of this, or nothing while it moves."""
+        r = self.seen(name)
+        time.sleep(0.4)
+        return r if r and r == self.seen(name) else None
 
     def hold(self, name, wait=10.0):
         # A finger that stays has to stay on the same thing, and what is above a keyboard moves while it comes.
-        def still():
-            r = self.seen(name)
-            time.sleep(0.4)
-            return r if r and r == self.seen(name) else None
-        r = until(still, wait) or self.seen(name)
+        r = until(lambda: self.still(name), wait) or self.seen(name)
         if not r:
             raise Missing(f"nothing is called {name}. There is: {self.names()}")
         x, y = (r[2] + r[4]) // 2, (r[3] + r[5]) // 2
@@ -1237,7 +1242,7 @@ def check_spoken(t):
 
     def pane(name):
         return any(f"={name}" in r[1] for r in t.places())
-    t.ok("the overview has a name", pane("Tabs, 2 open"), str([r[1] for r in t.places()]))
+    t.ok("the overview has a name", until(lambda: pane("Tabs, 2 open"), 4), str([r[1] for r in t.places()]))
     r = t.seen("Search 2 tabs", 4)
     t.ok("its search offers nothing of the page", r and "+" not in r[1], str(r))
     t.tap("Private 0")
