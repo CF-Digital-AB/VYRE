@@ -881,6 +881,13 @@ fn batch(mut out:str,name:str,how:str,text:str) {
     out.push("$name\t$how\t$n\n")
     out.push(text)
 }
+// What is opened again is the same tab as the one that was saved.
+fn keep(mut s:Session,p:Page) -> bool {
+    let k=last_open(kept_of(p))
+    if !may_open(k.url) || s.tabs.len()>=TAB_CAP { return false }
+    s.tabs.push(k)
+    true
+}
 fn kept_of(p:Page) -> Kept {
     let way=whole_trail(p.before,p.seen,p.after,p.url)
     // What somebody asked for comes first, if nothing has come in its place.
@@ -897,20 +904,33 @@ fn core_session(c:Core) -> str {
     let s=Session { folders:c.folders.clone() }
     let latest:u64=0
     for p in c.pages {
-        if p.secret { continue }
-        let k=last_open(kept_of(p))
-        if !may_open(k.url) { continue }
+        if p.secret || !keep(mut s,p) { continue }
         // Behind a private tab the last ordinary one is remembered.
-        if p.id==c.current || page_is_secret(c,c.current) && p.fronted>latest { s.active=s.tabs.len(); latest=p.fronted }
-        s.tabs.push(k)
+        if p.id==c.current || page_is_secret(c,c.current) && p.fronted>latest { s.active=s.tabs.len()-1; latest=p.fronted }
     }
     session_whole(s)
 }
 fn page_is_secret(c:Core,id:u64) -> bool { let i=page_at(c,id); i<c.pages.len() && c.pages[i].secret }
 // The last line says how many tabs there were, so a file that was cut short
-// is noticed. Older versions skip lines they do not know.
+// is noticed. Older versions skip lines they do not know. When a thousand tabs
+// have long ways back they are made shorter: all of it goes through Java's
+// memory, and is written again at every change.
+const SESSION_BYTES: u64 = 8000000
 fn session_whole(s:Session) -> str {
-    let text=session_write(s)
     let n=s.tabs.len()
-    "${text}slut\t$n\n"
+    let own:u64=0
+    let all:u64=0
+    for t in s.tabs { own=own+t.url.len()+t.title.len(); all=all+way_size(t.trail) }
+    if own+all<=SESSION_BYTES { return "${session_write(s)}slut\t$n\n" }
+    let less=s.clone()
+    let share=(SESSION_BYTES-std.num.min(own,SESSION_BYTES))/n
+    for i in 0..n {
+        while less.tabs[i].trail.len()>1 && way_size(less.tabs[i].trail)>share {
+            // The end that is farthest from the page goes.
+            let last=less.tabs[i].trail.len()-1
+            if less.tabs[i].at*2>last { let _=less.tabs[i].trail.remove(0) ?? ""; less.tabs[i].at=less.tabs[i].at-1 } else { less.tabs[i].trail.truncate(last) }
+        }
+    }
+    "${session_write(less)}slut\t$n\n"
 }
+fn way_size(urls:[str]) -> u64 { let n:u64=0; for u in urls { n=n+u.len()+1 }; n }

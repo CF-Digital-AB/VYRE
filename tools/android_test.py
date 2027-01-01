@@ -818,6 +818,24 @@ def check_long(t):
     t.ok("and the long address is still whole", t.came(link + "z"), len(t.state().now["url"]))
 
 
+def check_many(t):
+    """A thousand tabs with long ways back are more than ten million characters."""
+    lines = ["VYRE 2", "aktiv\t0", f"flik\t{t.full('/ett')}\tEtt\t0\t0\t0"]
+    for n in range(1, 1000):
+        way = [f"https://s{n}.example/{k}?" + "x" * 340 for k in range(30)]
+        lines.append("\t".join(["flik", way[29], f"Sida {n}", "0", "0", "29", *way]))
+    t.clean()
+    t.mine("mkdir -p files/VYRE && cat > files/VYRE/flikar.txt", data="\n".join([*lines, "slut\t1000", ""]).encode())
+    t.start()
+    s = t.came("/ett")
+    t.ok("a thousand tabs are all there after a start", s and len(s.tabs) == 1000, len(t.state().tabs))
+    t.tap("Address, ")
+    t.write(t.full("/tva")[7:])
+    came = t.came("/tva")
+    last = until(lambda: (lambda x: x if "/tva" in x else "")(t.mine("head -n 3 files/VYRE/flikar.txt")) and t.mine("tail -n 1 files/VYRE/flikar.txt").strip(), 8)
+    t.ok("and in the file when it is written again", came and last == "slut\t1000", last)
+
+
 def check_windows(t):
     page = t.fresh("/ett")
     t.tap_in(page, "#ny")
@@ -1095,7 +1113,7 @@ def check_released(t, apk, times):
 
 # ------------------------------------------------------------- All of it
 CHECKS = [check_start, check_address, check_search, check_back, check_tabs, check_reopen, check_folders, check_sleep, check_killed, check_rebuilt, check_waiting,
-          check_language, check_shield, check_private, check_outside, check_long, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download,
+          check_language, check_shield, check_private, check_outside, check_long, check_many, check_windows, check_rotation, check_buttons, check_text, check_dying, check_certificate, check_download,
           check_keyboard, check_looks]
 SHORT = (check_start, check_address, check_back, check_tabs, check_killed, check_shield, check_rotation)
 
