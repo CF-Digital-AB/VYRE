@@ -31,7 +31,7 @@ The release ZIP, the setup program and their checksums appear under `build/packa
 
 ## Check where the files were built
 
-After a push to main, the `attest` job in `build.yml` has GitHub sign a statement for the Linux and macOS packages, the developer packages and VYRE.exe itself. The statement names the commit and the workflow. The job starts when every other job has passed. It is the only one with the right to ask for a statement, so it must never check out the repository or start a program from a package.
+After a push to main, the `attest` job in `build.yml` has GitHub sign a statement for the Linux and macOS packages, the unsigned APK, the developer packages and VYRE.exe itself. The statement names the commit and the workflow. The job starts when every other job has passed. It is the only one with the right to ask for a statement, so it must never check out the repository or start a program from a package.
 
 Before you publish, check VYRE.exe from the finished ZIP and the three Linux and macOS packages against the release commit. This also finds a VYRE.exe that was changed on the machine where the packages were put together.
 

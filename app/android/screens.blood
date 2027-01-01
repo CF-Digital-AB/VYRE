@@ -110,7 +110,7 @@ fn setup_view(c:Core) -> str {
     put(mut out,["open","wipe",say(w,"Kakor, inloggningar och cache"),say(w,"Du loggas ut överallt")])
 
     put(mut out,["head",say(w,"Om")])
-    put(mut out,["open","version",fill(say(w,"Version %1"),[VERSION]),""])
+    put(mut out,["open","version",fill(say(w,"Version %1"),[full_version(VERSION)]),""])
     put(mut out,["open","engine",fill(say(w,"Sidorna ritas av %1"),[if c.engine.is_empty() {"Android System WebView"} else {c.engine.clone()}]),""])
     put(mut out,["open","releases",say(w,"Leta efter en ny version"),""])
     put(mut out,["open","licences",say(w,"Källkod och licenser"),""])

@@ -1,6 +1,6 @@
 # Start VYRE on Android
 
-VYRE needs Android 10 or later and a 64-bit ARM processor, as most phones from 2019 and later have. If your phone says that the app is not compatible, it lacks one of the two. It is not in Google Play. You download one file, an APK, and open it. Your phone will warn you more than once, and this page tells you what the warnings mean.
+VYRE needs Android 10 or later and a 64-bit ARM processor, as most phones from 2019 and later have. If your phone says that the app is not compatible, it lacks one of the two. It also needs Android System WebView 111 or later, which Google Play keeps up to date. VYRE is not in Google Play. You download one file, an APK, and open it. Your phone will warn you more than once, and this page tells you what the warnings mean.
 
 ## Install
 
@@ -19,7 +19,7 @@ The words differ a little between phones.
 - **Auto Blocker on Samsung phones** stops every app from outside the stores, and is often on. You find it under Settings, **Security and privacy**. You have to turn it off to install VYRE and to update it. Turn it on again each time. If you would rather leave it on, VYRE is not for that phone yet.
 - **Verified developers.** Google has begun to ask that whoever makes an app has proved who they are, first in Brazil, Indonesia, Singapore and Thailand, and is extending this to all countries during 2027. If the release notes do not say that VYRE is registered, your phone may refuse the file or ask you to go a longer way, with a wait of a day.
 
-VYRE asks for the camera, the microphone or your location only when a site wants them, and you choose each time. It never asks to read your messages, contacts, notifications or files. If a file that is called VYRE asks for that, it is not VYRE.
+VYRE asks for the camera, the microphone or your location only when a site wants them, and asks you first. Your answer holds while the tab stays on the site, or longer if you choose **Remember for**. It never asks to read your messages, contacts, notifications or files. If a file that is called VYRE asks for that, it is not VYRE.
 
 ## Check the file
 
@@ -60,6 +60,6 @@ The part that shows web pages is **Android System WebView**, or **Chrome** on so
 
 History, favorites, settings and tabs can contain personal data. They are in VYRE's own folder on the phone, where other apps cannot read them, and they are not in Google's backup. A new phone starts empty. **If you uninstall VYRE, all of it is deleted.** Files that you downloaded stay in the Download folder.
 
-Private tabs write nothing about the pages to the phone. The sites, your employer or school and your network provider can still see what you do.
+What the pages in private tabs save is deleted when you close the last private tab. If Android ends VYRE before that, it is deleted the next time VYRE starts. The sites, your employer or school and your network provider can still see what you do.
 
-VYRE itself sends nothing to us or to anybody else. What you type goes to the search engine you have chosen when you search. **Warn about dangerous sites** is on from the start, and with it Google Play services check addresses against Google's list of harmful pages. You can turn it off in Settings.
+VYRE itself sends nothing to us or to anybody else. The sites you visit can see that you use VYRE, also in private tabs. What you type goes to the search engine you have chosen when you search. **Warn about dangerous sites** is on from the start, and with it Google Play services check addresses against Google's list of harmful pages. You can turn it off in Settings.

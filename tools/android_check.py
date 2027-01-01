@@ -239,7 +239,8 @@ def check(data, version):
     tree = manifest(files["AndroidManifest.xml"])
     top, app = tree[0][1], next(v for p, v in tree if p == "manifest/application")
     sdk = next(v for p, v in tree if p == "manifest/uses-sdk")
-    big, small, fix = map(int, version.split("."))
+    # A candidate has the same number as what it is a candidate for, and its own name.
+    big, small, fix = map(int, version.split("-")[0].split("."))
     need(top["package"] == "se.cfdigital.vyre", "Another package name")
     need((top["versionName"], top["versionCode"]) == (version, big * 1_000_000 + small * 1_000 + fix), "Another version")
     need(not app.get("debuggable") and not app.get("testOnly"), "The APK can be debugged")

@@ -202,7 +202,7 @@ def link(out, version, name):
     """The manifest and the resources, for one application id. Gives back the files of the APK so far."""
     folder = out / ("link-" + (name or "release"))
     folder.mkdir()
-    big, small, fix = map(int, version.split("."))
+    big, small, fix = map(int, version.split("-")[0].split("."))
     run(tool("aapt2"), "compile", "--dir", resources(folder, name), "-o", folder / "res.zip")
     run(tool("aapt2"), "link", "-I", platform("android.jar"), "--manifest", APP / "AndroidManifest.xml", "-o", folder / "base.apk", "--java", folder / "gen",
         "--proguard", folder / "aapt.pro", "--min-sdk-version", LOWEST, "--target-sdk-version", TARGET,
@@ -266,7 +266,7 @@ def sign(apk, key, out=None):
 
 
 def build(compiler, name="", test=True):
-    version = re.search(r'version:\s*"([^"]+)"', (APP / "package.blood").read_text(encoding="utf-8"))[1]
+    version = package.release_of("android")
     home = ci.ROOT / "build/android"
     # Always the same place for the same name: Blood keeps what it has worked out for each folder.
     work = ci.fresh(Path(os.environ.get("VYRE_TMP") or home) / (name or "release") / "work")

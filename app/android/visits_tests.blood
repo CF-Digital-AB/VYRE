@@ -172,5 +172,5 @@ test "every row of the settings has a text in every language, and what it offers
     let v=core_view(c,"setup")
     assert has_line(v,"switch\tfastrad\tBehåll verktygsfältet i full storlek\t\t1") && has_line(v,"choice\tminne\tLaddade flikar\tSnål · Högst 3\tÖvriga flikar laddas när du öppnar dem")
     assert has_line(v,"option\tsök\tqwant\tQwant\t1\tqwant.com · Standard") && has_line(v,"option\ttextstorlek\t125\t125 % av Androids textstorlek\t1\t") && has_line(v,"open\tengine\tSidorna ritas av WebView 133\t")
-    assert has_line(v,"open\tversion\tVersion $VERSION\t") && value(core_view(c,"app"),"slim")=="0"
+    assert has_line(v,"open\tversion\tVersion ${full_version(VERSION)}\t") && value(core_view(c,"app"),"slim")=="0"
 }

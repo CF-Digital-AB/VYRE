@@ -1,12 +1,12 @@
 # Security
 
-VYRE 0.10.0 is a development preview. Its files are not signed, and it does not update itself. Use disposable accounts. The bundled extension has only been checked with synthetic vaults in this project.
+VYRE 0.10.0 is a development preview. Its files for Windows, Linux and macOS are not signed, and it does not update itself. Use disposable accounts. The bundled extension has only been checked with synthetic vaults in this project.
 
 Faults in VYRE are repaired in a new version on [Releases](https://github.com/CF-Digital-AB/VYRE/releases). Older versions are not repaired, so use the newest one.
 
 ## Keep the web engine up to date
 
-The engine that shows web pages is not part of VYRE. Others repair it, and VYRE uses the one that your computer has or phone has.
+The engine that shows web pages is not part of VYRE. Others repair it, and VYRE uses the one that your computer or phone has.
 
 | System | Who repairs it | What you need to do |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Include the version, operating system, runtime, affected component and the small
 
 ## Local data
 
-Bookmarks, tab records and history may be readable in the user profile. Clearing history for a period removes those visits from VYRE's log. On Windows and macOS it also empties the engine's own list of visited pages, all of it and not only the period. On Linux it clears the engine's list of page icons. Backups you have made are unaffected. Clearing site data is designed to preserve extension storage. Removing an extension deletes that extension's local data. Disable it if you want to retain the vault. Private windows skip extensions. On Linux and macOS, cookies and sign-ins are not encrypted. On Linux they are in the profile, and on macOS in WebKit's own folders in your Library. Other users cannot read them, but programs that you run can.
+Bookmarks, tab records and history may be readable in the user profile. Clearing history for a period removes those visits from VYRE's log. On Windows and macOS it also empties the engine's own list of visited pages, all of it and not only the period. On Linux it clears the engine's list of page icons. On Android, links to pages you have visited keep their color until VYRE is restarted. Backups you have made are unaffected. Clearing site data is designed to preserve extension storage. Removing an extension deletes that extension's local data. Disable it if you want to retain the vault. Private windows skip extensions. On Linux and macOS, cookies and sign-ins are not encrypted. On Linux they are in the profile, and on macOS in WebKit's own folders in your Library. Other users cannot read them, but programs that you run can. On Android, other apps cannot read VYRE's folder, it is not in Google's backup, and uninstalling VYRE deletes it.
 
 ## Check a download
 
@@ -59,4 +59,4 @@ gh attestation verify VYRE-0.10.0-linux-x64.tar.gz --repo CF-Digital-AB/VYRE --s
 
 On Windows, extract the ZIP and check VYRE.exe in it before you start it. The ZIP and the setup program as a whole have no such statement, because the extension is added after the public build. A statement tells where a file comes from. It does not promise that the program is free from faults.
 
-**Android.** The APK has our own signature, and Android refuses an update that is signed by somebody else. The key is never in CI. From the first release on, the SHA-256 of its certificate is in `tools/android-cert.sha256`. Compare it with what `apksigner verify --print-certs <file>` prints. An APK that ends with `-test` or `-steered` is for our own tests only. `-steered` takes orders from a computer with a cable, and a released APK does not.
+**Android.** The APK has our own signature, and Android refuses an update that is signed by somebody else. The key is never in CI, so the statement from GitHub is about the APK as it was before we signed it. From the first release on, the SHA-256 of its certificate is in `tools/android-cert.sha256`. Compare it with what `apksigner verify --print-certs <file>` prints. An APK that ends with `-test` or `-steered` is for our own tests only. `-steered` takes orders from a computer with a cable, and a released APK does not.

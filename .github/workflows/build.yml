@@ -325,7 +325,7 @@ jobs:
   # for one, and it runs nothing from the repository or the packages. Pull requests and forks never get here.
   attest:
     name: Say where the packages come from
-    needs: [portable, windows, windows-suites, linux, macos]
+    needs: [portable, windows, windows-suites, linux, macos, android, android-phone]
     if: github.repository == 'CF-Digital-AB/VYRE' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -348,3 +348,4 @@ jobs:
             packages/*.zip
             packages/*.exe
             packages/*.tar.gz
+            packages/*.apk

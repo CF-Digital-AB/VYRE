@@ -252,7 +252,7 @@ def bundle_macos(app, out, pack=ditto):
 
 def bundle_android(apk, out):
     """The APK as it was built. It is not signed, and tools/android_sign.py signs it on the owner's computer."""
-    version, data = version_of("android"), apk.read_bytes()
+    version, data = release_of("android"), apk.read_bytes()
     android_check.check(data, version)
     if android_check.signatures(data)[0]:
         raise ValueError("Expected an APK that nobody has signed")

@@ -50,6 +50,7 @@ body:
         - Windows
         - Linux
         - macOS
+        - Android
     validations:
       required: true
   - type: input

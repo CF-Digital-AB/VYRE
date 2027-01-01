@@ -14,8 +14,8 @@ import android_check as check
 import android_sign
 import package
 
-VERSION = package.version_of("android")
-CODE = sum(int(n) * m for n, m in zip(VERSION.split("."), (1_000_000, 1_000, 1)))
+VERSION = package.release_of("android")
+CODE = sum(int(n) * m for n, m in zip(package.version_of("android").split("."), (1_000_000, 1_000, 1)))
 APPLICATION = {"allowBackup": False, "extractNativeLibs": False}
 
 
@@ -280,7 +280,7 @@ class Signing(unittest.TestCase):
 
     def test_the_right_key(self):
         path = self.sign(self.by(b"VYRE"))
-        self.assertEqual(path.name, f"VYRE-{package.version_of('android')}-android-arm64.apk")
+        self.assertEqual(path.name, f"VYRE-{VERSION}-android-arm64.apk")
         self.assertEqual(check.without_signature(path.read_bytes()), self.plain.read_bytes())
         self.assertEqual(path.with_name(path.name + ".sha256").read_text().split(), [hashlib.sha256(path.read_bytes()).hexdigest(), path.name])
 

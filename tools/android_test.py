@@ -541,17 +541,19 @@ def check_killed(t):
     if t.when(lambda s: s.private, 5) or int(re.search(r", (\d+)", t.web)[1]) > 124:
         t.order(("go", t.state().now["id"], t.full("/hemlig")))
         t.ok("a private tab is open", t.when(lambda s: s.titled("Hemlig"), 15))
+        t.site.page("/hemlig", 0, 10).js("document.cookie='spar=hemlig;max-age=9999';localStorage.spar='hemlig'")
     else:
         print("     this WebView is too old for private tabs")
     t.order(("show", t.state().titled("Lang")["id"]))
     t.came("/lang")
     before = t.state()
     t.key("HOME")
-    time.sleep(2)
+    # The engine writes what a page saves after a few seconds.
+    time.sleep(6)
     t.mine(f"kill -9 {t.process()}")
     t.ok("Android takes the whole process", until(lambda: not t.process(), 5))
-    left = t.mine("grep -rl hemlig . 2>/dev/null", ok=True).strip()
-    t.ok("nothing private is left on the phone", not left, left[:300])
+    left = t.mine("grep -rl hemlig files/VYRE 2>/dev/null", ok=True).strip()
+    t.ok("VYRE has written nothing about a private tab", not left, left[:300])
     last, t.pid = len(t.site.pages), ""
     t.start()
     s = t.state()
@@ -561,6 +563,8 @@ def check_killed(t):
     page = t.site.page("/lang", last, 10)
     t.ok("where it was left", until(lambda: abs(page.js("scrollY") - 2400) < 60, 8), f"{page.js('scrollY'):.0f}")
     t.ok("private tabs are gone", not s.private)
+    left = until(lambda: not t.mine("grep -rl hemlig . 2>/dev/null", ok=True).strip(), 8)
+    t.ok("and what their pages saved", left, "" if left else t.mine("grep -rl hemlig . 2>/dev/null", ok=True)[:300])
     t.ok("only the tab on show is loaded", sum("l" in x["letters"] for x in s.tabs) == 1)
 
 

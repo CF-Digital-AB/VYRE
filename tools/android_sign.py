@@ -31,7 +31,7 @@ def apksigner(plain, key, done, *password):
 
 def release(plain, key, out):
     """Gives back the path of the signed APK, with its checksum beside it."""
-    version = package.version_of("android")
+    version = package.release_of("android")
     wanted = PIN.read_text(encoding="ascii").strip() if PIN.is_file() else ""
     if not re.fullmatch("[0-9a-f]{64}", wanted):
         raise ValueError("tools/android-cert.sha256 has no certificate yet. docs/RELEASE.md tells how the key is made, once")

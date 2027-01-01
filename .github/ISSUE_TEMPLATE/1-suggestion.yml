@@ -48,6 +48,7 @@ body:
         - Windows
         - Linux
         - macOS
+        - Android
         - I do not use it yet
   - type: textarea
     id: more
