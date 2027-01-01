@@ -1,0 +1,62 @@
+name: A website or an ad
+description: A page does not work in VYRE, or Shield lets an ad or a pop-up through
+labels: [website]
+body:
+  - type: input
+    id: address
+    attributes:
+      label: Address of the page
+      description: Everything here is public. Leave out anything private, such as what comes after a question mark in the address.
+      placeholder: https://example.com/news
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - An ad gets through
+        - A pop-up or a new window gets through
+        - The page does not work or looks wrong
+        - Video or sound does not play
+        - I cannot sign in
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you see, and what did you do before it?
+      description: A picture helps, but check that it shows nothing private. Ads differ from one visit to the next, so say where on the page it was.
+    validations:
+      required: true
+  - type: dropdown
+    id: shield
+    attributes:
+      label: Does it help to pause Shield on that site?
+      description: Click the shield in the address field, and load the page again. Click it once more to turn Shield back on.
+      options:
+        - I have not tried
+        - Yes, it works then
+        - No, it is the same
+        - It is about an ad, so this does not apply
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: VYRE release
+      description: The name on the [Releases page](https://github.com/CF-Digital-AB/VYRE/releases) that you downloaded from.
+      placeholder: v0.10.0-rc.2
+    validations:
+      required: true
