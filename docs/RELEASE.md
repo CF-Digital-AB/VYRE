@@ -53,7 +53,7 @@ Check distribution rights and third-party notices. Review the manifest, permissi
 python tools/package.py --fingerprint 'D:\private\extension\dist\chrome'
 ```
 
-After review, update `tools/cf-auth-pass.lock` with the printed version and digest. The digest covers file names and contents. Packaging fails on drift. A matching digest does not replace review.
+After review, update `tools/cf-auth-pass.lock` and `BUNDLED` in `app/src/plugin.blood` with the printed version and digest. VYRE adds that build without a question. Any other extension in the folder beside VYRE.exe waits for a yes from the user. The digest covers file names and contents. Packaging fails on drift. A matching digest does not replace review.
 
 Then write the licenses of the open source code in the extension anew:
 

@@ -97,6 +97,11 @@ Webbmotorn startades om|The web engine was restarted|网页引擎已重新启动
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
 VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
 Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extension that VYRE can use|该文件夹中没有 VYRE 可用的扩展|Folder tidak berisi ekstensi yang dapat digunakan VYRE
+%1 har redan det namnet eller den nyckeln. Ta bort det först.|%1 already has that name or key. Remove it first.|%1 已使用该名称或密钥。请先将其删除。|%1 sudah memakai nama atau kunci itu. Hapus dulu.
+%1 ligger bredvid VYRE och läggs bara till därifrån|%1 lies next to VYRE and is only added from there|%1 位于 VYRE 旁边，只能从那里添加|%1 ada di samping VYRE dan hanya ditambahkan dari sana
+Det ersätter %1 %2 och får allt som det har sparat.|It replaces %1 %2 and gets everything that it has saved.|它会取代 %1 %2，并获得其保存的所有内容。|Ekstensi ini menggantikan %1 %2 dan mendapat semua yang disimpannya.
+%1 %2 ligger bredvid VYRE. Välj Tillägg i menyn om du vill lägga till det.|%1 %2 lies next to VYRE. Choose Extensions in the menu if you want to add it.|%1 %2 位于 VYRE 旁边。如需添加，请在菜单中选择“扩展”。|%1 %2 ada di samping VYRE. Pilih Ekstensi di menu jika ingin menambahkannya.
+Lägg till %1 %2|Add %1 %2|添加 %1 %2|Tambahkan %1 %2
 Tillägget kunde inte kopieras|The extension could not be copied|无法复制扩展|Ekstensi tidak dapat disalin
 Lägg till %1 igen|Add %1 again|重新添加 %1|Tambahkan %1 lagi
 Öppna %1|Open %1|打开 %1|Buka %1
@@ -110,10 +115,26 @@ Tillägget finns inte kvar bredvid VYRE. Välj Lägg till från mapp.|The extens
 Tillägget är tillagt|The extension has been added|扩展已添加|Ekstensi telah ditambahkan
 Tillägget kunde inte tas bort. Starta om VYRE och försök igen.|The extension could not be removed. Restart VYRE and try again.|无法删除扩展。请重启 VYRE 后重试。|Ekstensi tidak dapat dihapus. Mulai ulang VYRE dan coba lagi.
 Välj mappen med tillägget|Choose the folder with the extension|选择扩展所在的文件夹|Pilih folder berisi ekstensi
-Vill du lägga till %1 %2? Tillägget kan läsa och ändra det du ser på %3. Lägg bara till tillägg som du litar på.|Do you want to add %1 %2? The extension can read and change what you see on %3. Only add extensions that you trust.|要添加 %1 %2 吗？该扩展可以读取和更改您在%3上看到的内容。请只添加您信任的扩展。|Tambahkan %1 %2? Ekstensi dapat membaca dan mengubah yang Anda lihat di %3. Hanya tambahkan ekstensi yang Anda percayai.
-alla webbplatser|all websites|所有网站|semua situs web
-vissa webbplatser|some websites|某些网站|beberapa situs web
-inga webbplatser|no websites|任何网站都不|tidak ada situs web
+Vill du lägga till %1 %2?|Do you want to add %1 %2?|要添加 %1 %2 吗？|Tambahkan %1 %2?
+Det kan läsa och ändra det du ser på alla webbplatser.|It can read and change what you see on all websites.|它可以读取和更改您在所有网站上看到的内容。|Ekstensi ini dapat membaca dan mengubah yang Anda lihat di semua situs web.
+Det kan läsa och ändra det du ser på vissa webbplatser.|It can read and change what you see on some websites.|它可以读取和更改您在某些网站上看到的内容。|Ekstensi ini dapat membaca dan mengubah yang Anda lihat di beberapa situs web.
+Det ber inte om att läsa eller ändra webbplatser.|It does not ask to read or change websites.|它没有要求读取或更改网站。|Ekstensi ini tidak meminta untuk membaca atau mengubah situs web.
+Det kan också:|It can also:|它还可以：|Ekstensi ini juga dapat:
+styra webbläsaren och läsa allt på alla sidor|control the browser and read everything on all pages|控制浏览器并读取所有网页上的全部内容|mengendalikan browser dan membaca semua isi di setiap halaman
+läsa alla dina filer på datorn|read all your files on the computer|读取您电脑上的所有文件|membaca semua file Anda di komputer
+prata med andra program på datorn|talk to other programs on the computer|与电脑上的其他程序通信|berkomunikasi dengan program lain di komputer
+skicka all din trafik genom en annan dator|send all your traffic through another computer|让您的所有流量经过另一台电脑|mengirim semua lalu lintas Anda melalui komputer lain
+stänga av och ta bort andra tillägg|turn off and remove other extensions|停用和删除其他扩展|menonaktifkan dan menghapus ekstensi lain
+läsa kakor och därmed använda dina inloggningar|read cookies and so use your sign-ins|读取 Cookie，从而使用您的登录状态|membaca cookie sehingga dapat memakai sesi masuk Anda
+se vilka sidor du besöker|see which pages you visit|查看您访问的网页|melihat halaman yang Anda kunjungi
+se eller ändra det som sidorna skickar och hämtar|see or change what pages send and load|查看或更改网页发送和加载的内容|melihat atau mengubah yang dikirim dan dimuat halaman
+hämta och öppna filer|download and open files|下载和打开文件|mengunduh dan membuka file
+spela in det som visas på skärmen|record what is on the screen|录制屏幕上显示的内容|merekam yang tampil di layar
+läsa det du har kopierat|read what you have copied|读取您复制的内容|membaca yang telah Anda salin
+ändra inställningar och radera webbdata|change settings and delete web data|更改设置和删除网站数据|mengubah setelan dan menghapus data web
+fortsätta köra när VYRE är stängt|keep running when VYRE is closed|在 VYRE 关闭后继续运行|tetap berjalan saat VYRE ditutup
+Andra rättigheter: %1|Other permissions: %1|其他权限：%1|Izin lain: %1
+Lägg bara till tillägg som du litar på.|Only add extensions that you trust.|请只添加您信任的扩展。|Hanya tambahkan ekstensi yang Anda percayai.
 Privat|Private|隐私|Privat
 Sidan stannade. Tryck F5 för att öppna den igen.|The page stopped. Press F5 to open it again.|网页已停止运行。按 F5 重新打开。|Halaman berhenti. Tekan F5 untuk membukanya lagi.
 Privat fönster. Historik, kakor och filer i cachen försvinner när du stänger det.|Private window. History, cookies and cached files disappear when you close it.|隐私窗口。关闭后，历史记录、Cookie 和缓存文件都会消失。|Jendela privat. Riwayat, cookie, dan file cache hilang saat jendela ditutup.

@@ -13,7 +13,7 @@ fn on_box_window(mut _b:Browser,_msg:u64,_wp:u64) needs { Sys } {}
 fn on_extras(mut _b:Browser,_list:u64) needs { Sys } {}
 fn on_extra(mut _b:Browser,_k:u64,_hr:i32,_item:u64) needs { Sys } {}
 fn on_extra_gone(mut _b:Browser,_k:u64,_hr:i32) needs { Sys } {}
-fn open_from_extra(mut _b:Browser,_url:str) needs { Sys } {}
+fn open_from_page(mut _b:Browser,_args:u64,_url:str) needs { Sys } {}
 fn open_extras_menu(mut _b:Browser) needs { Sys } {}
 fn extra_command(mut _b:Browser,_n:u64) needs { Sys } {}
 fn switch_extra(mut _b:Browser,_k:u64) needs { Sys } {}

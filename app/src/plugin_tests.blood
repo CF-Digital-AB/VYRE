@@ -10,23 +10,81 @@ test "the manifest gives what VYRE shows" {
     assert !plugin_read("skräp").third && plugin_read("{\"action\":{\"default_popup\":\"../../x.html\"}}").popup.is_empty()
 }
 test "the helper starts before the extension's own worker" {
-    let m=plugin_adapted(SAMPLE,"prov")
+    let m=plugin_adapted(SAMPLE,"prov",[])
     let p=plugin_read(m)
     assert p.worker=="js/vyre-worker.js" && p.module && p.version=="0.1.15" && m.contains("\"permissions\":[\"storage\"]")
-    assert plugin_adapted(m,"annat")==m && m.contains("\"key\":\"VllSRSBwcm92\"") && base64("ab")=="YWI=" && base64("a")=="YQ=="
+    assert plugin_adapted(m,"annat",[])==m && m.contains("\"key\":\"VllSRSBwcm92\"") && base64("ab")=="YWI=" && base64("a")=="YQ=="
     assert worker_text(plugin_read(SAMPLE))=="import \"./vyre-help.js\";\nimport \"./background.js\";\n"
     assert worker_text(Plugin { worker:"b.js" })=="importScripts(\"vyre-help.js\",\"b.js\");\n"
-    assert plugin_adapted("{\"key\":\"k\"}","x")=="{\"key\":\"k\"}"
+    assert plugin_adapted("{\"key\":\"k\"}","x",[])=="{\"key\":\"k\"}"
 }
+test "the id is the one that the engine makes from the key" {
+    let none=std.json.Value.Null
+    assert plugin_id(plugin_key(none,"cf-auth-pass"))=="ebpplbmoikabheeohinnfbjhjpohccfg" && plugin_id(plugin_key(none,"alfa-valv"))=="mkkcboghkgplfkobhhoafgfejoommkio"
+    // Only one way to write a key is taken, so that two keys can be compared.
+    for bad in ["","k","YWI","YW I=","YWJ=","-----BEGIN PUBLIC KEY-----YWI="] { assert plugin_id(bad).is_empty() }
+}
+test "only the extension itself opens its pages" {
+    let key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let page="chrome-extension://abc/sida.html?a=1"
+    assert plugin_door("$page#vyre-nyckel=$key","https://a.se/",key)==page && plugin_door("$page#del1vyre-nyckel=$key","https://a.se/",key)=="$page#del1"
+    assert plugin_door(page,"chrome-extension://abc/annan.html",key)==page && plugin_door("$page#vyre-nyckel=","chrome-extension://abc/",key)==page
+    for from in ["https://a.se/","about:blank","","chrome-extension://abcd/","https://chrome-extension://abc/","chrome-extension://"] {
+        for url in [page.clone(),"$page#vyre-nyckel=","$page#vyre-nyckel=fel","$page#vyre-nyckel=$key ","$page#vyre-nyckel=vyre-nyckel=$key","chrome-extension://abc/$key"] { assert plugin_door(url,from,key).is_empty() }
+        // Without a secret nothing can be right.
+        assert plugin_door("$page#vyre-nyckel=",from,"").is_empty()
+    }
+    assert HELP.contains("'$KEY_FILE'") && HELP.contains("'$KEY_MARK'")
+}
+test "web pages can't read the file with the secret" {
+    assert fits("*",KEY_FILE) && fits("/*",KEY_FILE) && fits("*.TXT",KEY_FILE) && fits("vyre*n*l.txt*",KEY_FILE) && fits("a/*/c","a/b/b/c") && fits("","")
+    assert !fits("*.js",KEY_FILE) && !fits("bilder/*",KEY_FILE) && !fits("vyre-nyckel.txt?",KEY_FILE) && !fits("",KEY_FILE) && !fits("*a","b")
+    let open="{\"web_accessible_resources\":[{\"resources\":[\"*\"],\"matches\":[\"https://a.se/*\"]},{\"resources\":[\"b/*\",\"/*.txt\"]}]}"
+    let m=plugin_adapted(open,"x",["a.js","b/å ä.png","läs.txt","VYRE-Nyckel.txt","ö-nyckel.txt"])
+    assert m.contains("\"resources\":[\"a.js\",\"b/*****.png\",\"l**s.txt\"],\"matches\":[\"https://a.se/*\"]") && m.contains("\"resources\":[\"b/*\",\"l**s.txt\"]")
+    assert plugin_adapted(m,"x",["a.js",KEY_FILE])==m
+}
+const EVERYWHERE: str = "Det kan läsa och ändra det du ser på alla webbplatser."
+const SOMEWHERE: str = "Det kan läsa och ändra det du ser på vissa webbplatser."
 test "the user is told what an extension can read" {
-    assert plugin_reach(SAMPLE)=="inga webbplatser"
-    assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}")=="vissa webbplatser"
-    assert plugin_reach("{\"host_permissions\":[\"https://*/*\"]}")=="alla webbplatser" && plugin_reach("skräp")=="inga webbplatser"
+    assert plugin_reach(SAMPLE).starts_with("Det ber inte") && plugin_reach("skräp").starts_with("Det ber inte") && plugin_powers(SAMPLE).is_empty() && plugin_others(SAMPLE).is_empty()
+    assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}")==SOMEWHERE && plugin_reach("{\"host_permissions\":[\"https://*/*\"]}")==EVERYWHERE
+    for p in ["<all_urls>","*://*/*","https://*:443/*","http://*/a","*://*.com/*","https://*.co.uk/*","*://*.SE/*"] {
+        for place in ["host_permissions","optional_host_permissions","permissions"] { assert plugin_reach("{\"$place\":[\"https://a.se/*\",\"$p\"]}")==EVERYWHERE }
+        assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"$p\"]}]}")==EVERYWHERE
+    }
+    for p in ["*://*.a.com/*","https://com/*","file:///*"] { assert plugin_reach("{\"host_permissions\":[\"$p\"]}")==SOMEWHERE }
+    // These two read every page although no site is mentioned.
+    for right in ["debugger","proxy"] { assert plugin_reach("{\"permissions\":[\"$right\"]}")==EVERYWHERE && plugin_reach("{\"optional_permissions\":[\"$right\"]}")==EVERYWHERE }
+}
+test "the bundled extension is known by its files" {
+    // Made with fingerprint in tools/package.py.
+    let files=["manifest.json\tf3241d0ef87648c21db902713b86cea53b359bda1ac64ace0fa97188d5f34d83","a.js\t6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b","a-b.js\td4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35","_locales/sv/messages.json\t4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce","assets/B.js\t4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"]
+    assert plugin_print("1.2",files)=="1.2 fd226bc245881dbf3aaaeeabc9e35c454a956b2b14c00be76a56c6f2913188b3"
+    assert plugin_print("1.2",files[1..5])!=plugin_print("1.2",files) && BUNDLED.split(" ").len()==2
+}
+test "the user is told of every power" {
+    let all="{\"permissions\":[\"storage\",\"debugger\",\"proxy\",\"nativeMessaging\",\"cookies\",\"history\",\"tabs\",\"webRequest\",\"management\"],\"optional_permissions\":[\"downloads\",\"geolocation\",\"ny\\nsak\"],\"host_permissions\":[\"file:///*\"]}"
+    assert plugin_powers(all).len()==9 && plugin_powers(all)[0].contains("läsa allt") && plugin_others(all)=="geolocation, nysak"
+    // The engine reads the last of two with the same name, and so does VYRE.
+    assert plugin_powers("{\"permissions\":[\"storage\"],\"permissions\":[\"debugger\"]}").len()==1
+    assert plugin_powers("{\"host_permissions\":[\"<all_urls>\"]}")==["läsa alla dina filer på datorn"] && plugin_powers("{\"host_permissions\":[\"*://*/*\"]}").is_empty()
+    let words=words_for("en")
+    for line in POWERS.lines() { let p=line.split("|"); assert p.len()==2 && say(words,p[0])!=p[0] }
+    for s in [EVERYWHERE,SOMEWHERE,plugin_reach("")] { assert say(words,s)!=s }
 }
 test "the list of extensions survives" {
     let l=extras_read(extras_write([Extra { slug:"cf-auth-pass", version:"0.1.15", id:"abc", on:false, w:380, h:9000 }]))
     assert l.len()==1 && l[0].slug=="cf-auth-pass" && l[0].id=="abc" && !l[0].on && !l[0].gone && l[0].w==380 && l[0].h==600
     assert extras_read("VYRE tillägg 1\n..\\x\t1\t\t1\t0\n\n").is_empty()
+}
+fn meeting(list:[Extra],slug:str,id:str) -> str { let m=plugin_meets(list,slug,id); let at=m.at; let same=m.same; "$at $same" }
+test "one extension can't take the place of another" {
+    let l:Vec<Extra> = [Extra { slug:"alfa-valv", id:"a", own:"a" },Extra { slug:"borttagen", gone:true },Extra { slug:"tas-bort", id:"c", gone:true }]
+    assert meeting(l,"alfa-valv","a")=="0 true" && meeting(l,"ny","n")=="3 false" && meeting(l,"borttagen","b")=="1 true" && meeting(l,"tas-bort","c")=="2 true"
+    assert meeting(l,"trevlig-klocka","a")=="0 false" && meeting(l,"alfa-valv","b")=="0 false"
+    // The name of one and the key of another.
+    assert meeting(l,"alfa-valv","c")=="0 false" && meeting(l,"borttagen","a")=="0 false" && meeting(l,"borttagen","c")=="2 false"
 }
 test "versions are compared as numbers" {
     assert newer("0.1.16","0.1.15") && newer("0.10","0.9") && newer("1","0.9.9") && !newer("0.1.15","0.1.15") && !newer("0.1","0.1.1")
