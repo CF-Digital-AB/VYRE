@@ -15,7 +15,7 @@ const ENGINE_HELP: str = "Webbmotorn gick inte att starta."
 const WEB: u64 = KIT+256
 const WEB_HAND: u64 = WEB          // the object that WebKit talks to
 const WEB_PAGES: u64 = WEB+8       // the list of pages, see below
-const WEB_FILES: u64 = WEB+16      // downloads: next, download, tab, file name
+const WEB_FILES: u64 = WEB+16      // downloads: next, download, tab, file name, which page in the tab
 const WEB_ICONS: u64 = WEB+24      // icons on their way: next, task, tab, stamp, data
 const WEB_NET: u64 = WEB+32        // what fetches the icons
 const WEB_STORE: u64 = WEB+40      // cookies, cache and all else that sites save
@@ -33,6 +33,7 @@ const WEB_SELF: u64 = WEB+120      // VYRE moves the keyboard itself
 const WEB_TESTS: u64 = WEB+124
 const WEB_PRIVATE: u64 = WEB+128
 const WEB_TONGUE: u64 = WEB+132    // the language, as a place in languages()
+const WEB_NOTE: u64 = WEB+136      // the small window over a page that fills the screen
 
 const PAGE_FRAME: u64 = 8          // after the next page in the list
 const PAGE_VIEW: u64 = 16
@@ -396,13 +397,14 @@ fn web_view_of(c:u64,controller:u64) -> u64 needs { Sys } {
 fn web_hold(_c:u64,object:u64) needs { Sys } { let _=win_keep(object) }
 fn web_drop(_c:u64,object:u64) needs { Sys } { win_free(object) }
 
-// The number that comes with a change is the place here, counted from one.
+// What VYRE hears about when it changes. Each has a number, counted from one,
+// so that the same one can be taken away.
 fn web_watched(view:u64) -> Vec<str> needs { Sys } {
-    let all:Vec<str> = ["URL","title","canGoBack","canGoForward"]
+    let all:Vec<str> = ["URL","title","canGoBack","canGoForward","fullscreenState"]
     if web_knows(view,"_isPlayingAudio") { all.push("_isPlayingAudio") }
     all
 }
-fn web_attach(b:Browser,i:u64) needs { Sys } {
+fn web_attach(mut b:Browser,i:u64) needs { Sys } {
     let c=b.core
     let view=b.tabs[i].view
     let page=page_with(c,view)
@@ -428,7 +430,7 @@ fn web_show(c:u64,controller:u64,on:bool) needs { Sys } {
 fn web_small(page:u64) needs { Sys } {
     if page==0 { return }
     let view=get64(page+PAGE_VIEW)
-    if win_call(view,"fullscreenState")!=0 { let _=win_call(view,"closeAllMediaPresentationsWithCompletionHandler:",web_done()) }
+    if win_call(view,"fullscreenState")!=0 { web_note_end(root()); let _=win_call(view,"closeAllMediaPresentationsWithCompletionHandler:",web_done()) }
 }
 fn web_focus(c:u64,controller:u64) needs { Sys } {
     let page=page_in(c,controller)
@@ -467,6 +469,7 @@ fn shut_view(c:u64,controller:u64) needs { Sys } {
     raw_drop(get64(page+PAGE_TOLD))
     raw_drop(get64(page+PAGE_FIND))
     raw_drop(get64(page+PAGE_ICON))
+    deed_end(page+PAGE_DEEDS)
     raw_drop(page)
     let _=win_call(view,"stopLoading")
     let _=win_call(view,"removeFromSuperview")
@@ -489,8 +492,12 @@ fn web_go(c:u64,view:u64,url:str) needs { Sys } {
     let _=win_call(view,"loadRequest:",win_call(win_class("NSURLRequest"),"requestWithURL:",to))
 }
 // Where the page is. While it is leaving, "URL" is already the next address,
-// and a page could show its own content under it.
-fn web_url(_c:u64,view:u64) -> str needs { Sys } { web_link(win_call(view,if web_knows(view,"_committedURL") {"_committedURL"} else {"URL"})) }
+// and a page could show its own content under it. Should the first be missing
+// one day, the page has no name until everything has come.
+fn web_url(_c:u64,view:u64) -> str needs { Sys } {
+    if web_knows(view,"_committedURL") { return web_link(win_call(view,"_committedURL")) }
+    if win_yes(view,"isLoading") {"about:blank"} else {web_link(win_call(view,"URL"))}
+}
 fn web_title(_c:u64,view:u64) -> str needs { Sys } { win_text(win_call(view,"title")) }
 fn web_can(_c:u64,view:u64,back:bool) -> bool needs { Sys } { win_yes(view,if back {"canGoBack"} else {"canGoForward"}) }
 fn web_step(c:u64,view:u64,back:bool) needs { Sys } {
@@ -504,7 +511,8 @@ fn web_reload(c:u64,view:u64) needs { Sys } {
 }
 fn web_stop(_c:u64,view:u64) needs { Sys } { let _=win_call(view,"stopLoading") }
 // A page that wants the whole screen gets it from WebKit, in a window that
-// WebKit makes and that Escape closes. The window of VYRE stays as it is.
+// WebKit makes and that Escape closes. The window of VYRE stays as it is, so the
+// logic is not told. What the user has to know is shown by web_fills.
 fn web_full(_c:u64,_view:u64) -> bool needs { Sys } { false }
 fn web_sounds(_c:u64,view:u64) -> bool needs { Sys } { web_knows(view,"_isPlayingAudio") && win_yes(view,"_isPlayingAudio") }
 fn web_mute(_c:u64,view:u64,on:bool) needs { Sys } {
@@ -596,12 +604,12 @@ pub fn vyre_page_place(block:u64,result:u64,_error:u64) {
     }
 }
 // WebKit has the whole way here at hand. One line with the place of the page in
-// it, and then one line for each address.
-fn ask_trail(b:Browser,i:u64) needs { Sys } {
+// it, and then one line for each address. True when an answer comes.
+fn ask_trail(b:Browser,i:u64) -> bool needs { Sys } {
     let t=b.tabs[i]
     let list=win_call(t.view,"backForwardList")
     let now=win_call(list,"currentItem")
-    if t.life!=.Awake || now==0 { return }
+    if t.life!=.Awake || now==0 { return false }
     let back=win_call(list,"backList")
     let on=win_call(list,"forwardList")
     let before=win_call(back,"count")
@@ -615,6 +623,7 @@ fn ask_trail(b:Browser,i:u64) needs { Sys } {
         out.push(web_link(win_call(item,"URL")))
     }
     let _=report(b.core,Event { source:FROM_WEB, a:ON_TRAIL+t.id*256, b:0, c:0, d:t.stamp, held:raw_text(out) })
+    true
 }
 
 // ------------------------------------------------------------- What events carry
@@ -623,6 +632,8 @@ fn web_loaded(_c:u64,e:Event) -> bool needs { Sys } { e.b==0 }
 fn web_trouble(_c:u64,e:Event) -> i32 needs { Sys } { if e.b==2 {1} else {0} }
 // WebKit has no number for the way to a page. What it tells comes in order.
 fn web_trip(_c:u64,_e:Event,_start:bool) -> u64 { 0 }
+// Where a page that begins goes, which is not yet what is shown.
+fn web_goal(_c:u64,_e:Event,view:u64) -> str needs { Sys } { web_link(win_call(view,"URL")) }
 // What a page says to VYRE, or what the engine is called when it has started.
 fn web_word(_c:u64,e:Event) -> str needs { Sys } {
     if e.a!=ON_ENGINE { return text_at(e.held) }
@@ -725,7 +736,9 @@ fn web_told(c:u64,view:u64,always:bool) needs { Sys } {
     if url.is_empty() || !always && url==text_at(get64(page+PAGE_TOLD)) { return }
     keep_text(page+PAGE_TOLD,url)
     let tab=get64(page+PAGE_TAB)
-    let _=web_event(c,ON_ADDRESS,tab)
+    // The address goes with the event, which may have to wait. What comes after
+    // it in the line is then about the page that had that address.
+    let _=web_event(c,ON_ADDRESS,tab,0,0,raw_text(url))
     let _=web_event(c,ON_HISTORY,tab)
 }
 @c_fn("vyre_page_arrived")
@@ -735,7 +748,8 @@ pub fn vyre_page_arrived(_o:u64,_s:u64,view:u64,_go:u64) {
         let page=page_with(c,view)
         if page==0 { return }
         put32(page+PAGE_OWN,0)
-        if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) }
+        // An error page comes instead of the page that was there, and asks nothing.
+        if get32(page+PAGE_WRONG)==0 { deed_come(page+PAGE_DEEDS) } else { deed_turn(page+PAGE_DEEDS) }
         web_told(c,view,true)
         if get32(page+PAGE_WRONG)!=0 { let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,2) }
     }
@@ -747,6 +761,7 @@ pub fn vyre_page_loaded(_o:u64,_s:u64,view:u64,_go:u64) {
         let page=page_with(c,view)
         if page==0 || get32(page+PAGE_WRONG)!=0 { return }
         let tab=get64(page+PAGE_TAB)
+        web_told(c,view,false)
         let _=web_event(c,ON_LOADED,tab)
         let _=web_event(c,ON_ICON,tab)
     }
@@ -766,7 +781,9 @@ pub fn vyre_page_broke(_o:u64,_s:u64,view:u64,_go:u64,_error:u64) {
         let c=root()
         let page=page_with(c,view)
         if page==0 || get32(page+PAGE_WRONG)!=0 || win_yes(view,"isLoading") { return }
-        let _=web_event(c,ON_LOADED,get64(page+PAGE_TAB),0,1)
+        let tab=get64(page+PAGE_TAB)
+        web_told(c,view,false)
+        let _=web_event(c,ON_LOADED,tab,0,1)
     }
 }
 @c_fn("vyre_page_missing")
@@ -822,14 +839,79 @@ pub fn vyre_page_closes(_o:u64,_s:u64,view:u64) {
     }
 }
 @c_fn("vyre_page_changed")
-pub fn vyre_page_changed(_o:u64,_s:u64,_key:u64,view:u64,_change:u64,what:u64) {
+pub fn vyre_page_changed(_o:u64,_s:u64,key:u64,view:u64,_change:u64,_number:u64) {
     provide { Sys } {
         let c=root()
         let tab=tab_with(c,view)
         if tab==0 { return }
-        if what==1 { web_told(c,view,false) }
-        else { let _=web_event(c,if what==2 {ON_TITLE} else if what==5 {ON_SOUND} else {ON_HISTORY},tab) }
+        let what=win_text(key)
+        if what=="URL" { web_told(c,view,false) }
+        else if what=="fullscreenState" { web_fills(c,view) }
+        else { let _=web_event(c,if what=="title" {ON_TITLE} else if what=="_isPlayingAudio" {ON_SOUND} else {ON_HISTORY},tab) }
     }
+}
+// A page can draw a whole browser when it has the whole screen. The user is told
+// whose page it is, like on the other systems, in a small window over the one of
+// WebKit. It is there for a moment and takes neither keys nor clicks. The logic
+// has no part in it, so it comes also when the logic is busy.
+fn web_fills(c:u64,view:u64) needs { Sys } {
+    web_note_end(c)
+    // WebKit is in the middle of it now, so web_note looks again right after.
+    if win_call(view,"fullscreenState")!=0 { win_later(c,"vyreNote:",view,0.0) }
+}
+// How to leave has a line of its own, that a long name cannot push away.
+fn note_text(language:str,host:str) -> str {
+    let w=words_for(language)
+    let what=if host.is_empty() {say(w,"Sidan visas i helskärm").clone()} else {fill(say(w,"%1 visas i helskärm"),[loose(short_host(host))])}
+    let leave=say(w,"Avsluta med Esc.")
+    "$what\n$leave"
+}
+fn web_note(c:u64,view:u64) needs { Sys } {
+    // The page may be gone by now. 1 is on its way to the whole screen, 2 is
+    // there and 3 is on its way back.
+    if page_with(c,view)==0 || win_call(view,"fullscreenState")!=2 { return }
+    web_note_end(c)
+    let all=languages()
+    let text=note_text(all[get32(c+WEB_TONGUE).to_u64()%all.len()],host_of(web_url(c,view)))
+    let words=win_call(win_class("NSTextField"),"wrappingLabelWithString:",win_string(text))
+    let _=win_call(words,"setFont:",win_with(win_class("NSFont"),"systemFontOfSize:",15.0))
+    let _=win_call(words,"setTextColor:",win_color(0xffffff,1.0))
+    let size=Sys.msg_point_from(words,win_sel("sizeThatFits:"),NSPoint { x:620.0, y:400.0 },0)
+    let w=size.x+44.0
+    let h=size.y+24.0
+    let _=Sys.msg_with_rect(words,win_sel("setFrame:"),NSRect { x:20.0, y:12.0, w:size.x+4.0, h:size.y },0,0,0)
+    let screen=win_call(win_call(view,"window"),"screen")
+    if screen==0 { screen=win_call(win_class("NSScreen"),"mainScreen") }
+    let whole=win_rect(screen,"frame")
+    // 128 is a panel that does not make its program the active one. Without a
+    // frame it never gets the keyboard.
+    let note=Sys.msg_with_rect(win_call(win_class("NSPanel"),"alloc"),win_sel("initWithContentRect:styleMask:backing:defer:"),NSRect { x:whole.x+(whole.w-w)/2.0, y:whole.y+whole.h-h-56.0, w, h },128,2,0)
+    if note==0 { return }
+    for what in ["setReleasedWhenClosed:","setHidesOnDeactivate:","setOpaque:"] { let _=win_call(note,what,0) }
+    for what in ["setIgnoresMouseEvents:","setHasShadow:"] { let _=win_call(note,what,1) }
+    let _=win_call(note,"setBackgroundColor:",win_call(win_class("NSColor"),"clearColor"))
+    // Nobody sees the title, but VoiceOver and the window test can read it.
+    let _=win_call(note,"setTitle:",win_string(text))
+    // Over the menu bar, and on the screen of another window that fills it: on
+    // all of them (1), outside the row of windows (64), beside a full one (256).
+    let _=win_call(note,"setLevel:",25)
+    let _=win_call(note,"setCollectionBehavior:",321)
+    let inside_=win_call(note,"contentView")
+    let _=win_call(inside_,"setWantsLayer:",1)
+    let layer=win_call(inside_,"layer")
+    let _=win_with(layer,"setCornerRadius:",10.0)
+    let _=win_call(layer,"setBackgroundColor:",win_call(win_color(0x202124,0.95),"CGColor"))
+    let _=win_call(inside_,"addSubview:",words)
+    put64(c+WEB_NOTE,note)
+    let _=win_call(note,"orderFrontRegardless")
+    win_later(c,"vyreNoted:",note,4.0)
+}
+fn web_note_end(c:u64) needs { Sys } {
+    let note=get64(c+WEB_NOTE)
+    if note==0 { return }
+    put64(c+WEB_NOTE,0)
+    let _=win_call(note,"orderOut:",0)
+    win_free(note)
 }
 // A word from the page script. A page can send words itself, and long ones are
 // none that VYRE knows.
@@ -945,6 +1027,7 @@ const PERMIT_DECIDE: u64 = 0
 const PERMIT_KIND: u64 = 8
 const PERMIT_SAID: u64 = 12
 const PERMIT_FRAME: u64 = 16
+const PERMIT_TURN: u64 = 24
 fn permission_kind(ask:u64) -> i32 needs { Sys } { if ask==0 {0} else {get32(ask+PERMIT_KIND)} }
 // The origin that WebKit sends along is that of the whole page. The frame knows
 // who asks. A frame without a name of its own, such as a sandboxed one, is "?".
@@ -954,6 +1037,7 @@ fn permission_from(ask:u64) -> str needs { Sys } {
     let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
     if host.is_empty() && !win_yes(frame,"isMainFrame") {"?"} else {host}
 }
+fn permission_turn(ask:u64) -> i32 needs { Sys } { if ask==0 {0} else {get32(ask+PERMIT_TURN)} }
 fn permission_answer(ask:u64,yes:bool) needs { Sys } {
     if ask==0 || get32(ask+PERMIT_SAID)!=0 { return }
     put32(ask+PERMIT_SAID,1)
@@ -961,13 +1045,14 @@ fn permission_answer(ask:u64,yes:bool) needs { Sys } {
 }
 fn web_permit(view:u64,kind:i32,frame:u64,decide:u64) needs { Sys } {
     let c=root()
-    let tab=tab_with(c,view)
-    if tab==0 || web_deaf(c) { web_answer(decide,2); return }
-    let ask=raw_new(24)
+    let page=page_with(c,view)
+    if page==0 || web_deaf(c) { web_answer(decide,2); return }
+    let ask=raw_new(28)
     put64(ask+PERMIT_DECIDE,decide)
     put64(ask+PERMIT_FRAME,frame)
     put32(ask+PERMIT_KIND,kind)
-    let _=web_event(c,ON_PERMISSION,tab,ask)
+    put32(ask+PERMIT_TURN,get32(page+PAGE_DEEDS+DEED_TURN))
+    let _=web_event(c,ON_PERMISSION,get64(page+PAGE_TAB),ask)
     permission_answer(ask,false)
     raw_drop(ask)
 }
@@ -1006,10 +1091,10 @@ fn web_seen(page:u64) -> bool needs { Sys } { page!=0 && !win_yes(get64(page+PAG
 // the name of the whole.
 fn web_asker(c:u64,view:u64,frame:u64) -> str needs { Sys } {
     let host=win_text(win_call(win_call(frame,"securityOrigin"),"host"))
-    if !host.is_empty() { return host }
+    if !host.is_empty() { return loose(host) }
     if !win_yes(frame,"isMainFrame") { return web_say(c,["En inbäddad sida","An embedded page","嵌入的页面","Halaman yang disematkan"]) }
     host=host_of(web_url(c,view))
-    if host.is_empty() {web_say(c,["Sidan","This page","此页面","Halaman ini"])} else {host}
+    if host.is_empty() {web_say(c,["Sidan","This page","此页面","Halaman ini"])} else {loose(host)}
 }
 // From the second question of a page on, the user can say no to more of them.
 struct Said { yes:bool=false, text:str="" }
@@ -1097,7 +1182,7 @@ pub fn vyre_page_login(_o:u64,_s:u64,view:u64,challenge:u64,done:u64) {
     }
 }
 fn web_name(c:u64,host:str,realm:str) -> u64 needs { Sys } {
-    let box_=web_box(c,host,realm,true)
+    let box_=web_box(c,loose(host),realm,true)
     let both=web_later(Sys.msg_with_rect(win_call(win_class("NSView"),"alloc"),win_sel("initWithFrame:"),NSRect { x:0.0, y:0.0, w:260.0, h:56.0 },0,0,0))
     let name=web_field("NSTextField",32.0,"",web_say(c,["Namn","Name","用户名","Nama"]))
     let secret=web_field("NSSecureTextField",0.0,"",web_say(c,["Lösenord","Password","密码","Kata sandi"]))
@@ -1123,9 +1208,11 @@ fn deeds_shown(c:u64) -> u64 needs { Sys } {
 }
 fn web_file(c:u64,view:u64,file:u64) needs { Sys } {
     let _=win_call(file,"setDelegate:",get64(c+WEB_HAND))
-    let p=raw_new(32)
+    let page=page_with(c,view)
+    let p=raw_new(36)
     put64(p+8,win_keep(file))
-    put64(p+16,tab_with(c,view))
+    put64(p+16,if page==0 {0} else {get64(page+PAGE_TAB)})
+    put32(p+32,if page==0 {0} else {get32(page+PAGE_DEEDS+DEED_TURN)})
     list_add(c+WEB_FILES,p)
 }
 @c_fn("vyre_file_begins")
@@ -1133,15 +1220,20 @@ pub fn vyre_file_begins(_o:u64,_s:u64,view:u64,_from:u64,file:u64) { provide { S
 @c_fn("vyre_file_wanted")
 pub fn vyre_file_wanted(_o:u64,_s:u64,view:u64,file:u64) { provide { Sys } { web_file(root(),view,file) } }
 @c_fn("vyre_file_named")
-pub fn vyre_file_named(_o:u64,_s:u64,file:u64,_answer:u64,wanted:u64,done:u64) {
+pub fn vyre_file_named(_o:u64,_s:u64,file:u64,answer_:u64,wanted:u64,done:u64) {
     provide { Sys } {
         let c=root()
         let p=list_find(c+WEB_FILES,8,file)
         let tab=if p==0 {0} else {get64(p+16)}
-        // The page can be gone already, and then there is nobody to ask about.
+        let turn=if p==0 {0} else {get32(p+32)}
         let page=list_find(c+WEB_PAGES,PAGE_TAB,tab)
-        let may=if page==0 {deed_save(c+DEED_LOST,false)} else {deed_save(page+PAGE_DEEDS,web_seen(page))}
-        if may==2 { save_later(c,tab,win_keep(file),win_keep(wanted),Sys.block_copy(done)) } else { web_name_file(c,file,wanted,done,may==1) }
+        // Where the file comes from in the end. What was asked for can have led
+        // on to another site.
+        let from=sender(web_link(win_call(answer_,"URL")),if page==0 {""} else {host_of(web_url(c,get64(page+PAGE_VIEW)))})
+        // The page can be gone already, also when its tab is there, and then
+        // there is nobody to ask about.
+        let may=if page!=0 && deed_same(page+PAGE_DEEDS,turn) {deed_save(page+PAGE_DEEDS,web_seen(page),from)} else {deed_save(c+DEED_LOST,false,from)}
+        if may==2 { save_later(c,tab,from,turn,win_keep(file),win_keep(wanted),Sys.block_copy(done)) } else { web_name_file(c,file,wanted,done,may==1) }
     }
 }
 fn save_answer(c:u64,file:u64,wanted:u64,done:u64,yes:bool) needs { Sys } {

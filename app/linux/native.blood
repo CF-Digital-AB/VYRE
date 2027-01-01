@@ -29,6 +29,11 @@ extern service Sys {
     fn to_disk(file:i32) -> i32 = "fsync";
     fn rename(from:u64,to:u64) -> i32 = "rename";
     fn unlink(path:u64) -> i32 = "unlink";
+    // For the thread that saves. It only uses memory that it has been given.
+    fn thread(mut thread:u64,how:u64,start:std.ffi.CFn<fn(u64) -> u64>,value:u64) -> i32 = "pthread_create";
+    fn join(thread:u64,result:u64) -> i32 = "pthread_join";
+    fn write_at(data:u64,size:u64,n:u64,f:u64) -> u64 = "fwrite";
+    @c_symbol("vyre_save") fn save_entry() -> std.ffi.CFn<fn(u64) -> u64>;
     fn access(path:u64,how:i32) -> i32 = "access";
     fn make_dir(path:u64,mode:u32) -> i32 = "mkdir";
     fn set_mode(path:u64,mode:u32) -> i32 = "chmod";
@@ -389,6 +394,7 @@ extern service Sys {
     fn web_title_of(v:u64) -> u64 = "webkit_web_view_get_title";
     fn web_icon_of(v:u64) -> u64 = "webkit_web_view_get_favicon";
     fn web_resource_of(v:u64) -> u64 = "webkit_web_view_get_main_resource";
+    fn web_resource_url(r:u64) -> u64 = "webkit_web_resource_get_uri";
     fn web_resource_answer(r:u64) -> u64 = "webkit_web_resource_get_response";
     fn web_can_back(v:u64) -> i32 = "webkit_web_view_can_go_back";
     fn web_can_forward(v:u64) -> i32 = "webkit_web_view_can_go_forward";
@@ -396,6 +402,7 @@ extern service Sys {
     fn web_go_forward(v:u64) = "webkit_web_view_go_forward";
     fn web_load_again(v:u64) = "webkit_web_view_reload";
     fn web_load_stop(v:u64) = "webkit_web_view_stop_loading";
+    fn web_loads_now(v:u64) -> i32 = "webkit_web_view_is_loading";
     fn web_plays(v:u64) -> i32 = "webkit_web_view_is_playing_audio";
     fn web_quiet(v:u64,on:i32) = "webkit_web_view_set_is_muted";
     fn web_zoom_of(v:u64) -> f64 = "webkit_web_view_get_zoom_level";
@@ -428,10 +435,12 @@ extern service Sys {
     fn web_choice_refuse(d:u64) = "webkit_policy_decision_ignore";
     fn web_choice_save(d:u64) = "webkit_policy_decision_download";
     fn web_answer_code(r:u64) -> u32 = "webkit_uri_response_get_status_code";
+    fn web_answer_url(r:u64) -> u64 = "webkit_uri_response_get_uri";
     fn web_wish_screen(r:u64) -> i32 = "webkit_user_media_permission_is_for_display_device";
     fn web_wish_yes(r:u64) = "webkit_permission_request_allow";
     fn web_wish_no(r:u64) = "webkit_permission_request_deny";
     fn web_fetch_view(d:u64) -> u64 = "webkit_download_get_web_view";
+    fn web_fetch_answer(d:u64) -> u64 = "webkit_download_get_response";
     fn web_fetch_to(d:u64,path:u64) = "webkit_download_set_destination";
     fn web_fetch_stop(d:u64) = "webkit_download_cancel";
 
@@ -467,5 +476,6 @@ extern service Sys {
     @c_symbol("vyre_web_fetch_done") fn web_fetch_done_entry() -> std.ffi.CFn<fn(u64,u64)>;
     @c_symbol("vyre_web_end") fn web_end_entry() -> std.ffi.CFn<fn(u64) -> i32>;
     @c_symbol("vyre_web_free") fn web_free_entry() -> std.ffi.CFn<fn(u64)>;
+    @c_symbol("vyre_web_block_free") fn web_block_free_entry() -> std.ffi.CFn<fn(u64)>;
     @c_symbol("vyre_web_let_go") fn web_let_go_entry() -> std.ffi.CFn<fn(u64)>;
 }

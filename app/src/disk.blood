@@ -28,40 +28,62 @@ fn swap_in(fresh:str,path:str,how:u32) -> bool needs { Sys } {
     }
     false
 }
-fn write_file(path:str,text:str) -> bool needs { Sys } {
+// Without `sure_` the file is whole, but the disk may not have it yet.
+fn write_file(path:str,text:str,sure_:bool=true) -> bool needs { Sys } {
     let fresh="$path.ny"
     let h=Sys.open(wide(fresh),0x40000000,0,0,2,0x80,0)
     if h==std.u64.MAX { return false }
     let data:[u8]=text
     let done:u32=0
     let ok=data.len()==0 || Sys.write(h,data,data.len().to_u32(),mut done,0)!=0 && done.to_u64()==data.len()
-    let flushed=Sys.flush(h)!=0
+    let flushed=!sure_ || Sys.flush(h)!=0
     let _=Sys.close(h)
     if !ok || !flushed { let _=Sys.delete(wide(fresh)); return false }
-    swap_in(fresh,path,9)
+    swap_in(fresh,path,if sure_ {9} else {1})
 }
-// For the tabs, which are saved often. Waiting for the disk would make the
-// window stutter, so the last version is kept as well and used if the new
-// one turns out to be damaged.
-fn write_quickly(path:str,text:str) -> bool needs { Sys } {
-    let fresh="$path.ny"
-    let h=Sys.open(wide(fresh),0x40000000,0,0,2,0x80,0)
+fn disk_path(path:str) -> str { path.clone() }
+
+// The thread that saves. See save_start.
+fn save_thread(job:u64) -> u64 needs { Sys } { Sys.thread(0,0,Sys.save_entry(),job,0,0) }
+fn save_wait(thread:u64) needs { Sys } { let _=Sys.wait(thread,0xffffffff); let _=Sys.close(thread) }
+@c_fn("vyre_save")
+pub fn vyre_save(job:u64) -> u32 {
+    provide { Sys } {
+        let hwnd=get64(job)
+        put64(job+JOB_END,if save_job(job) {1} else {2})
+        let _=Sys.post(hwnd,SAVED,0,0)
+    }
+    0
+}
+// Another program may be holding the file, so both steps are tried again. Here
+// nobody waits for it.
+fn save_job(job:u64) -> bool needs { Sys } {
+    let how=get64(job+JOB_HOW)
+    let path=get64(job+JOB_PATH)
+    let fresh=get64(job+JOB_FRESH)
+    if how==SAVE_NOT {
+        for p in [path,fresh,get64(job+JOB_OLD)] { let _=Sys.delete_at(p) }
+        return true
+    }
+    let h=std.u64.MAX
+    for i in 0..40 {
+        h=if how==SAVE_MORE {Sys.open_at(path,4,3,0,4,0x80,0)} else {Sys.open_at(fresh,0x40000000,0,0,2,0x80,0)}
+        if h!=std.u64.MAX { break }
+        Sys.pause(if i<10 {5} else {25})
+    }
     if h==std.u64.MAX { return false }
-    let data:[u8]=text
-    let done:u32=0
-    let ok=Sys.write(h,data,data.len().to_u32(),mut done,0)!=0 && done.to_u64()==data.len()
+    let n=get64(job+JOB_LENGTH)
+    let ok=n==0 || Sys.write_at(h,get64(job+JOB_TEXT),n.to_u32(),job+JOB_DONE,0)!=0 && get64(job+JOB_DONE)%4294967296==n
+    if how==SAVE_SURE { ok=Sys.flush(h)!=0 && ok }
     let _=Sys.close(h)
-    if !ok { return false }
-    let _=Sys.replace(wide(path),wide("$path.gammal"),1)
-    swap_in(fresh,path,1)
-}
-fn append_file(path:str,text:str) needs { Sys } {
-    let h=Sys.open(wide(path),4,3,0,4,0x80,0)
-    if h==std.u64.MAX { return }
-    let data:[u8]=text
-    let done:u32=0
-    let _=Sys.write(h,data,data.len().to_u32(),mut done,0)
-    let _=Sys.close(h)
+    if how==SAVE_MORE { return ok }
+    if !ok { let _=Sys.delete_at(fresh); return false }
+    if how==SAVE_OFTEN { let _=Sys.replace_at(path,get64(job+JOB_OLD),1) }
+    for i in 0..40 {
+        if Sys.replace_at(fresh,path,if how==SAVE_SURE {9} else {1})!=0 { return true }
+        Sys.pause(if i<10 {5} else {25})
+    }
+    false
 }
 fn drop_file(path:str) needs { Sys } { let _=Sys.delete(wide(path)) }
 fn home_folder() -> str needs { Sys } {

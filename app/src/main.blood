@@ -96,9 +96,12 @@ fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
 fn forget_line(mut b:Browser) needs { Sys } {
     let l=b.panel.lines[b.panel.pick.to_u64()].clone()
     if l.act is .Go(url) {
+        // The same way as the cross in the history, so that the tabs forget it too.
+        let log=read_log(mut b)
         let left:Vec<Visit> = []
-        for v in read_log(mut b) { if v.url!=url { left.push(v.clone()) } }
-        write_log(mut b,left)
+        for v in log { if v.url!=url { left.push(v.clone()) } }
+        if left.len()==log.len() { return }
+        forget(mut b,log,left)
         suggest(mut b)
     }
 }
@@ -243,7 +246,7 @@ fn on_release(mut b:Browser,x:i32,y:i32) needs { Sys } {
     b.pressed=0
     b.dragging=false
     let _=Sys.uncapture()
-    if code==HOT_EDGE { save_settings(b); return }
+    if code==HOT_EDGE { save_settings(mut b); return }
     if code>=HOT_FOLDER && code<HOT_TAB {
         if !dragged && same {
             // The second click of two changes the name instead.
@@ -312,7 +315,7 @@ fn on_other_button(mut b:Browser,msg:u64,wp:u64,x:i32,y:i32) -> bool needs { Sys
             let name=b.marks[i].title.clone()
             if Sys.message(b.hwnd,wide(fill(tr(b,"Vill du ta bort favoriten %1?"),[name.clone()])),wide(tr(b,"Favoriter")),0x124)==6 {
                 let _=b.marks.remove(i) ?? Mark { url:"", title:"" }
-                save_marks(b)
+                save_marks(mut b)
                 redraw(b)
             }
         }
@@ -368,6 +371,7 @@ fn tick(mut b:Browser) needs { Sys } {
     let now=Sys.ticks()
     if b.notice_until!=0 && now>=b.notice_until { b.notice=""; b.notice_until=0; redraw_bar(b) }
     if b.changed && now>=b.changed_at+2000 { save_session(mut b) }
+    save_next(mut b)
     watch_default(mut b,now)
     if !b.orphans.is_empty() { shut_orphans(mut b,1500) }
     let time:[u16;8]=[0;8]
@@ -380,6 +384,12 @@ fn tick(mut b:Browser) needs { Sys } {
     let looks:Vec<Look> = []
     let held_pages:u64=0
     for i in 0..b.tabs.len() {
+        // The user stayed on the page, or is still asked about it.
+        if b.tabs[i].going==1 && b.tabs[i].ready && now>=b.tabs[i].started+3000 {
+            b.tabs[i].going=0
+            b.tabs[i].loading=false
+            redraw_bar(b)
+        }
         if b.tabs[i].life!=.Away { held_pages=held_pages+1 }
         looks.push(look(b,i,now))
     }
@@ -418,7 +428,9 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
             if b.tabs[i].controller!=0 { web_show(c,b.tabs[i].controller,!small && page_shown(b.tabs[i])) }
         }
         if !small { relayout(mut b) }
-        close_menus(mut b)
+        // On Linux the window gets its size after the page has asked for the whole
+        // screen, and what is told about that must stay.
+        if small || b.panel.kind!=.Toast { close_menus(mut b) }
         answer(c,0)
     }
     else if msg==WAKE.to_u64() {
@@ -440,7 +452,8 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     else if msg==7 { if b.editing { let _=Sys.focus(b.edit) } else if !has_menu(b) && page_shown(b.tabs[b.current]) { focus_page(b) }; answer(c,0) }
     else if msg==0x10 { start_leaving(mut b); answer(c,0) }
     else if msg==0x11 { save_session(mut b); answer(c,1) }
-    else if msg==0x16 { if wp!=0 { save_session(mut b) } }
+    else if msg==0x16 { if wp!=0 { save_session(mut b); finish_saves(mut b) } }
+    else if msg==SAVED.to_u64() { save_next(mut b) }
     else if msg==0x1a { if b.settings.theme=="auto" && system_dark()!=b.dark { apply_theme(mut b) } }
     else if msg==0x4a {
         // Another start of VYRE hands its addresses over.
@@ -530,7 +543,7 @@ fn write_places(b:Browser) needs { Sys } {
     out.push(place_line("ruta",if b.pane.open {1} else {0},Area { x:0, y:0, w:0, h:0 }))
     for i in 0..3 { let d=b.core+DRAGS+i*16; out.push(place_line("dra",i,Area { x:get32(d), y:get32(d+4), w:get32(d+8)-get32(d), h:get32(d+12)-get32(d+4) })) }
     let f=b.folder.clone()
-    let _=write_file("$f\\lage.txt",out)
+    let _=write_file("$f\\lage.txt",out,false)
 }
 // Tells a test how the tabs are: number, life, loading, history, blocked and
 // open downloads, and then the address and the title.
@@ -549,9 +562,10 @@ fn write_state(b:Browser) needs { Sys } {
         let unsaved=t.unsaved
         let url=t.url.clone()
         let title=title_of(b,t)
-        let lock=locked(b,t)
-        let wanted=t.wanted.clone()
-        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted\t$url\t$title\n")
+        let lock=locked(t)
+        let wanted=if leaving(t) {t.wanted.clone()} else {""}
+        let host=host_of(url)
+        out.push("$i $mark_ $life loading=$loading back=$back forward=$forward sound=$sound icon=$icon downloads=$downloads unsaved=$unsaved lock=$lock wanted=$wanted host=$host\t$url\t$title\n")
     }
     let use=memory_use(b)
     let bytes=use.bytes
@@ -561,9 +575,11 @@ fn write_state(b:Browser) needs { Sys } {
     let editing=b.editing
     let whole=full(b)
     let notice=b.notice.clone()
-    out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole\t$notice\n")
+    let toast_=""
+    if kind==.Toast { let room=line_room(b,panel_area(b).w); for l in b.panel.lines { toast_.push("|"); toast_.push(line_text(b,l,room).replace(" ","_")) } }
+    out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole toast=$toast_\t$notice\n")
     let f=b.folder.clone()
-    let _=write_file("$f\\state.txt",out)
+    let _=write_file("$f\\state.txt",out,false)
 }
 fn place_line(name:str,id:u64,a:Area) -> str {
     let x=a.x
@@ -604,7 +620,8 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw(b)
         return
     }
-    if id==BOX_ID && (kind<ON_EXTRAS || kind==ON_SCRIPT) { on_box(mut b,kind,e); return }
+    if kind==ON_SCRIPT { view_started(mut b,e); return }
+    if id==BOX_ID && kind<ON_EXTRAS { on_box(mut b,kind,e); return }
     if kind==ON_VIEW {
         view_ready(mut b,id,(e.b%4294967296).to_u32().to_i32(),e.c)
         animate(mut b)
@@ -618,12 +635,14 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     let i=tab_index(b,id)
     if i==b.tabs.len() || b.tabs[i].view==0 { return }
     let view=b.tabs[i].view
-    if kind==ON_SCRIPT { first_page(mut b,i) }
-    else if kind==ON_START {
+    if kind==ON_START {
         // A page that goes somewhere else by itself takes over from the user.
         let trip=web_trip(c,e,true)
         if trip!=b.tabs[i].trip && b.tabs[i].trip!=0 { b.tabs[i].wanted="" }
+        let goal=web_goal(c,e,view)
+        set_out(mut b.tabs[i],goal)
         b.tabs[i].trip=trip
+        b.tabs[i].told=false
         b.tabs[i].warned=false
         b.tabs[i].loading=true
         b.tabs[i].started=Sys.ticks()
@@ -638,34 +657,40 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         redraw_bar(b)
     }
     else if kind==ON_ADDRESS {
-        let url=web_url(c,view)
+        let url=web_arrived(c,view,e)
         // Before the first page the engine shows an empty one.
         if url=="about:blank" && !b.tabs[i].shown || own_page(url) { return }
+        url=take_over(mut b,i,url)
         if site_of(host_of(url))!=site_of(host_of(b.tabs[i].url)) { drop_icon(mut b,i) }
-        if host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
+        if b.tabs[i].going!=1 && host_of(url)!=host_of(b.tabs[i].url) || url==b.tabs[i].wanted { b.tabs[i].wanted="" }
+        if url.len()>ADDRESS_CAP { b.tabs[i].long=true }
         b.tabs[i].url=url
         b.tabs[i].shown=true
         b.tabs[i].broken=false
+        // The engine tells about the connection just before the address.
+        if !b.tabs[i].told { b.tabs[i].trust=web_trust(mut b,i) }
         touch(mut b)
         redraw_bar(b)
     }
+    else if kind==ON_TRUST { on_trust(mut b,i,e) }
     else if kind==ON_HISTORY {
         b.tabs[i].can_back=web_can(c,view,true)
         b.tabs[i].can_forward=web_can(c,view,false)
-        ask_trail(b,i)
+        learn_trail(mut b,i)
         redraw_bar(b)
     }
     else if kind==ON_LOADED {
         // The end of a way that another one has replaced says nothing.
         let trip=web_trip(c,e,false)
         if trip!=0 && b.tabs[i].trip!=0 && trip!=b.tabs[i].trip { return }
-        b.tabs[i].loading=false
         let ok=web_loaded(c,e)
-        if !ok || b.tabs[i].shown { b.tabs[i].wanted="" }
-        let trouble=if ok {0} else {web_trouble(c,e)}
-        b.tabs[i].broken=trouble!=0
-        let host=host_of(web_url(c,view))
-        if trouble==2 && !host.is_empty() && !b.doubted.contains(host) && b.doubted.len()<200 { b.doubted.push(host) }
+        // Or it was stopped by a new one that the engine has not begun yet.
+        if b.tabs[i].going!=1 {
+            b.tabs[i].loading=false
+            if !ok || b.tabs[i].shown { b.tabs[i].wanted="" }
+        }
+        b.tabs[i].broken=!ok && web_trouble(c,e)!=0
+        if ok { trust_loaded(mut b,i) }
         if ok { let url=b.tabs[i].url.clone(); let title=b.tabs[i].title.clone(); remember(mut b,url,title) }
         if b.tabs[i].resume && ok {
             b.tabs[i].resume=false
@@ -678,7 +703,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
     }
     else if kind==ON_TITLE {
         let title=clean(web_title(c,view),300)
-        b.tabs[i].title=if title.is_empty() {short_name(b.tabs[i].url)} else {title}
+        b.tabs[i].title=if title.is_empty() || is_blank(title) || !b.tabs[i].strange.is_empty() {short_name(b.tabs[i].url)} else {title}
         if !b.fresh.is_empty() && b.fresh[b.fresh.len()-1].url==b.tabs[i].url {
             b.fresh[b.fresh.len()-1].title=b.tabs[i].title.clone()
             if !b.visits.is_empty() { b.visits[0].title=b.tabs[i].title.clone() }
@@ -693,11 +718,7 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         if i!=b.current { return }
         let on=web_full(c,view)
         set_full(mut b,on,b.window_full,b.game_mode)
-        // A page can draw a whole browser when it has the whole screen.
-        if on {
-            let host=host_of(b.tabs[i].url)
-            toast(mut b,if host.is_empty() {tr(b,"Sidan visas i helskärm. Avsluta med Esc.")} else {fill(tr(b,"%1 visas i helskärm. Avsluta med Esc."),[short_host(host)])},"\u{E774}")
-        }
+        if on { let url=b.tabs[i].url.clone(); tell_full(mut b,url) }
     }
     else if kind==ON_CLOSE { close_tab(mut b,i) }
     else if kind==ON_SOUND {
@@ -739,8 +760,11 @@ fn on_web(mut b:Browser,e:Event) needs { Sys } {
         if b.leaving && i==b.current { b.done=true }
     }
     else if kind==ON_TRAIL {
+        let more=b.tabs[i].asks==2
+        b.tabs[i].asks=0
         let trail=web_trail_of(e)
-        if !trail.urls.is_empty() { b.tabs[i].seen=trail }
+        if !trail.urls.is_empty() && !b.tabs[i].long { b.tabs[i].seen=trail }
+        if more { learn_trail(mut b,i) }
     }
     else if kind==ON_DOWNLOAD {
         if !web_downloading(c,e,id) { return }
@@ -796,7 +820,7 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
     t.deferral=deferral
     // It is empty until the engine says otherwise, and the page that opened it
     // can write in it. The address it asked for says nothing about that.
-    if url.is_empty() || url=="about:blank" { t.title=tr(b,"Ny flik") } else { t.wanted=url }
+    if url.is_empty() || is_blank(url) { t.title=tr(b,"Ny flik") } else { t.wanted=url }
     t.url="about:blank"
     add_tab(mut b,t,true)
 }
@@ -806,11 +830,11 @@ fn page_failed(mut b:Browser,i:u64,what:i32) needs { Sys } {
         // The whole engine stopped. It starts again with the visible page.
         close_box(mut b)
         b.synced=false
-        shut_orphans(mut b,0)
         // Nothing in the stopped engine is worth keeping.
         let used=b.pane.used
         b.pane.used=false
         for k in 0..b.tabs.len() { put_away(mut b,k) }
+        shut_orphans(mut b,0)
         release_engine(mut b)
         b.pane.used=used
         web_engine_drop(b.core,b.environment)
@@ -916,6 +940,7 @@ fn start(wish:Wish) needs { Sys } {
     close_box(mut b)
     let _=write_file("$folder\\fonster.txt",window_place(b))
     save_session(mut b)
+    finish_saves(mut b)
     for i in 0..b.tabs.len() { put_away(mut b,i); drop_icon(mut b,i) }
     shut_orphans(mut b,0)
     release_engine(mut b)
@@ -927,4 +952,5 @@ fn on_event(mut b:Browser,e:Event) needs { Sys } {
     if e.source==FROM_WINDOW { on_window(mut b,e) }
     else if e.source==FROM_KEY { if system_key(mut b,e) || on_key(mut b,e.a,e.b,e.c) { answer(b.core,1) } }
     else if e.source==FROM_WEB { on_web(mut b,e) }
+    if b.saving!=0 { save_next(mut b) }
 }

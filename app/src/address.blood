@@ -63,11 +63,35 @@ fn scheme_of(s:str) -> str {
     ""
 }
 
+// An empty page. What a page has put after it in the address leads nowhere.
+fn is_blank(url:str) -> bool { url=="about:blank" || url.starts_with("about:blank?") || url.starts_with("about:blank#") }
+// Where the name of the server starts, or 0 when the address has none. It comes
+// right after a scheme of one of these kinds, at the very beginning, and says who
+// made the page. "*" is from a pattern in an extension. A page that another one
+// keeps in memory has the address of its maker after "blob:".
+fn host_start(url:str) -> u64 {
+    let from:u64=if url.starts_with("blob:") {5} else {0}
+    let b:[u8]=url
+    let at=from
+    while at<b.len() && at<from+20 && b[at]!=58 { at=at+1 }
+    if at+2>=b.len() || b[at]!=58 || b[at+1]!=47 || b[at+2]!=47 { return 0 }
+    let scheme=lower(url[from..at])
+    if scheme.ends_with("-extension") { return at+3 }
+    for known in ["https","http","wss","ws","*"] { if scheme==known { return at+3 } }
+    0
+}
+// True when the engine goes to the site that was asked for. It writes an address
+// in its own way, and a name with other letters than a-z as xn--.
+fn goes_to(goal:str,wanted:str) -> bool {
+    let host=host_of(wanted)
+    let b:[u8]=host
+    for c in b { if c>=128 { return true } }
+    host==host_of(goal) && (!host.is_empty() || scheme_of(wanted)==scheme_of(goal))
+}
 // Host and port without user information, in lower case.
 fn authority(url:str) -> str {
-    let at=url.find("://") ?? url.len()
-    if at==url.len() { return "" }
-    let from=at+3
+    let from=host_start(url)
+    if from==0 { return "" }
     let b:[u8]=url
     let end=url.len()
     let start=from
@@ -81,7 +105,8 @@ fn authority(url:str) -> str {
 fn host_of(url:str) -> str {
     let a=authority(url)
     let b:[u8]=a
-    if b.len()>0 && b[0]==91 { return a }
+    // An address in brackets has colons of its own. What follows is the port.
+    if b.len()>0 && b[0]==91 { return cut(a,0,(a.find("]") ?? a.len()-1)+1) }
     for i in 0..b.len() { if b[i]==58 { return cut(a,0,i) } }
     a
 }
@@ -258,6 +283,7 @@ fn without_user(url:str) -> str {
 }
 fn short_host(host:str) -> str { if host.starts_with("www.") {cut(host,4,host.len())} else {host.clone()} }
 fn display(address:str) -> str {
+    if is_blank(address) { return "about:blank" }
     let url=if is_web(address) {without_user(address)} else {address.clone()}
     if url==START { return "" }
     let s=if url.starts_with("https://") { cut(url,8,url.len()) } else { url.clone() }
@@ -271,6 +297,6 @@ fn short_name(url:str) -> str {
     if url==SETUP { return "Inställningar" }
     if url==PAST { return "Historik" }
     let h=host_of(url)
-    if h.is_empty() { return url.clone() }
+    if h.is_empty() { return display(url) }
     short_host(h)
 }

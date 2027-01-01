@@ -49,6 +49,7 @@ const FROM_KEY: u64 = 3
 const WAKE: u32 = 0x8001
 const LATE: u32 = 0x8002
 const LATE_WEB: u32 = 0x8003
+const SAVED: u32 = 0x8005
 
 @derive(Copy)
 struct Event { source:u64, a:u64, b:u64, c:u64, d:u64, held:u64=0 }

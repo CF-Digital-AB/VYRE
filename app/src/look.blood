@@ -434,16 +434,16 @@ fn draw_bar(b:Browser,k:Ink,now:u64) needs { Sys } {
 }
 
 // The end of a text that is too wide, after three dots.
-fn fit_end(k:Ink,s:str,font:u64,room:i32) -> str needs { Sys } {
-    let b:[u8]=s
+fn fit_end(b:Browser,s:str,font:u64,room:i32) -> str needs { Sys } {
+    let all:[u8]=s
     let from:u64=0
-    let to=b.len()
+    let to=all.len()
     while from<to {
         let at=(from+to)/2
-        while at<to && b[at]>=128 && b[at]<192 { at=at+1 }
-        if width_of(k,"…${cut(s,at,b.len())}",font)>room && at<to { from=at+1 } else if at<to { to=at } else { break }
+        while at<to && all[at]>=128 && all[at]<192 { at=at+1 }
+        if measure(b,"…${cut(s,at,all.len())}",font)>room && at<to { from=at+1 } else if at<to { to=at } else { break }
     }
-    "…${cut(s,to,b.len())}"
+    "…${cut(s,to,all.len())}"
 }
 fn draw_field(b:Browser,k:Ink) needs { Sys } {
     let p=paper(b.dark)
@@ -459,8 +459,8 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
     if t.url==SETUP && !typing { sign="\u{E713}" }
     else if t.url==PAST && !typing { sign="\u{E81C}" }
     else if !start && !typing {
-        let wrong=is_web(t.url) && (!secure(t.url) || b.doubted.contains(host_of(t.url)))
-        sign=if locked(b,t) {"\u{E72E}"} else if wrong {"\u{E7BA}"} else {"\u{E774}"}
+        let wrong=is_web(t.url) && (!secure(t.url) || t.trust==2)
+        sign=if locked(t) {"\u{E72E}"} else if wrong {"\u{E7BA}"} else {"\u{E774}"}
         if wrong { color=0xc0722b }
     }
     glyph(k,sign,b.fonts.icon,color,f.x+px(b,8),f.y,px(b,26),f.h)
@@ -472,7 +472,7 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
     else {
         // The host stands out, so it is easy to see whose page it is. It stays
         // when there is something to tell, because pages can cause that.
-        let going=t.shown && !t.wanted.is_empty() && host_of(t.wanted)!=host_of(t.url)
+        let going=t.shown && leaving(t) && host_of(t.wanted)!=host_of(t.url)
         let word=if !b.notice.is_empty() {b.notice.clone()} else if going {fill(tr(b,"Öppnar %1…"),[short_name(t.wanted)])} else {""}
         let whole=display(t.url)
         let name=short_host(host_of(t.url))
@@ -482,7 +482,7 @@ fn draw_field(b:Browser,k:Ink) needs { Sys } {
         if name.is_empty() { label(k,whole,b.fonts.normal,p.text,x,f.y,room,f.h,LEFT); x=x+std.num.min(room,width_of(k,whole,b.fonts.normal)) }
         else if width_of(k,"$lead$name",b.fonts.normal)>room {
             // Whose page it is stands at the end of the host.
-            let tail=fit_end(k,name,b.fonts.normal,room)
+            let tail=fit_end(b,name,b.fonts.normal,room)
             label(k,tail,b.fonts.normal,p.text,x,f.y,room,f.h,LEFT)
             x=x+room
         }
@@ -611,6 +611,20 @@ fn panel_hit(b:Browser,y:i32) -> i64 {
     }
     -1
 }
+fn line_font(b:Browser,l:Line) -> u64 { if l.act is .Nothing && !l.on {b.fonts.small} else {b.fonts.normal} }
+// What a line says in this much room. The name of a site gives way from its
+// start, because whose page it is stands at its end, and the words around it go
+// before the name does.
+fn line_text(b:Browser,l:Line,room:i32) -> str needs { Sys } {
+    if l.name.is_empty() { return l.title.clone() }
+    let font=line_font(b,l)
+    let all=fill(l.title,[l.name.clone()])
+    if measure(b,all,font)<=room { return all }
+    let left=room-measure(b,fill(l.title,[""]),font)
+    if left>=px(b,110) { return fill(l.title,[fit_end(b,l.name,font,left)]) }
+    if measure(b,l.name,font)<=room {l.name.clone()} else {fit_end(b,l.name,font,room)}
+}
+fn line_room(b:Browser,w:i32) -> i32 { w-px(b,66) }
 fn draw_panel(b:Browser,k:Ink,w:i32,h:i32) needs { Sys } {
     let p=paper(b.dark)
     block(k,0,0,w,h,p.panel)
@@ -623,7 +637,8 @@ fn draw_panel(b:Browser,k:Ink,w:i32,h:i32) needs { Sys } {
         if b.panel.pick==i.to_i64() { round(k,px(b,6),y+1,w-px(b,12),rh-2,px(b,7),solid(p.hover)) }
         glyph(k,l.icon,b.fonts.icon,if l.on {p.accent} else {p.muted},px(b,12),y,px(b,28),rh)
         let note=if l.note.is_empty() {0} else {std.num.min(width_of(k,key_note(l.note),b.fonts.small)+px(b,6),w/2)}
-        label(k,l.title,if still && !l.on {b.fonts.small} else {b.fonts.normal},if still && !l.on {p.muted} else {p.text},px(b,48),y,w-px(b,66)-note,rh,LEFT)
+        let room=line_room(b,w)-note
+        label(k,line_text(b,l,room),line_font(b,l),if still && !l.on {p.muted} else {p.text},px(b,48),y,room,rh,LEFT)
         label(k,key_note(l.note),b.fonts.small,p.muted,w-px(b,16)-note,y,note,rh,RIGHT)
         y=y+rh
     }

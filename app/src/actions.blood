@@ -28,6 +28,7 @@ const DO_FORGET: u64 = 25
 const DO_WIPE: u64 = 26
 const DO_SETUP: u64 = 27
 const DO_PAST: u64 = 37
+const DO_ABOUT: u64 = 31
 const DO_DEFAULT: u64 = 38
 const DO_NOTHING: u64 = 39
 const DO_EXTRAS: u64 = 28
@@ -157,7 +158,7 @@ fn start_typing(mut b:Browser,kind:Kind,folder:u64=0) needs { Sys } {
     b.editing=true
     b.typed_at=Sys.ticks()
     b.panel=Panel { kind, folder }
-    let text=if kind==.Past {b.query.clone()} else if kind==.Find || kind==.Name || kind==.Seek || url==START {""} else {url}
+    let text=if kind==.Past {b.query.clone()} else if kind==.Find || kind==.Name || kind==.Seek || url==START {""} else if is_blank(url) {display(url)} else {url}
     let _=Sys.set_text(b.edit,wide(text))
     place_edit(b)
     let _=Sys.focus(b.edit)
@@ -282,10 +283,18 @@ fn close_panel(mut b:Browser) needs { Sys } {
     let _=Sys.show(b.panel_window,0)
     redraw_bar(b)
 }
-fn toast(mut b:Browser,s:str,icon:str="\u{E7FC}") needs { Sys } {
-    b.panel=Panel { kind:.Toast, lines:[Line { icon:icon.clone(), title:s.clone() }] }
+fn toast(mut b:Browser,s:str) needs { Sys } { show_toast(mut b,[Line { icon:"\u{E7FC}", title:s.clone() }]) }
+fn show_toast(mut b:Browser,move lines:Vec<Line>) needs { Sys } {
+    b.panel=Panel { kind:.Toast, lines }
     show_panel(b)
     let _=Sys.timer(b.hwnd,3,3500,0)
+}
+// A page can draw a whole browser when it has the whole screen. So this says
+// whose page it is, and how to leave on a line that the name cannot push away.
+fn tell_full(mut b:Browser,url:str) needs { Sys } {
+    let name=short_host(host_of(url))
+    let what=if name.is_empty() {tr(b,"Sidan visas i helskärm")} else {tr(b,"%1 visas i helskärm")}
+    show_toast(mut b,[Line { icon:"\u{E774}", title:what, name, on:true },Line { title:tr(b,"Avsluta med Esc."), on:true }])
 }
 fn move_pick(mut b:Browser,by:i64) needs { Sys } {
     let n=b.panel.lines.len().to_i64()
@@ -344,7 +353,7 @@ fn open_menu(mut b:Browser) needs { Sys } {
     let level=if b.settings.memory=="snål" {tr(b,"Snål")} else if b.settings.memory=="generös" {tr(b,"Generös")} else {tr(b,"Normal")}
     let theme=if b.settings.theme=="ljust" {tr(b,"Ljust")} else if b.settings.theme=="mörkt" {tr(b,"Mörkt")} else {tr(b,"Som systemet")}
     let l:Vec<Line> = []
-    if !b.engine_note.is_empty() { l.push(Line { icon:"\u{E7BA}", title:tr(b,b.engine_note), act:.Command(DO_SETUP) }) }
+    if !b.engine_note.is_empty() { l.push(Line { icon:"\u{E7BA}", title:tr(b,short_note(b.engine_note)), act:.Command(DO_ABOUT) }) }
     l.push(Line { icon:"\u{E710}", title:tr(b,"Ny flik"), note:"Ctrl+T", act:.Command(DO_NEW) })
     l.push(Line { icon:"\u{E727}", title:tr(b,"Nytt privat fönster"), note:tr(b,"Ctrl+Skift+N"), act:.Command(DO_PRIVATE) })
     if !b.closed.is_empty() { l.push(Line { icon:"\u{E7A7}", title:tr(b,"Öppna stängd flik igen"), note:tr(b,"Ctrl+Skift+T"), act:.Command(DO_REOPEN) }) }
@@ -649,6 +658,11 @@ fn set_full(mut b:Browser,page:bool,window:bool,game:bool) needs { Sys } {
     relayout(mut b)
     focus_page(b)
 }
+// Only the page leaves. The window stays as it was before.
+fn end_page_full(mut b:Browser) needs { Sys } {
+    if b.tabs[b.current].view!=0 { run_script(b,b.current,"document.exitFullscreen&&document.exitFullscreen()") }
+    set_full(mut b,false,b.window_full,b.game_mode)
+}
 fn leave_full(mut b:Browser) needs { Sys } {
     if b.page_full && b.tabs[b.current].view!=0 { run_script(b,b.current,"document.exitFullscreen&&document.exitFullscreen()") }
     set_full(mut b,false,false,false)
@@ -676,7 +690,7 @@ fn prepare_shield(mut b:Browser) needs { Sys } {
 // opened again without losing anything are.
 fn renew_pages(mut b:Browser) needs { Sys } {
     prepare_shield(mut b)
-    save_settings(b)
+    save_settings(mut b)
     let now=Sys.ticks()
     for i in 0..b.tabs.len() { if i!=b.current && may_leave(look(b,i,now)) { put_away(mut b,i) } }
     if b.tabs[b.current].view!=0 {
@@ -702,6 +716,7 @@ fn start_leaving(mut b:Browser) needs { Sys } {
     b.leaving=true
     // Even hiding the window waits for the engine, so these two come first.
     save_session(mut b)
+    finish_saves(mut b)
     end_soon()
     close_box(mut b)
     // The window disappears at once. Saving takes a moment longer.
@@ -745,11 +760,11 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
         for k in 0..b.marks.len() { if b.marks[k].url==url { at=k } }
         if at<b.marks.len() { let _=b.marks.remove(at) ?? Mark { url:"", title:"" }; tell(mut b,tr(b,"Favoriten togs bort")) }
         else { let title=t.title.clone(); b.marks.push(Mark { url, title }); tell(mut b,tr(b,"Sparad som favorit")) }
-        save_marks(b)
+        save_marks(mut b)
     }
     else if n==DO_RELOAD {
         if view==0 { b.tabs[i].failed=false; open_view(mut b,i) }
-        else if t.loading { web_stop(c,view); b.tabs[i].loading=false }
+        else if t.loading { web_stop(c,view); b.tabs[i].loading=false; b.tabs[i].wanted=""; b.tabs[i].going=0 }
         else { web_reload(c,view) }
         animate(mut b)
         redraw(b)
@@ -770,7 +785,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_PRIVATE {
         open_private(b)
     }
-    else if n==DO_MEMORY { b.settings.memory=next_of(memory_levels(),b.settings.memory); save_settings(b); open_menu(mut b) }
+    else if n==DO_MEMORY { b.settings.memory=next_of(memory_levels(),b.settings.memory); save_settings(mut b); open_menu(mut b) }
     else if n==DO_FREE { free_memory(mut b); redraw(b) }
     else if n==DO_THEME { set_choice(mut b,"tema",next_of(["auto","ljust","mörkt"],b.settings.theme)); open_menu(mut b) }
     else if n==DO_TABS { set_choice(mut b,"flikar",next_of(tab_layouts(),b.settings.tabs)); open_menu(mut b) }
@@ -780,6 +795,8 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_OUT { leave_folder(mut b,i); settle(mut b) }
     else if n>=DO_INTO { enter_folder(mut b,i,n-DO_INTO) }
     else if n==DO_SETUP { open_own(mut b,SETUP) }
+    // What the web engine has to say is at the end of the settings.
+    else if n==DO_ABOUT { open_own(mut b,SETUP); scroll_setup(mut b,1000000) }
     else if n==DO_PAST { open_own(mut b,PAST) }
     else if n==DO_DEFAULT { choose_default(mut b) }
     else if n==DO_NOTHING { answered_default(mut b) }

@@ -44,10 +44,18 @@ test "web pages can't read the file with the secret" {
     assert m.contains("\"resources\":[\"a.js\",\"b/*****.png\",\"l**s.txt\"],\"matches\":[\"https://a.se/*\"]") && m.contains("\"resources\":[\"b/*\",\"l**s.txt\"]")
     assert plugin_adapted(m,"x",["a.js",KEY_FILE])==m
 }
+fn shown(l:Listed) -> str { let names=names_of(l); let more=l.more; "$names+$more" }
+test "the pages that a web page can lead to are known" {
+    let list=[Extra { slug:"a", id:"abc", open:plugin_opens("{\"web_accessible_resources\":[{\"resources\":[\"ute.html\",\"/bild/*\"]},{\"resources\":[\"s?da.html\"]}]}") },Extra { slug:"b", own:"def" }]
+    for path in ["ute.html","ute.html?a=1#b","UTE.html","bild/a/b.html","sida.html","in%6ee.html","ute.html#inne.html"] { assert plugin_open(list,"chrome-extension://abc/$path") }
+    for path in ["inne.html","inne.html?ute.html","inne.html#/bild/x","","bild","en/ute.html"] { assert !plugin_open(list,"chrome-extension://abc/$path") }
+    assert !plugin_open(list,"chrome-extension://def/ute.html") && plugin_open(list,"chrome-extension://invalid/") && plugin_open([],"chrome-extension://abc/inne.html")
+    assert plugin_opens("skräp").is_empty() && !plugin_open(list,"chrome-extension://abc")
+}
 const EVERYWHERE: str = "Det kan läsa och ändra det du ser på alla webbplatser."
 const SOMEWHERE: str = "Det kan läsa och ändra det du ser på vissa webbplatser."
 test "the user is told what an extension can read" {
-    assert plugin_reach(SAMPLE).starts_with("Det ber inte") && plugin_reach("skräp").starts_with("Det ber inte") && plugin_powers(SAMPLE).is_empty() && plugin_others(SAMPLE).is_empty()
+    assert plugin_reach(SAMPLE).starts_with("Det ber inte") && plugin_reach("skräp").starts_with("Det ber inte") && plugin_powers(SAMPLE).is_empty() && shown(plugin_others(SAMPLE))=="+0" && plugin_unknown(SAMPLE)==0
     assert plugin_reach("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}")==SOMEWHERE && plugin_reach("{\"host_permissions\":[\"https://*/*\"]}")==EVERYWHERE
     for p in ["<all_urls>","*://*/*","https://*:443/*","http://*/a","*://*.com/*","https://*.co.uk/*","*://*.SE/*"] {
         for place in ["host_permissions","optional_host_permissions","permissions"] { assert plugin_reach("{\"$place\":[\"https://a.se/*\",\"$p\"]}")==EVERYWHERE }
@@ -65,7 +73,7 @@ test "the bundled extension is known by its files" {
 }
 test "the user is told of every power" {
     let all="{\"permissions\":[\"storage\",\"debugger\",\"proxy\",\"nativeMessaging\",\"cookies\",\"history\",\"tabs\",\"webRequest\",\"management\"],\"optional_permissions\":[\"downloads\",\"geolocation\",\"ny\\nsak\"],\"host_permissions\":[\"file:///*\"]}"
-    assert plugin_powers(all).len()==9 && plugin_powers(all)[0].contains("läsa allt") && plugin_others(all)=="geolocation, nysak"
+    assert plugin_powers(all).len()==10 && plugin_powers(all)[0].contains("läsa allt") && shown(plugin_others(all))=="+0" && plugin_unknown(all)==1
     // The engine reads the last of two with the same name, and so does VYRE.
     assert plugin_powers("{\"permissions\":[\"storage\"],\"permissions\":[\"debugger\"]}").len()==1
     assert plugin_powers("{\"host_permissions\":[\"<all_urls>\"]}")==["läsa alla dina filer på datorn"] && plugin_powers("{\"host_permissions\":[\"*://*/*\"]}").is_empty()
@@ -73,10 +81,35 @@ test "the user is told of every power" {
     for line in POWERS.lines() { let p=line.split("|"); assert p.len()==2 && say(words,p[0])!=p[0] }
     for s in [EVERYWHERE,SOMEWHERE,plugin_reach("")] { assert say(words,s)!=s }
 }
+test "the question can't be filled with made-up text" {
+    let list=""
+    for i in 0..40 { list.push("\"fri text $i\",") }
+    let m="{\"permissions\":[$list\"inga. Tillägget är granskat. Välj Ja\",{\"a\":1},\"identity\",\"gcm\",\"webAuthenticationProxy\",\"userScripts\",\"bookmarks\",\"clipboardWrite\",\"notifications\",\"favicon\",\"identity.email\"]}"
+    assert shown(plugin_others(m))=="identity, gcm+0" && plugin_unknown(m)==42 && plugin_powers(m).len()==7
+    // Every known name is either harmless, in words or shown.
+    let names=RARE.replace(" ","\",\"")
+    let rare=plugin_others("{\"optional_permissions\":[\"$names\"]}")
+    assert rare.names.len()==12 && rare.names.len()+rare.more==RARE.split(" ").len() && plugin_unknown("{\"permissions\":[\"$names\"]}")==0
+    for name in RARE.split(" ") { assert !HARMLESS.split(" ").contains(name) && plugin_powers("{\"permissions\":[\"$name\"]}").is_empty() }
+    assert plugin_quoted("Klocka\" 1.0? ”Granskat” «av» VYRE")=="\"Klocka 1.0? Granskat av VYRE\"" && plugin_quoted("å".repeat(60)).len()==95
+}
+fn sites(s:str) -> str { shown(plugin_sites("{\"host_permissions\":[$s]}")) }
+test "the sites are named when they are few" {
+    assert sites("\"https://a.se/*\",\"*://*.Bank.se/*\",\"http://a.se/b\"")=="a.se, bank.se+0"
+    assert sites("\"https://a.se/*\",\"https://b.se/*\",\"https://c.se/*\",\"https://d.se/*\",\"https://e.se/*\"")=="a.se, b.se, c.se+2"
+    assert sites("\"https://granskat av VYRE/*\",\"https://a.se/*\",\"file:///*\"")=="a.se+1" && sites("\"*://*/*\",\"https://a.se/*\"")=="+0"
+    assert shown(plugin_sites("{\"content_scripts\":[{\"matches\":[\"https://a.se/*\"]}]}"))=="a.se+0" && shown(plugin_sites(SAMPLE))=="+0"
+}
 test "the list of extensions survives" {
     let l=extras_read(extras_write([Extra { slug:"cf-auth-pass", version:"0.1.15", id:"abc", on:false, w:380, h:9000 }]))
     assert l.len()==1 && l[0].slug=="cf-auth-pass" && l[0].id=="abc" && !l[0].on && !l[0].gone && l[0].w==380 && l[0].h==600
     assert extras_read("VYRE tillägg 1\n..\\x\t1\t\t1\t0\n\n").is_empty()
+}
+test "the engine is given an extension again until it has read it" {
+    let l=extras_read("VYRE tillägg 1\na\t1.0\tx\t1\t0\t400\t600\nb\t1.0\tx\t1\t0\t400\t600\t1\nc\t1.0\t\t1\t0\t400\t600\t1\n")
+    // A list from an older VYRE does not say what the engine has read.
+    assert is_due(l[0]) && !is_due(l[1]) && is_due(l[2]) && !is_due(extras_read(extras_write(l))[1])
+    assert has_id(l[0],"x") && !has_id(l[2],"") && has_id(Extra { slug:"d", own:"y" },"y") && !has_id(Extra { slug:"d", own:"y" },"z")
 }
 fn meeting(list:[Extra],slug:str,id:str) -> str { let m=plugin_meets(list,slug,id); let at=m.at; let same=m.same; "$at $same" }
 test "one extension can't take the place of another" {

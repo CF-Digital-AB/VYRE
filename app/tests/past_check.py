@@ -30,6 +30,10 @@ def pick(v, key, value, nth=0, button='left'):
     raise RuntimeError(f'{key} {value} går inte att nå')
 def day(t): return time.strftime('%Y%m%d', time.localtime(t))
 def count(v): return len([k for k in v.places() if k[0] == 'flik'])
+def shift_delete(v):
+    """Skift hålls nere som i keys_check.py, utan att störa datorns eget tangentbord."""
+    him, me = u.GetWindowThreadProcessId(w.HANDLE(v.hwnd), None), k.GetCurrentThreadId(); assert u.AttachThreadInput(me, him, True); none, state = (ctypes.c_ubyte * 256)(), (ctypes.c_ubyte * 256)(); state[0x10] = 0x80
+    u.SetKeyboardState(state); u.PostMessageW(w.HANDLE(v.edit()), 0x100, 0x2e, 1); time.sleep(.3); u.SetKeyboardState(none); u.AttachThreadInput(me, him, False); time.sleep(.3)
 def finish(): print(f'{good} ok, {bad} fel'); shutil.rmtree(folder, ignore_errors=True); sys.exit(bad > 0)
 ages = [(5 * 60, 'nyss'), (50 * 60, 'minuter50'), (3 * H, 'timmar3'), (7 * H, 'timmar7'), (20 * H, 'timmar20'), (3 * D, 'dagar3'), (20 * D, 'dagar20'), (60 * D, 'dagar60'), (400 * D, 'dagar400')]
 
@@ -54,29 +58,41 @@ if part == 'sida':
     ok('webbmotorns egen lista är också tömd', until(lambda: known('alfaprov') is False and known('gammaprov') is False, 12), f'alfaprov {known("alfaprov")}')
     pick(v, *visits(v)[1], button='middle'); ok('mittenknappen öppnar bakom', count(v) == n + 1 and v.title().startswith('Historik')); pick(v, *visits(v)[0]); ok('ett klick öppnar sidan', until(lambda: v.title().startswith('Betaprov'), 10), v.title()); v.do('back'); time.sleep(.5); ok('bakåt kommer till historiken', v.title().startswith('Historik') and len(visits(v)) > 5)
     v.key(0x24); [v.key(0x28) for _ in range(8)]; first = visits(v)[0]; v.shot(shots + r'\historik-tangent.png'); v.key(0x2e); ok('Delete tar bort det valda', visits(v)[0] != first, str(first)); wheel(v, -1); v.do('setup'); r = [k for k, i, a in rows(v)]; ok('inställningarna har en knapp hit', ['historik', ''] in r); pick(v, 'historik', ''); ok('som öppnar historiken', v.title().startswith('Historik'))
-    pick(v, 'rensa', '1h'); ok('senaste timmen: resten finns kvar', len(log()) == 701 and 'prov' not in open(file, encoding='utf-8').read(), str(len(log()))); v.do('reopen'); ok('stängs utan fel', v.close() == 0); finish()
+    pick(v, 'rensa', '1h'); ok('senaste timmen: resten finns kvar', until(lambda: len(log()) == 701 and not any('prov' in x for l in log() for x in l), 5), str(len(log()))); v.do('reopen'); ok('stängs utan fel', v.close() == 0); finish()
 
 if part == 'flikar':
     local, seen = server(lambda p: None if p == '/favicon.ico' else f'<title>{p[1:].capitalize()}</title><h1>{p}</h1>'); h = f'http://127.0.0.1:{local}/'
     def way(tab): return [x.split('/')[-1] for t in saved_tabs(folder)[tab:tab + 1] for x in t if x.startswith('http')]
     def disk():
         """Allt som står i filerna med flikar, även i de äldre kopiorna."""
-        return {n: open(os.path.join(folder, n), encoding='utf-8').read() for n in os.listdir(folder) if n.startswith('flikar.txt')}
+        out = {}
+        for n in os.listdir(folder):
+            if n.startswith('flikar.txt'):
+                try: out[n] = open(os.path.join(folder, n), encoding='utf-8').read()
+                except OSError: pass    # den byts just nu
+        return out
     def none(*words): return not any(x in text for text in disk().values() for x in words)
     def engine(part): p = page(port, part); r = p.call('Page.getNavigationHistory'); p.close(); return [x['url'].split('/')[-1] for x in r['entries']]
     def go(n): v.go(h + n); until(lambda: v.title().lower().startswith(n), 10); time.sleep(.4)
     write([(T - 2 * D, h + 'gammal', 'Gammal')]); path = os.path.join(folder, 'installningar.txt'); text = open(path, encoding='utf-8').read().replace('återställ=av', 'återställ=på'); open(path, 'w', encoding='utf-8').write(text)
     v = Vyre(exe, folder, port=port); [go(n) for n in ('gammal', 'ettan', 'tvaan')]; v.do('new'); [go(n) for n in ('trean', 'fyran')]
     ok('vägen till flikarna sparas', until(lambda: {'gammal', 'ettan', 'tvaan'} <= set(way(0)) and {'trean', 'fyran'} <= set(way(1)), 8), str(disk())[:300]); time.sleep(2.2)
-    v.do('past'); pick(v, 'rensa', '1h'); ok('senaste timmen: adresserna är borta ur flikarnas filer', none('ettan', 'trean') and 'tvaan' in way(0) and 'fyran' in way(1), {n: [w_ for w_ in ('gammal', 'ettan', 'tvaan', 'trean', 'fyran') if w_ in t] for n, t in disk().items()})
-    ok('den äldre kopian är borta', list(disk()) == ['flikar.txt'], list(disk())); ok('ett äldre besök finns kvar i historiken', [x[1] for x in log()] == [h + 'gammal'])
+    v.do('past'); pick(v, 'rensa', '1h'); ok('senaste timmen: adresserna är borta ur flikarnas filer', until(lambda: none('ettan', 'trean') and 'tvaan' in way(0) and 'fyran' in way(1), 5), {n: [w_ for w_ in ('gammal', 'ettan', 'tvaan', 'trean', 'fyran') if w_ in t] for n, t in disk().items()})
+    ok('den äldre kopian är borta', until(lambda: list(disk()) == ['flikar.txt'], 1), list(disk())); ok('ett äldre besök finns kvar i historiken', [x[1] for x in log()] == [h + 'gammal'])
     ok('webbmotorn har också glömt vägen', until(lambda: engine('/tvaan') == ['tvaan'] and engine('/fyran') == ['fyran'], 6), f'{engine("/tvaan")} {engine("/fyran")}')
     v.do('switch', 1); go('femman'); ok('nya sidor får en ny väg', until(lambda: 'femman' in way(1), 8) and none('ettan', 'trean') and 'fyran' not in way(1), way(1)); v.do('back'); ok('bakåt fungerar från den nya sidan', until(lambda: v.title().startswith('Fyran'), 6), v.title()); v.do('forward'); until(lambda: v.title().startswith('Femman'), 6)
     v.do('switch', 0); v.do('free'); time.sleep(.6); v.do('forget'); ok('allt: även i en flik som inte är laddad', none('ettan', 'trean', 'fyran', 'gammal') and len(saved_tabs(folder)) == 3, {n: t[:400] for n, t in disk().items()})
     ok('stängs utan fel', v.close() == 0); ok('inget kommer tillbaka när fönstret stängs', none('ettan', 'trean', 'fyran', 'gammal') and 'tvaan' in way(0) and 'femman' in way(1), list(disk()))
     v = Vyre(exe, folder, port=port); ok('flikarna öppnas igen', until(lambda: count(v) == 3, 8), str(count(v))); v.do('switch', 0); until(lambda: v.title().startswith('Tvaan'), 8); go('sexan'); until(lambda: 'sexan' in way(0), 6)
-    v.do('setup'); pick(v, 'återställ', 'av'); ok('inga flikar sparas när de inte ska öppnas igen', disk() == {}, list(disk())); v.do('switch', 0); go('sjuan'); time.sleep(2.6); ok('inte heller senare', disk() == {}, list(disk()))
-    v.do('setup'); pick(v, 'återställ', 'på'); ok('de sparas igen när det slås på', 'sjuan' in way(0), list(disk())); v.do('setup'); pick(v, 'återställ', 'av'); v.close(); ok('och inget är kvar efter att fönstret stängts', disk() == {}, list(disk()))
+    v.do('setup'); pick(v, 'återställ', 'av'); ok('inga flikar sparas när de inte ska öppnas igen', until(lambda: disk() == {}, 5), list(disk())); v.do('switch', 0); go('sjuan'); time.sleep(2.6); ok('inte heller senare', disk() == {}, list(disk()))
+    v.do('setup'); pick(v, 'återställ', 'på'); ok('de sparas igen när det slås på', until(lambda: 'sjuan' in way(0), 5), list(disk())); v.do('setup'); pick(v, 'återställ', 'av'); v.close(); ok('och inget är kvar efter att fönstret stängts', disk() == {}, list(disk()))
+    # Ett förslag som tas bort med Skift+Delete är borta överallt, precis som med krysset.
+    write([(T - 2 * D, h + 'forsta', 'Forsta'), (T - 3 * D, h + 'andra', 'Andra')]); text = open(path, encoding='utf-8').read().replace('återställ=av', 'återställ=på'); open(path, 'w', encoding='utf-8').write(text)
+    v = Vyre(exe, folder, port=port); [go(n) for n in ('forsta', 'mellan', 'sista')]; until(lambda: 'forsta' in way(0) and 'mellan' in way(0), 8); time.sleep(2.2)
+    v.do('field'); v.type('forsta')
+    for _ in range(4): v.key(0x28, v.edit()); shift_delete(v)
+    ok('förslaget är borta ur historiken', until(lambda: not [x for x in log() if x[1] == h + 'forsta'] and len(log()) == 3, 5), log()); ok('och ur flikarnas filer, även den äldre kopian', until(lambda: none('forsta') and 'sista' in way(0) and list(disk()) == ['flikar.txt'], 5), {n: t[:200] for n, t in disk().items()}); ok('webbmotorn har glömt vägen', until(lambda: 'forsta' not in engine('/sista'), 6), engine('/sista'))
+    v.key(27, v.edit()); ok('stängs utan fel', v.close() == 0); ok('inget kommer tillbaka när fönstret stängs', none('forsta') and not [x for x in log() if 'forsta' in x[1]], list(disk()))
     # En äldre VYRE har rensat historiken men lämnat vägen till flikarna kvar.
     write([]); text = open(path, encoding='utf-8').read().replace('återställ=av', 'återställ=på'); open(path, 'w', encoding='utf-8').write(text)
     for n in ('flikar.txt', 'flikar.txt.gammal'): open(os.path.join(folder, n), 'w', encoding='utf-8', newline='\n').write(f'VYRE 2\naktiv\t0\nflik\t{h}tvaan\tTvaan\t0\t0\t1\t{h}ettan\t{h}tvaan\n')

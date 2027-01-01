@@ -19,3 +19,4 @@ fn extra_command(mut _b:Browser,_n:u64) needs { Sys } {}
 fn switch_extra(mut _b:Browser,_k:u64) needs { Sys } {}
 fn ask_add(mut _b:Browser) needs { Sys } {}
 fn make_box(_b:Browser) needs { Sys } {}
+fn await_view(_b:Browser,_view:u64) -> bool needs { Sys } { false }

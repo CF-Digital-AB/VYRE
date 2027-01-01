@@ -84,8 +84,9 @@ Spelläge. Avsluta med Ctrl+Skift+F.|Game mode. Press Ctrl+Shift+F to leave.|游
 Shield är på på %1|Shield is on for %1|Shield 已在 %1 上启用|Shield aktif di %1
 Shield är pausad på %1|Shield is paused on %1|Shield 已在 %1 上暂停|Shield dijeda di %1
 Öppnar %1…|Opening %1…|正在打开 %1…|Membuka %1…
-%1 visas i helskärm. Avsluta med Esc.|%1 is in full screen. Press Esc to leave.|%1 正在全屏显示。按 Esc 退出。|%1 ditampilkan layar penuh. Tekan Esc untuk keluar.
-Sidan visas i helskärm. Avsluta med Esc.|The page is in full screen. Press Esc to leave.|网页正在全屏显示。按 Esc 退出。|Halaman ditampilkan layar penuh. Tekan Esc untuk keluar.
+%1 visas i helskärm|%1 is in full screen|%1 正在全屏显示|%1 ditampilkan layar penuh
+Sidan visas i helskärm|The page is in full screen|网页正在全屏显示|Halaman ditampilkan layar penuh
+Avsluta med Esc.|Press Esc to leave.|按 Esc 退出。|Tekan Esc untuk keluar.
 Shield stoppade ett fönster som sidan försökte öppna|Shield stopped a window that the page tried to open|Shield 拦截了网页尝试打开的窗口|Shield menghentikan jendela yang coba dibuka halaman
 Rensa historik|Clear history|清除历史记录|Hapus riwayat
 Historiken är raderad|The history has been deleted|历史记录已删除|Riwayat telah dihapus
@@ -99,6 +100,8 @@ Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge.|The web engine is o
 VYRE öppnar bara webbsidor och filer på datorn åt andra program|VYRE only opens web pages and files on this computer for other programs|VYRE 只为其他程序打开网页和本机文件|VYRE hanya membuka halaman web dan file di komputer ini untuk program lain
 Nyare versioner av VYRE|Newer versions of VYRE|VYRE 的更新版本|Versi VYRE yang lebih baru
 Se efter|Check|查看|Periksa
+Webbmotorn är gammal|The web engine is out of date|网页引擎版本过旧|Mesin web sudah usang
+Webbsidor körs utan sandlåda|Web pages run without a sandbox|网页未在沙盒中运行|Halaman web berjalan tanpa sandbox
 Webbmotorn som visar sidorna|The web engine that shows the pages|用于显示网页的引擎|Mesin web yang menampilkan halaman
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
 VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
@@ -109,6 +112,9 @@ Det ersätter %1 %2 och får allt som det har sparat.|It replaces %1 %2 and gets
 %1 %2 ligger bredvid VYRE. Välj Tillägg i menyn om du vill lägga till det.|%1 %2 lies next to VYRE. Choose Extensions in the menu if you want to add it.|%1 %2 位于 VYRE 旁边。如需添加，请在菜单中选择“扩展”。|%1 %2 ada di samping VYRE. Pilih Ekstensi di menu jika ingin menambahkannya.
 Lägg till %1 %2|Add %1 %2|添加 %1 %2|Tambahkan %1 %2
 Tillägget kunde inte kopieras|The extension could not be copied|无法复制扩展|Ekstensi tidak dapat disalin
+%1 %2 kunde inte kopieras. Starta om VYRE för att försöka igen.|%1 %2 could not be copied. Restart VYRE to try again.|无法复制 %1 %2。请重启 VYRE 后重试。|%1 %2 tidak dapat disalin. Mulai ulang VYRE untuk mencoba lagi.
+%1 kunde inte uppdateras till %2. Den gamla versionen fungerar som förut.|%1 could not be updated to %2. The old version works as before.|无法将 %1 更新到 %2。旧版本仍可照常使用。|%1 tidak dapat diperbarui ke %2. Versi lama tetap berfungsi seperti biasa.
+%1 kunde inte startas|%1 could not be started|无法启动 %1|%1 tidak dapat dijalankan
 Lägg till %1 igen|Add %1 again|重新添加 %1|Tambahkan %1 lagi
 Öppna %1|Open %1|打开 %1|Buka %1
 Ta bort %1|Remove %1|删除 %1|Hapus %1
@@ -139,7 +145,18 @@ spela in det som visas på skärmen|record what is on the screen|录制屏幕上
 läsa det du har kopierat|read what you have copied|读取您复制的内容|membaca yang telah Anda salin
 ändra inställningar och radera webbdata|change settings and delete web data|更改设置和删除网站数据|mengubah setelan dan menghapus data web
 fortsätta köra när VYRE är stängt|keep running when VYRE is closed|在 VYRE 关闭后继续运行|tetap berjalan saat VYRE ditutup
+ta över inloggning med lösennycklar|take over signing in with passkeys|接管通行密钥登录|mengambil alih proses masuk dengan kunci sandi
+köra kod från andra på sidorna|run code from others on the pages|在网页上运行他人的代码|menjalankan kode dari pihak lain di halaman
+ändra det du har kopierat|change what you have copied|更改您复制的内容|mengubah yang Anda salin
+läsa och ändra bokmärken och läslistan|read and change bookmarks and the reading list|读取和更改书签与阅读清单|membaca dan mengubah bookmark dan daftar bacaan
+se din e-postadress|see your email address|查看您的电子邮件地址|melihat alamat email Anda
+se var du är|see where you are|获取您的位置|melihat lokasi Anda
+visa aviseringar|show notifications|显示通知|menampilkan notifikasi
+Webbplatser: %1|Websites: %1|网站：%1|Situs web: %1
+Webbplatser: %1 och %2 till|Websites: %1 and %2 more|网站：%1，另有 %2 个|Situs web: %1 dan %2 lainnya
 Andra rättigheter: %1|Other permissions: %1|其他权限：%1|Izin lain: %1
+Andra rättigheter: %1 och %2 till|Other permissions: %1 and %2 more|其他权限：%1，另有 %2 项|Izin lain: %1 dan %2 lainnya
+Rättigheter som VYRE inte känner till: %1|Permissions that VYRE does not know: %1|VYRE 不认识的权限：%1|Izin yang tidak dikenal VYRE: %1
 Lägg bara till tillägg som du litar på.|Only add extensions that you trust.|请只添加您信任的扩展。|Hanya tambahkan ekstensi yang Anda percayai.
 Privat|Private|隐私|Privat
 Sidan stannade. Tryck F5 för att öppna den igen.|The page stopped. Press F5 to open it again.|网页已停止运行。按 F5 重新打开。|Halaman berhenti. Tekan F5 untuk membukanya lagi.
@@ -172,6 +189,8 @@ Som systemet|Match system|跟随系统|Ikuti sistem
 Vill du låta %1 använda %2?|Do you want to let %1 use %2?|要允许 %1 使用%2吗？|Izinkan %1 menggunakan %2?
 Vill du låta %1 använda %2? Innehållet är inbäddat på %3.|Do you want to let %1 use %2? It is embedded on %3.|要允许 %1 使用%2吗？该内容嵌入在 %3 中。|Izinkan %1 menggunakan %2? Kontennya disematkan di %3.
 Vill du låta en okänd sida använda %1? Den är inbäddad på %2.|Do you want to let an unknown page use %1? It is embedded on %2.|要允许一个未知页面使用%1吗？它嵌入在 %2 中。|Izinkan halaman tak dikenal menggunakan %1? Halaman itu disematkan di %2.
+Vill du låta %1 spara fler filer? Innehållet är inbäddat på %2.|Do you want to let %1 save more files? It is embedded on %2.|要允许 %1 保存更多文件吗？该内容嵌入在 %2 中。|Izinkan %1 menyimpan lebih banyak file? Kontennya disematkan di %2.
+Vill du låta en okänd sida spara fler filer? Den är inbäddad på %1.|Do you want to let an unknown page save more files? It is embedded on %1.|要允许一个未知页面保存更多文件吗？它嵌入在 %1 中。|Izinkan halaman tak dikenal menyimpan lebih banyak file? Halaman itu disematkan di %1.
 Vill du låta %1 spara fler filer?|Do you want to let %1 save more files?|要允许 %1 保存更多文件吗？|Izinkan %1 menyimpan lebih banyak file?
 kameran eller mikrofonen|the camera or microphone|摄像头或麦克风|kamera atau mikrofon
 skärmen|the screen|屏幕|layar
@@ -564,6 +583,12 @@ fn words_for(language:str) -> Map<str,str> {
     out
 }
 fn say(w:Map<str,str>,s:str) -> str { w.lookup_str(s) ?? s.clone() }
+// What the web engine has to say is a sentence or two. The menu has room for
+// about forty letters, so it gets the start and the settings have the rest.
+fn short_note(note:str) -> str {
+    for s in ["Webbsidor körs utan sandlåda","Webbmotorn är gammal"] { if note.starts_with(s) { return s.clone() } }
+    if note.contains("äldre") {"Webbmotorn är gammal"} else {note.clone()}
+}
 fn fill(text:str,parts:[str]) -> str {
     let out=text.clone()
     let i=parts.len()

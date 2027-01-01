@@ -7,7 +7,7 @@ Every check prints a line that starts with "ok" or "FEL". The exit code is 1 if 
 program wrote are in build/window-test. All pages come from this computer, and the profile is a new temporary folder.
 
 On Linux the test brings its own screen. It needs xvfb, xdotool, openbox, dbus-run-session and ImageMagick, and gdb for
-crashes. On macOS it takes over the mouse and the keyboard for two minutes.
+crashes. On macOS it takes over the mouse and the keyboard for about three minutes.
 """
 import argparse
 import hashlib
@@ -41,7 +41,7 @@ DO = dict(field=6, full=12, pause=23, only=44, group=46, places=1001, state=1002
 KNOWN = "annons.adform.net"
 GREEN = (0x2f, 0x7d, 0x5b)
 FILE = b"".join(hashlib.sha256(b"%d" % i).digest() for i in range(9000))
-MIDDLE_SECONDS = 125
+MIDDLE_SECONDS = 150
 
 
 class Missing(Exception):
@@ -74,6 +74,7 @@ onclick="document.documentElement.requestFullscreen()">Full screen</button>"""
 PAGES = {
     "/foralder": """<button id=b style="top:40px" onclick="w=open('/barn','x','width=300,height=200')">Open</button>
 <script>onmessage=e=>document.title='Svar '+e.data</script>""",
+    "/tom": """<button id=t style="top:40px" onclick="w=open('about:blank#https://bank.example/');w.document.write('Not the bank')">Open</button>""",
     "/barn": "<script>opener&&opener.postMessage('hej','*');setTimeout(()=>close(),900)</script>",
     "/form": """<form action="/sokt" style="top:40px"><input id=q name=q size=30></form>
 <textarea id=t style="top:120px" rows=4 cols=40></textarea>""",
@@ -104,6 +105,9 @@ class Page:
 class Site:
     def __init__(self, folder):
         self.seen, self.pages, self.numbers, self.knocks = [], {}, itertools.count(1), 0
+        # While the gate is shut, a slow page has been asked for but does not come.
+        self.gate = threading.Event()
+        self.gate.set()
         site = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -172,7 +176,8 @@ class Site:
             self.false_port = servers[-1].server_address[1]
         for s in servers:
             threading.Thread(target=s.serve_forever, daemon=True).start()
-        self.here = f"http://127.0.0.1:{self.port}"
+        # Two sites, for a browser.
+        self.here, self.there = f"http://127.0.0.1:{self.port}", f"http://localhost:{self.port}"
         try:
             self.known = socket.gethostbyname(KNOWN) == "127.0.0.1"
         except OSError:
@@ -201,6 +206,8 @@ class Site:
             return
         self.seen.append(path)
         plain = path.split("?")[0]
+        if plain in ("/trog", "/haller"):
+            self.gate.wait(20)
         if plain in ("/ikon.png", "/egen.png"):
             to.reply(ci_report.write_png(16, 16, [b"\xe6\x56\x44" * 16] * 16, 2), "image/png")
         elif plain == "/fil":
@@ -209,6 +216,8 @@ class Site:
             to.reply(b"", code=302, Location="/framme")
         elif plain.endswith(".js"):
             to.reply(f"window.{plain[1:-3]}=1".encode(), "text/javascript")
+        elif plain == "/drojer":
+            time.sleep(20)  # The user has long been gone.
         elif plain == "/favicon.ico":
             to.reply(b"", code=404)
         else:
@@ -442,6 +451,10 @@ class Mac:
             raise Missing("screencapture gave no picture") from None
         path.unlink()
         return [p for r in rows for p in zip(r[0::3], r[1::3], r[2::3])]
+
+    def note(self):
+        """The small window over a page that fills the screen."""
+        return next((w for w in self.script(["windows"]) if w["pid"] == self.pid and w["layer"] == 25 and w["w"] > 100), None)
 
     def around(self):
         """What lies in front of the window. A dialog there takes the clicks."""
@@ -828,6 +841,56 @@ def check_history(t):
     t.ok("the reload button", until(lambda: t.site.count("/tva") > n, 4))
 
 
+def check_way_to_a_page(t):
+    """A page never stands under the address of another one, so a new address waits for its page."""
+    site, slow, here = t.site, t.site.there + "/trog", t.full_url("/ett")
+    t.fresh("/ett")
+    x, y, _, high = t.area("falt")
+
+    def write(url):
+        t.do("field")
+        t.write_address(url)
+
+    def waits(begin):
+        """Asks for the slow page. Gives back the state while it does not come, or None if nobody asked the server."""
+        site.gate.clear()
+        n = site.count("/trog")
+        begin()
+        asked = until(lambda: site.count("/trog") > n, 5)
+        time.sleep(0.5)
+        return t.state() if asked else None
+
+    try:
+        s = waits(lambda: write(slow))
+        t.ok("a page keeps its address while a typed one is on its way", s and s.now["loading"] and s.now["url"] == here, s and s.now["url"] or "")
+        t.desk.click(x - 25, y + high / 2)
+        t.when(lambda s: not s.now["loading"], 4)
+        time.sleep(0.5)
+        s = t.state()
+        t.ok("a load that is stopped leaves the address as it was", not s.now["loading"] and s.now["url"] == here, s.now["url"])
+        site.gate.set()
+        last = len(site.pages)
+        write(slow)
+        t.ok("the address comes with its page", t.came(slow))
+        # WebKit does not keep a page that still fetches something, so the way back has to ask for it again.
+        site.gate.clear()
+        site.page("/trog", last).ask("void fetch('/haller')")
+        until(lambda: site.count("/haller"), 3)
+        write(t.full_url("/tva"))
+        if not t.came("/tva"):
+            raise Missing("/tva did not open")
+        s = waits(lambda: t.desk.click(x - 101, y + high / 2))
+        if s:
+            t.ok("a page keeps its address while the one before it is on its way", s.now["url"] == t.full_url("/tva"), s.now["url"])
+        else:
+            print("     WebKit had kept the page, so a slow way back is not tried")
+        site.gate.set()
+        s = t.came(slow)
+        t.ok("the way back gives the address of the page that came", s and s.now["forward"])
+    finally:
+        site.gate.set()
+
+
 def check_tabs(t):
     t.fresh("/ett")
     t.key("t")
@@ -857,6 +920,10 @@ def check_new_windows(t):
     t.ok("a window that a click opens becomes a tab", t.when(lambda s: len(s.tabs) == 2, 4))
     t.ok("it can talk to the page that opened it", t.when(lambda s: s.tabs[0]["title"] == "Svar hej", 5))
     t.ok("it can close itself", t.when(lambda s: len(s.tabs) == 1 and s.now["url"].endswith("/foralder"), 5))
+    page = t.fresh("/tom")
+    t.hit_in(page, "#t")
+    s = t.when(lambda s: len(s.tabs) == 2 and "#" in s.now["url"], 4) or t.state()
+    t.ok("an empty window does not get the name of the site in its address", len(s.tabs) == 2 and s.now["host"] == "", str(s))
     page = t.fresh("/ett")
     page.js("void open('/pop')")
     time.sleep(1)
@@ -996,8 +1063,7 @@ def check_settings(t):
     choose(t, "flikar", "vänster")
     moved = until(lambda: t.area("sida")[0] == 240, 3)
     t.ok("the tabs move to the side", moved and len({a[0] for (n, _), a in t.places().items() if n == "flik"}) == 1)
-    saved = (t.profile / "installningar.txt").read_text(encoding="utf-8")
-    t.ok("the choice is saved", "flikar=vänster\n" in saved)
+    t.ok("the choice is saved", until(lambda: "flikar=vänster\n" in (t.profile / "installningar.txt").read_text(encoding="utf-8"), 4))
     t.hit(t.area("flik", 0), 0.4)
     page = t.site.page("/ett") if t.came("/ett") else None
     t.ok("the page fills what is left", page and until(lambda: page.js("innerWidth") == t.area("sida")[2] and page.js("innerHeight") == t.area("sida")[3], 3),
@@ -1056,15 +1122,32 @@ def check_full_screen(t):
     t.when(lambda s: not s.window["full"], 3)
     t.ok("and gets its size back", until(lambda: t.desk.frame() == before, 5), f"{before} {t.desk.frame()}")
     t.hit_in(page, "#full")
-    # On macOS WebKit shows the page in a window of its own, and VYRE is not told.
+    # On macOS WebKit shows the page in a window of its own, and the one of VYRE stays as it is.
     own = t.system == "macos"
     full = (own or t.when(lambda s: s.window["full"], 4)) and until(lambda: fills(t), 5)
+    if not own:
+        said = t.when(lambda s: "127.0.0.1" in s.window["toast"] and "Esc" in s.window["toast"], 2)
+        t.ok("and VYRE says whose page it is and how to leave", said, str(said or t.state()))
     t.ok("a page fills the screen", full and until(lambda: page.js("innerHeight") >= t.desk.screen()[1] - 40, 3), str(page.js("innerHeight")))
+    if own:
+        note = until(t.desk.note, 3)
+        t.ok("a small window says whose page it is", note and "127.0.0.1" in note["name"].replace("\u200b", ""), str(note))
+        t.ok("the window of VYRE does not fill the screen", not t.state().window["full"])
     t.shot("full-screen")
     time.sleep(0.5)
+    # The small window is still there, and must not take the key.
     t.desk.press("Escape")
+    if own:
+        t.ok("the small window goes when the page is small again", until(lambda: not t.desk.note(), 2))
     s = own or t.when(lambda s: not s.window["full"], 4)
     t.ok("Escape leaves it", s and until(lambda: t.desk.frame() == before, 5), f"{before} {t.desk.frame()}")
+    if own:
+        time.sleep(1)
+        t.hit_in(page, "#full")
+        there = until(t.desk.note, 6)
+        t.ok("the small window goes by itself, and the page stays", there and until(lambda: not t.desk.note(), 7) and fills(t))
+        t.desk.press("Escape")
+        t.ok("Escape leaves it then too", until(lambda: t.desk.frame() == before, 5), f"{before} {t.desk.frame()}")
 
 
 def check_size(t):
@@ -1136,7 +1219,14 @@ def check_restore(t):
     page = t.site.page("/lang", last)
     t.ok("the page is where it was", until(lambda: abs(page.js("scrollY") - 1500) < 5, 5), str(page.js("scrollY")))
     t.ok("the window is where it was", until(lambda: t.desk.frame() == frame, 2), f"{frame} {t.desk.frame()}")
+    t.do("field")
+    t.write_address(t.site.here + "/drojer")
+    s = t.when(lambda s: s.now["wanted"] == t.site.here + "/drojer", 5) or t.state()
+    t.ok("a slow page is on its way", s.now["wanted"] and s.now["url"] == t.site.here + "/lang", str(s))
     leave(t, False)
+    kept = [s.split("\t") for s in (t.profile / "flikar.txt").read_text(encoding="utf-8").split("\n") if s.startswith("flik\t")]
+    t.ok("and it is saved after the page that was shown", kept and kept[-1][1] == t.site.here + "/drojer" and kept[-1][-2:] == [t.site.here + "/lang", t.site.here + "/drojer"], str(kept))
+    (t.profile / "flikar.txt").write_text(text, encoding="utf-8")
 
 
 def check_private(t):
@@ -1181,8 +1271,8 @@ def check_output(t):
         t.ok("nothing is saved outside the profile", not out, " ".join(out[:5]))
 
 
-MIDDLE = (check_address, check_engine, check_history, check_tabs, check_new_windows, check_download, check_menu, check_settings, check_form,
-          check_shield, check_scroll_and_find, check_full_screen, check_hand_over, check_alert, check_folder, check_find_tab,
+MIDDLE = (check_address, check_engine, check_history, check_way_to_a_page, check_tabs, check_new_windows, check_download, check_menu,
+          check_settings, check_form, check_shield, check_scroll_and_find, check_full_screen, check_hand_over, check_alert, check_folder, check_find_tab,
           check_redirect, check_size, check_certificate, check_memory)
 
 

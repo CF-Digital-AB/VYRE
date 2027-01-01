@@ -23,7 +23,7 @@ s.socket = c.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=Fal
 
 v = Vyre(exe, folder, 'https://www.alice.github.io/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors')
 def ad(host):
-    p = page(cdp, f'//{host}/'); until(lambda: p.js('document.readyState=="complete"'))
+    p = page(cdp, host if ':' in host else f'//{host}/'); until(lambda: p.js('document.readyState=="complete"'))
     r = p.js("new Promise(r=>{const s=document.createElement('script');s.src='https://www.google-analytics.com/analytics.js';s.onload=()=>r('hämtad');s.onerror=()=>r('stoppad');document.head.append(s)})")
     p.close(); return r
 def visit(host): v.go(f'https://{host}/'); until(lambda: v.title().startswith(host)); time.sleep(.3); return ad(host)
@@ -40,6 +40,10 @@ ok('och då har grannen ändå Shield kvar', visit('bob.github.io') == 'stoppad'
 visit('alice.github.io'); v.do('pause'); time.sleep(1); ok('Shield slås på igen', ad('alice.github.io') == 'stoppad' and until(lambda: paused() == 'github.io'), paused())
 ok('Shield pausas på en värd där andra har egna platser', visit('www.linode.com') == 'stoppad' and not v.do('pause') and not time.sleep(1) and ad('www.linode.com') == 'hämtad' and until(lambda: 'linode.com' in paused().split()), paused())
 ok('och platserna där har Shield kvar', visit('1.ip.nodebalancer.linode.com') == 'stoppad')
+# En tom sida är ingen webbplats, vad som än står i adressen.
+visit('bob.github.io'); p = page(cdp, '//bob.github.io/'); p.js("window.w=open('about:blank#https://www.linode.com/');0", True); p.close(); time.sleep(6)  # klicket gäller i fem sekunder
+p = page(cdp, 'about:blank#'); n = p.js("[1,2,3].filter(i=>window.open('/w'+i)).length"); p.close(); time.sleep(.5); ok('en tom sida lånar inte pausen av en annan', n == 0, n)
+while len(pages(cdp)) > 1: v.do('close'); time.sleep(.4)
 visit('alice.github.io')
 for name, script in (('hundratusen punkter', "'a'+'.'.repeat(100000)"), ('en halv miljon delar', "'a.'.repeat(500000)+'se'")):
     p = page(cdp, '//alice.github.io/'); p.js(f"setTimeout(()=>location.href='http://'+{script}+'/',50)"); p.close(); time.sleep(3); began = time.time()
