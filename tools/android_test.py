@@ -280,6 +280,14 @@ class Test:
         time.sleep(0.4)
         return r if r and r == self.seen(name) else None
 
+    def settled(self, wait=6.0):
+        """Waits until nothing on the screen moves. What is told is a moment old, and a slow phone draws it in steps."""
+        def same():
+            before = self.places()
+            time.sleep(0.5)
+            return before and before == self.places()
+        return until(same, wait, 0.1)
+
     def hold(self, name, wait=10.0):
         # A finger that stays has to stay on the same thing, and what is above a keyboard moves while it comes.
         r = until(lambda: self.still(name), wait) or self.seen(name)
@@ -384,6 +392,9 @@ class Test:
     @contextlib.contextmanager
     def turned(self, way):
         with self.changed("system", "accelerometer_rotation", 0), self.changed("system", "user_rotation", way):
+            if way % 2:
+                until(lambda: self.phone.size()[0] > self.phone.size()[1], 10)
+            self.settled()
             yield
         until(lambda: self.phone.size()[0] < self.phone.size()[1], 10)
 
@@ -484,6 +495,7 @@ def check_tabs(t):
     t.tap("Undo", 2)
     s = t.when(lambda s: len(s.tabs) == 3, 6)
     t.ok("Undo puts it back in its place", s and [x["title"] for x in s.tabs] == ["Ett", "Tva", "Tre"], "" if s else str(t.state()))
+    t.settled()
     r = t.seen("Tre", 4)
     wide = t.phone.size()[0]
     t.swipe(wide * 0.3, (r[3] + r[5]) / 2, wide * 0.85, (r[3] + r[5]) / 2, 200)
@@ -1028,8 +1040,6 @@ def check_buttons(t):
         t.key("BACK")
         t.ok("Android's own Back works", t.gone("Back to the page") and t.phone.top() == t.app)
         with t.turned(1):
-            until(lambda: t.phone.size()[0] > t.phone.size()[1], 8)
-            time.sleep(1.5)
             t.fresh()
             t.ok("beside the start page the landscape goes on behind them", len(edge(t)) > 1, str(edge(t)))
             t.overview()
