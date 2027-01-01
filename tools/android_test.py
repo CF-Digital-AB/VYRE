@@ -153,7 +153,23 @@ class Test:
             self.good += 1
         else:
             self.bad += 1
+            print(f"     before it: {self.touches()}", flush=True)
         return bool(value)
+
+    def touches(self):
+        """What Android last gave to the apps, and how long ago, and what it threw away. Tells a lost touch from one that VYRE did nothing with."""
+        try:
+            kept = self.phone.shell("dumpsys input | grep -A 10 RecentQueue", ok=True).split("\n")
+            lost = self.phone.shell("logcat -d -v brief -s InputDispatcher", ok=True).split("\n")
+        except (Missing, Stuck) as error:
+            return str(error)
+        out = []
+        for line in kept:
+            what, age = re.search(r"action=(\w+)", line), re.search(r"age=(\d+)ms", line)
+            where = re.search(r"pointers=\[0: \(([\d.]+), ([\d.]+)\)", line) or re.search(r"keyCode=(\w+)", line)
+            if what and age:
+                out.append(f"{what[1]} {' '.join(where.groups()) if where else ''} {int(age[1]) / 1000:.1f} s ago")
+        return "; ".join(out + [l[:150] for l in lost if re.search("drop|stale|ignor", l, re.I)][-3:]) or "nothing"
 
     def shot(self, name):
         self.pictures += 1
@@ -266,11 +282,12 @@ class Test:
 
     # --------------------------------------------------------- Fingers and keys
     def tap(self, name, wait=10.0, part=0.5):
-        r = self.seen(name, wait)
+        there = self.seen(name)
+        r = there or self.seen(name, wait)
         if not r:
             raise Missing(f"nothing is called {name}. There is: {self.names()}")
-        # A menu slides in, and a finger aims at the row where it stops.
-        if re.split(r"[ $]", r[1].split(" +")[0])[-1] in ("Line", "Tile"):
+        # A menu slides in, and a finger aims at the row where it stops. So it does at what has just come.
+        if not there or re.split(r"[ $]", r[1].split(" +")[0])[-1] in ("Line", "Tile"):
             r = until(lambda: self.still(name), 4) or r
         self.phone.shell(f"input tap {round(r[2] + (r[4] - r[2]) * part)} {(r[3] + r[5]) // 2}")
 
@@ -298,6 +315,24 @@ class Test:
 
     def swipe(self, x, y, u, v, ms=250):
         self.phone.shell(f"input swipe {round(x)} {round(y)} {round(u)} {round(v)} {ms}")
+
+    def pull(self, page, x, y, u, v, ms=300):
+        """Moves the page with a finger. `input` leaves out moves when the phone is slow, and a page that got none has not been pulled."""
+        for _ in range(3):
+            before = page.js("scrollY")
+            self.swipe(x, y, u, v, ms)
+            if until(lambda: page.js("scrollY") != before, 2):
+                return True
+            print("     the page did not get the pull")
+        return False
+
+    def drag(self, x, y, u, v, steps=6):
+        """A slow finger that is at the end before it leaves. Use it when the length of the way is what counts."""
+        if self.api < 30:
+            return self.swipe(x, y, u, v, 800)
+        way = [(round(x + (u - x) * n / steps), round(y + (v - y) * n / steps)) for n in range(steps + 1)]
+        moves = [("DOWN", way[0])] + [("MOVE", at) for at in way[1:]] + [("UP", way[-1])]
+        self.phone.shell("; ".join(f"input motionevent {what} {at[0]} {at[1]}" for what, at in moves))
 
     def swipe_back(self, part):
         """A swipe of Back that is let go when it has come so far. adb has no finger for it."""
@@ -481,6 +516,7 @@ def check_tabs(t):
     t.write(f"127.0.0.1:{t.site.port}/tva")
     t.ok("an address opens in the new tab", t.came("/tva"))
     t.ok("the toolbar counts them", t.seen("Tabs, 2 open", 4), t.names())
+    t.settled()
     t.new_tab("/tre")
     t.overview()
     t.ok("the overview has all three", all(t.seen(n, 4) for n in ("Ett", "Tva", "Tre")) and t.seen("3 tabs"), t.names())
@@ -1172,7 +1208,7 @@ def check_keyboard(t):
     with t.changed("secure", "show_ime_with_hard_keyboard", 1), t.changed("global", "animator_duration_scale", 1):
         page = t.go("/falt")
         wide, high = t.phone.size()
-        t.swipe(wide / 2, high * 0.7, wide / 2, high * 0.3, 400)
+        t.pull(page, wide / 2, high * 0.7, wide / 2, high * 0.3, 400)
         t.ok("the toolbar folds", t.seen("Show the toolbar", 4))
         time.sleep(1)
         low = page.js("[...document.querySelectorAll('input')].filter(e=>e.getBoundingClientRect().bottom<innerHeight-8).pop().id")
@@ -1208,7 +1244,7 @@ def check_folding(t):
         pill, web = t.kind("Pill"), t.kind("Web")
         return pill and web and not thin() and abs(pill[0][3] - web[0][5]) < 3
     up = t.seen("Address, ", 5)[3]
-    t.swipe(wide / 2, high * 0.7, wide / 2, high * 0.5, 300)
+    t.pull(page, wide / 2, high * 0.7, wide / 2, high * 0.5)
     if not t.ok("the toolbar folds", until(thin, 5)):
         return
     time.sleep(0.8)
@@ -1223,7 +1259,7 @@ def check_folding(t):
         t.ok("a touch brings all of it, also while the page moves", until(whole, 3), str(t.kind("Web") + t.kind("Pill") + t.kind("Slim")))
         t.shot("whole-toolbar")
         if t.api > 29:
-            t.swipe(wide / 2, high * 0.5, wide / 2, high * 0.5 - 50 * t.density, 400)
+            t.drag(wide / 2, high * 0.5, wide / 2, high * 0.5 - 50 * t.density)
             t.phone.shell(f"input motionevent DOWN {wide // 2} {high // 2}")
             time.sleep(0.5)
             first = thin()
@@ -1232,13 +1268,14 @@ def check_folding(t):
             t.phone.shell(f"input motionevent UP {wide // 2} {high // 2}")
             t.ok("a finger on the page stops it where it is", first and last and up < first[3] == last[3] < down, f"{up} < {first and first[3]} = {last and last[3]} < {down}")
     page = t.go("/rader")
-    t.swipe(wide / 2, high * 0.7, wide / 2, high * 0.5, 300)
+    t.pull(page, wide / 2, high * 0.7, wide / 2, high * 0.5)
     t.seen("Show the toolbar", 5)
     page.js("scrollTo(0,99999)")
     time.sleep(0.8)
     t.tap("Show the toolbar", 5)
     t.ok("the toolbar is whole at the end of the page", until(whole, 4))
-    t.swipe(wide / 2, high * 0.5, wide / 2, high * 0.5 - 30 * t.density, 400)
+    # The toolbar begins to fold after 16 dp, and the first 8 or more of a pull do not move the page.
+    t.drag(wide / 2, high * 0.5, wide / 2, high * 0.5 - 36 * t.density)
     time.sleep(1)
     left = page.js("document.documentElement.scrollHeight-scrollY-innerHeight")
     t.ok("a short pull at the end of a page shows the last of it", left < 2, f"{left:.0f} are hidden")
@@ -1262,10 +1299,12 @@ def check_spoken(t):
     r = next((r for r in t.kind("Key") if r[0] == "New private tab"), None)
     t.ok("and its plus says what it opens", r and "+" not in r[1], t.names())
     t.key("BACK")
+    t.gone("Back to the page", 5)
+    t.settled()
     t.tap("Menu")
     t.tap("History")
     r = t.seen("Search in history", 5) or t.seen("Search", 1)
-    t.ok("the search of History offers nothing of the page either", r and "+" not in r[1], str(r))
+    t.ok("the search of History offers nothing of the page either", r and "+" not in r[1], f"{r} {t.names()}")
 
 
 def check_bold(t):

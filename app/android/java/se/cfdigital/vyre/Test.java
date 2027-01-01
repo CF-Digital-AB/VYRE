@@ -38,6 +38,8 @@ final class Test {
     private final File folder;
     private final Handler clock = new Handler(Looper.getMainLooper());
     private boolean changed = true;
+    /** Where the window begins. Before Android 15 it is beside the camera when the phone lies down, and fingers go by the screen. */
+    private final int[] corner = new int[2];
 
     static boolean wanted(Main m) {
         if ((m.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return false;
@@ -77,6 +79,7 @@ final class Test {
                 Files.delete(order.toPath());
             }
             StringBuilder places = new StringBuilder();
+            m.getWindow().getDecorView().getLocationOnScreen(corner);
             walk(m.getWindow().getDecorView(), places);
             write("lage.txt", places.toString());
             if (changed || !new File(folder, "state.txt").exists()) write("state.txt", "# tab\n" + m.core.text("tab", 0) + "# app\n" + m.core.text("app") + "# tabs\n" + m.core.text("tabs", 0, "") + "# private\n" + m.core.text("tabs", 1, ""));
@@ -101,6 +104,7 @@ final class Test {
         Rect r = new Rect();
         CharSequence pane = v.getAccessibilityPaneTitle();
         if ((name.length() > 0 || v.isClickable() || v instanceof Web || pane != null) && v.getGlobalVisibleRect(r)) {
+            r.offset(corner[0], corner[1]);
             StringBuilder more = new StringBuilder(pane == null ? "" : " =" + pane);
             if (v.getAccessibilityDelegate() instanceof Spoken) for (String s : ((Spoken) v.getAccessibilityDelegate()).names()) more.append(" +").append(s);
             out.append(r.left).append(' ').append(r.top).append(' ').append(r.right).append(' ').append(r.bottom).append(' ')
