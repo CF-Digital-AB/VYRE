@@ -268,7 +268,17 @@ def server(routes):
     return s.server_address[1], seen
 
 
+def opened(path, wait=3):
+    """Öppnar en fil som VYRE kan vara mitt i att byta ut. Då säger Windows nej en kort stund."""
+    end = time.time() + wait
+    while True:
+        try: return open(path, encoding='utf-8')
+        except PermissionError:
+            if time.time() > end: raise
+        time.sleep(.02)
+
+
 def saved_tabs(folder):
-    try: lines = open(os.path.join(folder, 'flikar.txt'), encoding='utf-8').read().split('\n')
+    try: lines = opened(os.path.join(folder, 'flikar.txt')).read().split('\n')
     except OSError: return []
     return [l.split('\t') for l in lines if l.startswith('flik\t')]
