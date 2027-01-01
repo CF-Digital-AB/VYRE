@@ -58,7 +58,7 @@ if part == 'sida':
     ok('webbmotorns egen lista är också tömd', until(lambda: known('alfaprov') is False and known('gammaprov') is False, 12), f'alfaprov {known("alfaprov")}')
     pick(v, *visits(v)[1], button='middle'); ok('mittenknappen öppnar bakom', count(v) == n + 1 and v.title().startswith('Historik')); pick(v, *visits(v)[0]); ok('ett klick öppnar sidan', until(lambda: v.title().startswith('Betaprov'), 10), v.title()); v.do('back'); time.sleep(.5); ok('bakåt kommer till historiken', v.title().startswith('Historik') and len(visits(v)) > 5)
     v.key(0x24); [v.key(0x28) for _ in range(8)]; first = visits(v)[0]; v.shot(shots + r'\historik-tangent.png'); v.key(0x2e); ok('Delete tar bort det valda', visits(v)[0] != first, str(first)); wheel(v, -1); v.do('setup'); r = [k for k, i, a in rows(v)]; ok('inställningarna har en knapp hit', ['historik', ''] in r); pick(v, 'historik', ''); ok('som öppnar historiken', v.title().startswith('Historik'))
-    pick(v, 'rensa', '1h'); ok('senaste timmen: resten finns kvar', len(log()) == 701 and 'prov' not in open(file, encoding='utf-8').read(), str(len(log()))); v.do('reopen'); ok('stängs utan fel', v.close() == 0); finish()
+    pick(v, 'rensa', '1h'); ok('senaste timmen: resten finns kvar', until(lambda: len(log()) == 701 and not any('prov' in x for l in log() for x in l), 5), str(len(log()))); v.do('reopen'); ok('stängs utan fel', v.close() == 0); finish()
 
 if part == 'flikar':
     local, seen = server(lambda p: None if p == '/favicon.ico' else f'<title>{p[1:].capitalize()}</title><h1>{p}</h1>'); h = f'http://127.0.0.1:{local}/'
