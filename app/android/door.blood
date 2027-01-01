@@ -8,7 +8,7 @@ namespace vyre
 // Each question goes through two entries. The outer one tells Java about a
 // trap in the inner one, which would otherwise look like an empty answer.
 extern service Entries {
-    fn open(env:u64,folder:u64,locale:u64) -> u64 = "vyre_open";
+    fn open(env:u64,folder:u64,locale:u64,again:u64) -> u64 = "vyre_open";
     fn turn(env:u64,h:u64,now:u64,clock:u64,lines:u64) -> u64 = "vyre_turn";
     fn view(env:u64,h:u64,ask:u64) -> u64 = "vyre_view";
     fn save(env:u64,h:u64) -> u64 = "vyre_save";
@@ -20,14 +20,15 @@ extern service Entries {
 // ------------------------------------------------------------- The core
 // Only Java's main thread comes here.
 @export("Java_se_cfdigital_vyre_Core_open")
-pub fn door_open(env:u64,class:u64,folder:u64,locale:u64) -> u64 {
-    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.open(env,folder,locale); if trapped(env) {0} else {out} } }
+pub fn door_open(env:u64,class:u64,folder:u64,locale:u64,again:u8) -> u64 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.open(env,folder,locale,again.to_u64()); if trapped(env) {0} else {out} } }
 }
 @export("vyre_open")
-pub fn vyre_open(env:u64,folder:u64,locale:u64) -> u64 {
+pub fn vyre_open(env:u64,folder:u64,locale:u64,again:u64) -> u64 {
     provide { std.Unsafe } { provide { Java, Sys } {
         let f=text_in(env,folder)
         let core=core_open(Files {
+            again:again!=0,
             settings:kept_text("$f/installningar.txt",60000),
             phone:kept_text("$f/telefon.txt",60000),
             marks:kept_text("$f/favoriter.txt",2000000),

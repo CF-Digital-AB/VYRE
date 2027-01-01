@@ -30,7 +30,7 @@ final class Core {
     // mean that the number of the core is not valid, as after such a stop.
 
     // Main thread.
-    private static native long open(String folder, String locale);
+    private static native long open(String folder, String locale, boolean again);
     private static native void close(long core);
     private static native String turn(long core, long now, long clock, String lines);
     private static native String view(long core, String ask);
@@ -66,14 +66,15 @@ final class Core {
     private final Map<String, String> texts = new HashMap<>();
     private long core;
     private boolean busy, soon;
-    private boolean damaged;
+    private boolean damaged, again;
     private volatile boolean unguarded;
     private int stops;
     private long stopped;
     private String zone = "", place = "";
     private long quarter;
 
-    Core(Main m) {
+    Core(Main m, boolean again) {
+        this.again = again;
         this.m = m;
         folder = new File(m.getFilesDir(), "VYRE").getPath();
         if (now != null) now.end();
@@ -101,7 +102,7 @@ final class Core {
         while (true) {
             if (stops > 1) aside(Math.min(stops - 2, ASIDE.length - 1));
             try {
-                core = open(folder, m.look.locale());
+                core = open(folder, m.look.locale(), again);
             } catch (RuntimeException e) {
                 Log.w("VYRE", "The core did not open: " + e.getMessage());
                 core = 0;
@@ -186,6 +187,7 @@ final class Core {
         stopped = at;
         if (stops > ASIDE.length + 1) throw new IllegalStateException("The core stopped again and again");
         if (core != 0) close(core);
+        again = true;
         open();
         waiting.clear();
         zone = "";

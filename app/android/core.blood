@@ -92,6 +92,7 @@ struct Core {
     current:u64=0         // the tab on show
     front:u64=0           // the tab that Java has in front, which follows
     fronts:u64=0
+    away:bool=false       // VYRE is not seen, so no page has to load
     listing:bool=false    // the overview is open, so no page has to load
     gaming:u64=0          // the tab in game mode
     can_hide:bool=false   // this WebView can keep private tabs apart
@@ -180,7 +181,7 @@ fn phone_write(p:Phone) -> str {
 }
 
 // The texts of the files in the profile. One that is missing is empty.
-struct Files { settings:str="", phone:str="", marks:str="", session:Session=Session {}, closed:Session=Session {}, visits:str="", grants:str="" }
+struct Files { again:bool=false, settings:str="", phone:str="", marks:str="", session:Session=Session {}, closed:Session=Session {}, visits:str="", grants:str="" }
 
 // `locale` is what Android calls its language, such as sv-SE or zh-Hans-CN.
 fn core_open(f:Files,locale:str) -> Core {
@@ -199,7 +200,7 @@ fn core_open(f:Files,locale:str) -> Core {
         }
         c.closed.push(b)
     }
-    if c.settings.restore {
+    if c.settings.restore || f.again {
         for x in f.session.folders { if x.id<=LATEST && folder_at(c,x.id)==c.folders.len() { c.folders.push(x.clone()) } }
         for i in 0..f.session.tabs.len() {
             let p=page_from(mut c,f.session.tabs[i])
@@ -269,7 +270,7 @@ fn core_turn(mut c:Core,now:u64,clock:u64,lines:str) -> str {
 // one goes, so nothing blinks.
 fn show_current(mut c:Core) {
     if c.gaming!=0 && c.gaming!=c.current { play(mut c,0) }
-    if c.listing { return }
+    if c.listing || c.away { return }
     let i=page_at(c,c.current)
     if i>=c.pages.len() { return }
     let id=c.pages[i].id
@@ -619,6 +620,7 @@ fn event(mut c:Core,p:[str]) {
     }
     else if verb=="!zone" { c.zone=zone_read(p); draw(mut c,"page"); draw(mut c,"past") }
     else if verb=="!away" {
+        c.away=field(p,1)=="1"
         let i=page_at(c,c.front)
         if i<c.pages.len() { c.pages[i].used=c.clock; unsaved(mut c,"flikar") }
     }
@@ -717,8 +719,9 @@ fn page_event(mut c:Core,i:u64,p:[str]) {
         // All pages share a process, so this comes once for each of them.
         put_away(mut c,i)
         if id==c.front {
-            if field(p,2)=="1" || c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
-            c.crashed=std.num.max(c.now,1)
+            // Android takes the memory of pages that nobody sees.
+            if field(p,2)=="1" || !c.away && c.crashed!=0 && c.now<c.crashed+60000 { c.pages[i].failed="crash" }
+            if !c.away { c.crashed=std.num.max(c.now,1) }
             draw(mut c,"page")
         }
     }
@@ -873,14 +876,22 @@ fn kept_of(p:Page) -> Kept {
     let url=if p.shown && may_open(p.url) {p.url.clone()} else {aim_of(p)}
     Kept { url, title:p.title.clone(), scroll:p.scroll, awake:p.keep, folder:p.folder, at:way.at, trail:way.urls.clone(), used:p.used }
 }
+// What a page wrote without an address of its own is gone, but not the page before it.
+fn last_open(k:Kept) -> Kept {
+    let out=k.clone()
+    while !may_open(out.url) && out.at>0 { out.at=out.at-1; out.url=out.trail[out.at].clone(); out.title=""; out.scroll=0 }
+    out
+}
 fn core_session(c:Core) -> str {
     let s=Session { folders:c.folders.clone() }
     let latest:u64=0
     for p in c.pages {
-        if p.secret || !may_open(p.url) && p.wanted.is_empty() { continue }
+        if p.secret { continue }
+        let k=last_open(kept_of(p))
+        if !may_open(k.url) { continue }
         // Behind a private tab the last ordinary one is remembered.
         if p.id==c.current || page_is_secret(c,c.current) && p.fronted>latest { s.active=s.tabs.len(); latest=p.fronted }
-        s.tabs.push(kept_of(p))
+        s.tabs.push(k)
     }
     session_whole(s)
 }

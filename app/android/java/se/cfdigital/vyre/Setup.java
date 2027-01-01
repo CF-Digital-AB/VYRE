@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.webkit.WebView;
@@ -77,7 +78,8 @@ final class Setup extends Own {
     private void choose(Item i) {
         String key = i.row[1];
         Sheet s = new Sheet(m, i.title).title(i.title);
-        if (i.row.length > 4 && !i.row[4].isEmpty()) s.text(i.row[4]);
+        // Before Android 13 the choice does not reach the pages, which is what the line about languages promises.
+        if (i.row.length > 4 && !i.row[4].isEmpty() && !(key.equals("språk") && Build.VERSION.SDK_INT < 33)) s.text(i.row[4]);
         for (String[] p : all) {
             if (!p[0].equals("option") || p.length < 5 || !p[1].equals(key)) continue;
             boolean chosen = p[4].equals("1");

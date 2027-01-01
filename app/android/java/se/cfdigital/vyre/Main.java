@@ -52,10 +52,11 @@ public final class Main extends Activity {
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         look = new Look(this);
-        core = new Core(this);
+        core = new Core(this, state != null);
+        // Pages are told the theme that stands when they are made.
+        app = core.card("app");
+        theme();
         if (Pages.missing(this)) {
-            app = core.card("app");
-            theme();
             look.read(false, is(app, "left"));
             setContentView(Wrong.noEngine(this));
             return;
@@ -68,13 +69,20 @@ public final class Main extends Activity {
         setContentView(root);
         core.start();
         // An activity that Android rebuilds, or opens again from the list of apps, has already seen its intent.
-        if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
+        if ((state == null || state.getBoolean("waits")) && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
         if (Test.wanted(this)) test = new Test(this);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (root != null) take(intent);
+        else if (intent.getAction() != null && !intent.getAction().equals(Intent.ACTION_MAIN)) setIntent(intent);
+    }
+
+    /** Without WebView nothing was done with the link yet. */
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("waits", root == null);
     }
 
     /** What another app or a shortcut asks for. Everything in it can be made up, so the core looks at it as typed text. */
@@ -152,26 +160,37 @@ public final class Main extends Activity {
             getSystemService(UiModeManager.class).setApplicationNightMode(mode);
             return;
         }
-        int phone = getApplicationContext().getSystemService(UiModeManager.class).getNightMode();
-        boolean dark = want.equals("mörkt") || want.equals("auto") && phone == UiModeManager.MODE_NIGHT_YES;
+        int phone = android.content.res.Resources.getSystem().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        boolean dark = want.equals("mörkt") || want.equals("auto") && phone == Configuration.UI_MODE_NIGHT_YES;
         int mode = dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
         if ((now.uiMode & Configuration.UI_MODE_NIGHT_MASK) == mode) return;
         Configuration c = new Configuration(now);
         c.uiMode = c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK | mode;
         getResources().updateConfiguration(c, getResources().getDisplayMetrics());
+        getTheme().rebase();
+        if (root != null) getWindow().getDecorView().dispatchConfigurationChanged(c);
     }
 
-    private String themed = "";
+    private String themed = "", given;
 
     /** The language too, from Android 13 on: Android's own page for VYRE shows it, and sites are asked for it. */
     private void language() {
         if (Build.VERSION.SDK_INT < 33) return;
         String want = app.getOrDefault("choice", "auto");
+        LocaleManager l = getSystemService(LocaleManager.class);
+        LocaleList has = l.getApplicationLocales();
+        // Every choice made here is given to Android at once, so another one there was made there.
+        boolean there = want.equals(given) || given == null && !has.isEmpty();
+        given = want;
+        String said = has.isEmpty() ? "auto" : has.get(0).getLanguage().equals("in") ? "id" : has.get(0).getLanguage();
+        if (there && !said.equals(want)) {
+            core.turn(Core.line("set", "språk", said));
+            return;
+        }
         boolean own = !want.equals("auto");
         if (!own && !speaks) return;
         speaks = own;
         LocaleList to = own ? LocaleList.forLanguageTags(want.equals("zh") ? "zh-Hans" : want) : LocaleList.getEmptyLocaleList();
-        LocaleManager l = getSystemService(LocaleManager.class);
         if (!to.equals(l.getApplicationLocales())) l.setApplicationLocales(to);
     }
 

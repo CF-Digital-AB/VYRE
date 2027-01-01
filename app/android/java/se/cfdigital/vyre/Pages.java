@@ -61,10 +61,13 @@ final class Pages implements Part {
     /** Sites that have no https. The core has said that they may be opened anyway. */
     private final Set<String> plain = new HashSet<>();
     private volatile boolean guard = true;
-    private boolean online = true, left, stopped;
+    private boolean online = true, left;
+    private static boolean stopped;
+    private static Pages now;
 
     Pages(Main m) {
         this.m = m;
+        now = this;
         box = new Box();
         ask = new Ask(m);
         loads = new Loads(m);
@@ -250,6 +253,8 @@ final class Pages implements Part {
     void dropAll() {
         for (Web w : all.values()) drop(w);
         if (!m.isDestroyed()) return;
+        // The private tabs went with the window, and the new one does not know their profile.
+        clean();
         if (net != null) m.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(net);
         net = null;
         loads.end();
@@ -289,7 +294,7 @@ final class Pages implements Part {
 
     /** Any page stops and starts the timers of all there are and will be, so they may have to be started by a later one. */
     private void timers(Web any, boolean run) {
-        if (stopped != run) return;
+        if (now != this || stopped != run) return;
         stopped = !run;
         if (run) any.resumeTimers();
         else any.pauseTimers();

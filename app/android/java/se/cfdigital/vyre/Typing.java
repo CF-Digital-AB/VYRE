@@ -201,6 +201,6 @@ final class Typing extends Screen implements Typed, Owner {
     /** A new tab that was opened for this and never used goes again. */
     @Override void closed() {
         m.root.keyboard(all, false);
-        if (!used) m.core.turn(Core.line("unused", tab));
+        if (!used && "start".equals(m.core.card("tab", tab).get("state"))) m.core.turn(Core.line("unused", tab));
     }
 }
