@@ -143,7 +143,7 @@ fn batch_write(folder:str,batch:str) -> bool needs { Sys } {
     for p in batch_parts(batch) {
         let path="$folder/${p.name}"
         if p.how=="add" { if !put_bytes(path,p.text,"ab",false) { ok=false } }
-        else if p.how=="quick" { if !write_quickly(path,p.text) { ok=false } }
+        else if p.how=="quick" { if !write_often(path,p.text) { ok=false } }
         else if !write_file(path,p.text) { ok=false }
     }
     ok
@@ -202,4 +202,12 @@ pub fn vyre_blocks(env:u64,h:u64,url:u64,page:u64) -> u64 {
             .None => 2,
         }
     } }
+}
+
+// For the tabs, which are written all the time. Android has the text when this is
+// done, but maybe not the disk, so the version before it is kept too.
+fn write_often(path:str,text:str) -> bool needs { Sys } {
+    if !put_bytes("$path.ny",text,"wb",false) { return false }
+    let _=move_file(path,"$path.gammal")
+    move_file("$path.ny",path)
 }
