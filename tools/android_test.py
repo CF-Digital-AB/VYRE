@@ -61,6 +61,9 @@ class Gone(Exception):
 
 
 # ------------------------------------------------------------- The phone
+READS = re.compile(r"(?:run-as \S+ sh -c '(?:\[ -d \S+ \] && )?)?(?:cat|tail|ls|pidof|dumpsys|getprop|settings get|logcat -b crash -d) [^>;]*$")
+
+
 class Phone:
     def __init__(self, serial):
         if not re.fullmatch(r"emulator-\d+", serial):
@@ -72,7 +75,7 @@ class Phone:
         try:
             done = subprocess.run([ADB, "-s", self.serial, *map(str, args)], input=data, capture_output=True, timeout=wait)
         except subprocess.TimeoutExpired:
-            raise Stuck(f"adb {args[0]} takes more than {wait} s") from None
+            raise Stuck(f"adb takes more than {wait} s: {' '.join(map(str, args))[:160]}") from None
         if done.returncode and re.search(rb"device (offline|'[\w-]+' not found)", done.stderr):
             raise Gone("the emulator has stopped")
         if done.returncode and not ok:
@@ -80,6 +83,15 @@ class Phone:
         return done.stdout
 
     def shell(self, line, ok=False, data=None, wait=60):
+        # Sometimes no answer comes from the emulator. What only asks for something can be asked again.
+        if READS.match(line) and not data:
+            try:
+                return self.said(line, ok, None, wait / 3)
+            except Stuck as error:
+                print(f"     asked again: {error}", flush=True)
+        return self.said(line, ok, data, wait)
+
+    def said(self, line, ok, data, wait):
         return self.adb("shell", line, ok=ok, data=data, wait=wait).decode("utf-8", "replace").replace("\r\n", "\n")
 
     def setting(self, space, name, value):
@@ -218,7 +230,14 @@ class Test:
         if cold:
             self.mine("rm -f files/state.txt files/lage.txt files/order.txt", ok=True)
         began = time.monotonic()
-        self.phone.shell(f"am start -W {intent} -n {self.app}/se.cfdigital.vyre.Main")
+        line = f"am start -W {intent} -n {self.app}/se.cfdigital.vyre.Main"
+        try:
+            self.phone.shell(line, wait=25)
+        except Stuck:
+            # Android may forget to say that the start is over, when the app has just been cleared. VYRE tells it below.
+            print("     Android never said that the start was over", flush=True)
+            if not self.process():
+                self.phone.shell(line.replace(" -W", ""))
         if not until(lambda: "# app" in self.mine("cat files/state.txt", ok=True) and self.mine("cat files/lage.txt", ok=True), 40, 0.2):
             raise Stuck("VYRE does not answer after its start")
         self.pid = self.pid or self.process()
