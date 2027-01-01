@@ -309,7 +309,7 @@ final class Pages implements Part {
             if (!asked.isEmpty() || all.isEmpty()) return;
             asked.addAll(all.values());
             since = SystemClock.uptimeMillis();
-            for (Web w : all.values()) w.evaluateJavascript("1", x -> heard(w));
+            for (Web w : all.values()) w.sign(() -> heard(w));
             clock.postDelayed(judge, gone != null && gone.deaf ? LITTLE : PATIENCE);
         });
     }

@@ -599,6 +599,16 @@ final class Web extends WebView {
         });
     }
 
+    /** Runs `then` when the page answers. A page that is stuck never does. */
+    void sign(Runnable then) {
+        // As in looked(): an empty window is still empty when it has been asked.
+        if (!begun) looking = true;
+        evaluateJavascript("1", x -> {
+            clock.post(() -> looking = false);
+            then.run();
+        });
+    }
+
     private final Runnable late = this::forget;
 
     void forget() {
