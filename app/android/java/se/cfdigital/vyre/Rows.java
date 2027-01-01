@@ -760,13 +760,18 @@ final class Rows extends ViewGroup {
                 break;
             }
             case SWIPE: {
+                // Where the finger leaves counts, also when no move has told of it.
+                sweep = x - downX;
                 speed.computeCurrentVelocity(1000, fastest);
                 float v = speed.getXVelocity(finger);
                 if (Math.abs(sweep) > wide * .4f && v * sweep >= 0 || Math.abs(v) > k.dp(800) && v * sweep > 0) away();
                 else back(v);
                 break;
             }
-            case DRAG: drop(true); break;
+            case DRAG:
+                if (y != lastY) carry(y);
+                drop(true);
+                break;
             default: break;
         }
     }

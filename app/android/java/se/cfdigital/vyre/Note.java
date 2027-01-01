@@ -106,6 +106,8 @@ final class Note extends LinearLayout {
     @SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e) {
         slides(e);
+        // Where the finger leaves counts, also when no move has told of it.
+        if (e.getActionMasked() == MotionEvent.ACTION_UP && sliding) setTranslationX(e.getRawX() - fromX);
         if (e.getActionMasked() == MotionEvent.ACTION_MOVE && sliding) {
             setTranslationX(e.getRawX() - fromX);
             setAlpha(Math.max(.2f, 1 - Math.abs(getTranslationX()) / Math.max(1, getWidth())));
