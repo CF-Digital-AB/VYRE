@@ -296,7 +296,7 @@ class Test:
         may still do so when the next one comes. That one is then lost to every app, and a person touches again. A touch that
         has come and that nothing is done with is not made again: that would be a fault of VYRE."""
         def came():
-            found = re.match(r"touches (\d+)", self.mine("head -n 1 files/lage.txt", ok=True))
+            found = re.match(r"touches (\d+)", self.mine("tail -n 1 files/lage.txt", ok=True))
             return found and int(found[1])
         for _ in range(3):
             before = came()

@@ -34,7 +34,7 @@ import java.util.Arrays;
  * order.txt: lines for the core. The file is taken away when they have been carried out. When the first one is *,
  * they come from a thread that may not talk to the core, and that does so all the time meanwhile.
  * state.txt: the views tab, app and tabs, after every change.
- * lage.txt: how many touches have come, and what can be touched or read, each with left, top, right, bottom, kind and name. Before the
+ * lage.txt: last how many touches have come, and before that what can be touched or read, each with left, top, right, bottom, kind and name. Before the
  * name also what a screen reader offers ("+Next tab"), and what it says of a whole screen ("=Tabs, 3 open").
  */
 final class Test {
@@ -95,10 +95,10 @@ final class Test {
                 changed = true;
                 Files.delete(order.toPath());
             }
-            StringBuilder places = new StringBuilder("touches ").append(touches).append('\n');
+            StringBuilder places = new StringBuilder();
             m.getWindow().getDecorView().getLocationOnScreen(corner);
             walk(m.getWindow().getDecorView(), places);
-            write("lage.txt", places.toString());
+            write("lage.txt", places.append("touches ").append(touches).append('\n').toString());
             if (changed || !new File(folder, "state.txt").exists()) write("state.txt", "# tab\n" + m.core.text("tab", 0) + "# app\n" + m.core.text("app") + "# tabs\n" + m.core.text("tabs", 0, "") + "# private\n" + m.core.text("tabs", 1, ""));
             changed = false;
         } catch (IOException e) {
