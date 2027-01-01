@@ -96,9 +96,12 @@ fn on_key(mut b:Browser,target:u64,msg:u64,vk:u64) -> bool needs { Sys } {
 fn forget_line(mut b:Browser) needs { Sys } {
     let l=b.panel.lines[b.panel.pick.to_u64()].clone()
     if l.act is .Go(url) {
+        // The same way as the cross in the history, so that the tabs forget it too.
+        let log=read_log(mut b)
         let left:Vec<Visit> = []
-        for v in read_log(mut b) { if v.url!=url { left.push(v.clone()) } }
-        write_log(mut b,left)
+        for v in log { if v.url!=url { left.push(v.clone()) } }
+        if left.len()==log.len() { return }
+        forget(mut b,log,left)
         suggest(mut b)
     }
 }
