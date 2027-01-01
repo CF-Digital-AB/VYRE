@@ -163,6 +163,7 @@ final class Root extends ViewGroup implements Part {
             // Back goes to Android's keyboard first, and would leave the sheet.
             if (dock.writing() && !away) {
                 writes = true;
+                hid = SystemClock.uptimeMillis();
                 keyboard(this, false);
             }
         } else {
@@ -183,6 +184,8 @@ final class Root extends ViewGroup implements Part {
     private View focused;
     /** The keyboard went away for a sheet and comes back after it. */
     private boolean writes;
+    /** When that was. Android tells a moment later that it is gone, and then the sheet may be gone too. */
+    private long hid = -10_000;
 
     /** The card of the last used tabs. Null takes it away. */
     void quick(Quick q) {
@@ -850,6 +853,10 @@ final class Root extends ViewGroup implements Part {
         if (keyboard != before) arrange();
         // It is also gone for a moment when the phone is turned, and when something else lies over VYRE.
         boolean put = before > 0 && keyboard == 0 && hasWindowFocus() && SystemClock.uptimeMillis() - turned > 1000;
+        if (put && SystemClock.uptimeMillis() - hid < 1000) {
+            put = false;
+            hid = -10_000;
+        }
         if (keyboard > 0 || put) away = put;
         if (put && screen != null && sheet == null) screen.keyboardClosed();
         return out.build();
