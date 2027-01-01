@@ -105,7 +105,7 @@ fn set_choice(mut b:Browser,key:str,value:str) needs { Sys } {
     let s=b.settings.clone()
     if !setting(mut s,key,value) { return }
     b.settings=s
-    save_settings(b)
+    save_settings(mut b)
     if key=="tema" { apply_theme(mut b) }
     else if key=="flikar" { b.first=0; relayout(mut b) }
     else if key=="shield" { renew_pages(mut b) }

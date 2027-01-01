@@ -33,6 +33,7 @@ const FROM_WINDOW: u64 = 1
 const FROM_WEB: u64 = 2
 const FROM_KEY: u64 = 3
 const WAKE: u32 = 0x8001
+const SAVED: u32 = 0x8005    // only sent on Windows
 
 // `held` is a text or a block that is freed when the event has been handled.
 @derive(Copy)

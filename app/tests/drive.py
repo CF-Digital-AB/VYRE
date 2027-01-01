@@ -62,7 +62,7 @@ class Vyre:
         # tangenter väntar i kön, men ett skickat meddelande får frågas om.
         out = ctypes.c_ulonglong()
         for _ in range(100):
-            assert u.SendMessageTimeoutW(self.hwnd, 0x8004, DO[name] + more, value, 2, timeout, ctypes.byref(out)), f'{name}: svarar inte'
+            assert u.SendMessageTimeoutW(self.hwnd, 0x8004, DO[name] + more, value, 2, timeout, ctypes.byref(out)), f'{name}: ' + ('svarar inte' if self.process.poll() is None else f'programmet har slutat med kod {self.process.returncode}')
             if out.value: return
             time.sleep(.02)
         raise AssertionError(f'{name}: togs inte emot')

@@ -82,13 +82,7 @@ fn view_ready(mut b:Browser,id:u64,hr:i32,controller:u64) needs { Sys } {
     let c=b.core
     let i=tab_index(b,id)
     if i==b.tabs.len() || b.tabs[i].life!=.Opening {
-        if hr>=0 {
-            // Its process is still starting. Closing it now would leave
-            // handles behind, so that is done a little later.
-            web_show(c,controller,false)
-            web_hold(c,controller)
-            b.orphans.push(Orphan { controller, at:Sys.ticks() })
-        }
+        if hr>=0 { take_orphan(mut b,controller,id) }
         return
     }
     let view=if hr<0 {0} else {web_view_of(c,controller)}
@@ -113,6 +107,17 @@ fn view_ready(mut b:Browser,id:u64,hr:i32,controller:u64) needs { Sys } {
     if front && !b.editing { web_focus(c,controller) }
     if !front { b.tabs[i].hidden=Sys.ticks() }
 }
+// The scripts of a page are in place. On Windows the event has the number of the
+// view, since a tab can have got another one meanwhile, and elsewhere that of the
+// tab. There the first event belongs to the first view.
+fn view_started(mut b:Browser,e:Event) needs { Sys } {
+    let mark_=e.a/256
+    if b.pane.view!=0 && b.pane.view==mark_ { on_box(mut b,ON_SCRIPT,e); return }
+    for k in 0..b.orphans.len() {
+        if !b.orphans[k].ready && (b.orphans[k].view==mark_ || b.orphans[k].tab==mark_) { b.orphans[k].ready=true; return }
+    }
+    for i in 0..b.tabs.len() { if b.tabs[i].view!=0 && (b.tabs[i].view==mark_ || b.tabs[i].id==mark_) { first_page(mut b,i); return } }
+}
 fn first_page(mut b:Browser,i:u64) needs { Sys } {
     if b.tabs[i].ready { return }
     b.tabs[i].ready=true
@@ -133,6 +138,36 @@ fn first_page(mut b:Browser,i:u64) needs { Sys } {
     if b.forgetting { b.forgetting=false; forget_view(b,i) }
 }
 
+// The address that the tab gets when the engine shows this one. A page of an
+// extension is the tab's own if VYRE opened it or if it comes from the same
+// extension. Otherwise the tab is empty until it is known who led there.
+fn take_over(mut b:Browser,i:u64,url:str) -> str {
+    let t=b.tabs[i]
+    if !is_plugin_page(url) { b.tabs[i].strange=""; b.tabs[i].lured=false; return url.clone() }
+    if url==t.url || url==t.wanted || t.shown && is_plugin_page(t.url) && host_of(t.url)==host_of(url) { return trust(mut b,i,url) }
+    let lured=t.lured || plugin_open(b.extras,url)
+    b.tabs[i].lured=lured
+    b.tabs[i].strange=url.clone()
+    b.tabs[i].wanted=""
+    b.tabs[i].title=short_name("about:blank")
+    "about:blank"
+}
+fn trust(mut b:Browser,i:u64,url:str) -> str {
+    b.tabs[i].strange=""
+    b.tabs[i].lured=false
+    if !b.tabs[i].trusted.contains(url) { b.tabs[i].trusted.push(url.clone()) }
+    url.clone()
+}
+// It loaded. The engine only lets web pages lead to those that the extension
+// has opened to them, so any other was opened by the extension.
+fn trust_loaded(mut b:Browser,i:u64) needs { Sys } {
+    if b.tabs[i].strange.is_empty() || b.tabs[i].lured { return }
+    let url=b.tabs[i].strange.clone()
+    b.tabs[i].url=trust(mut b,i,url)
+    let title=clean(web_title(b.core,b.tabs[i].view),300)
+    if !title.is_empty() { b.tabs[i].title=title }
+}
+
 fn view_top(b:Browser) -> i32 { if full(b) {0} else {bar_height(b)} }
 
 fn place_view(b:Browser,i:u64) needs { Sys } {
@@ -140,25 +175,47 @@ fn place_view(b:Browser,i:u64) needs { Sys } {
     web_place(c,b.tabs[i].controller,side_width(b),view_top(b),b.w,std.num.max(view_top(b),b.h))
 }
 
-fn shut_orphans(mut b:Browser,older:u64) needs { Sys } {
-    let left:Vec<Orphan> = []
-    for o in b.orphans {
-        if Sys.ticks()<o.at+older { left.push(o); continue }
-        shut_view(b.core,o.controller)
-        web_drop(b.core,o.controller)
+// A page that is no longer wanted. WebView2 can't close one that is still
+// starting, and how long that takes depends on the computer. Such a page is
+// hidden, and waits until its scripts are in place.
+fn let_go(mut b:Browser,controller:u64,view:u64,tab:u64,ready:bool) needs { Sys } {
+    if !ready {
+        web_show(b.core,controller,false)
+        b.orphans.push(Orphan { controller, view, tab, at:Sys.ticks() })
+        return
     }
-    b.orphans=left
+    if !keep_engine(mut b,controller,view) { shut_view(b.core,controller); web_drop(b.core,controller) }
+    web_drop(b.core,view)
+}
+// A page that was finished after its tab, or the box, had closed.
+fn take_orphan(mut b:Browser,controller:u64,tab:u64) needs { Sys } {
+    web_hold(b.core,controller)
+    let view=web_view_of(b.core,controller)
+    let_go(mut b,controller,view,tab,false)
+    if !await_view(b,view) { b.orphans[b.orphans.len()-1].ready=true }
+}
+// They go a moment after they are ready, so that no handles are left behind.
+// With 0 all of them go now: the engine has stopped, or VYRE is about to.
+fn shut_orphans(mut b:Browser,older:u64) needs { Sys } {
+    let all=b.orphans.clone()
+    b.orphans=[]
+    for o in all {
+        if older!=0 && (!o.ready || Sys.ticks()<o.at+older) { b.orphans.push(o) } else { let_go(mut b,o.controller,o.view,o.tab,true) }
+    }
 }
 
 // Frees the page. What is needed to bring it back stays in the tab.
 fn put_away(mut b:Browser,i:u64) needs { Sys } {
-    let c=b.core
     if b.tabs[i].life==.Away { return }
     let trail=way_on(b.tabs[i])
     let away=leaving(b.tabs[i])
     let controller=b.tabs[i].controller
     let view=b.tabs[i].view
+    let ready=b.tabs[i].ready
     b.tabs[i].life=.Away
+    b.tabs[i].ready=false
+    b.tabs[i].strange=""
+    b.tabs[i].lured=false
     b.tabs[i].controller=0
     b.tabs[i].view=0
     b.tabs[i].before=[]
@@ -197,10 +254,7 @@ fn put_away(mut b:Browser,i:u64) needs { Sys } {
     b.tabs[i].can_forward=false
     b.tabs[i].stamp=b.tabs[i].stamp+1
     b.tabs[i].resume=b.tabs[i].scroll>0
-    if controller!=0 {
-        if !keep_engine(mut b,controller,view) { shut_view(c,controller); web_drop(c,controller) }
-        web_drop(c,view)
-    }
+    if controller!=0 { let_go(mut b,controller,view,b.tabs[i].id,ready) }
 }
 // The whole engine ends with its last page, and an extension then forgets
 // everything it only keeps in memory, such as that its vault is open. So once

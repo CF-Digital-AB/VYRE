@@ -859,9 +859,12 @@ fn web_fills(c:u64,view:u64) needs { Sys } {
     // WebKit is in the middle of it now, so web_note looks again right after.
     if win_call(view,"fullscreenState")!=0 { win_later(c,"vyreNote:",view,0.0) }
 }
+// How to leave has a line of its own, that a long name cannot push away.
 fn note_text(language:str,host:str) -> str {
     let w=words_for(language)
-    if host.is_empty() {say(w,"Sidan visas i helskärm. Avsluta med Esc.")} else {fill(say(w,"%1 visas i helskärm. Avsluta med Esc."),[loose(short_host(host))])}
+    let what=if host.is_empty() {say(w,"Sidan visas i helskärm").clone()} else {fill(say(w,"%1 visas i helskärm"),[loose(short_host(host))])}
+    let leave=say(w,"Avsluta med Esc.")
+    "$what\n$leave"
 }
 fn web_note(c:u64,view:u64) needs { Sys } {
     // The page may be gone by now. 1 is on its way to the whole screen, 2 is

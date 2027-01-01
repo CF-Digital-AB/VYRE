@@ -29,6 +29,11 @@ extern service Sys {
     fn to_disk(file:i32) -> i32 = "fsync";
     fn rename(from:u64,to:u64) -> i32 = "rename";
     fn unlink(path:u64) -> i32 = "unlink";
+    // For the thread that saves. It only uses memory that it has been given.
+    fn thread(mut thread:u64,how:u64,start:std.ffi.CFn<fn(u64) -> u64>,value:u64) -> i32 = "pthread_create";
+    fn join(thread:u64,result:u64) -> i32 = "pthread_join";
+    fn write_at(data:u64,size:u64,n:u64,f:u64) -> u64 = "fwrite";
+    @c_symbol("vyre_save") fn save_entry() -> std.ffi.CFn<fn(u64) -> u64>;
     fn access(path:u64,how:i32) -> i32 = "access";
     fn make_dir(path:u64,mode:u32) -> i32 = "mkdir";
     fn set_mode(path:u64,mode:u32) -> i32 = "chmod";

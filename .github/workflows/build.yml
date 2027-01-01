@@ -83,7 +83,7 @@ jobs:
           - part: pages
             suites: past:rensa past:sida past:sprak settings:sida
           - part: safety
-            suites: spoof pause guard:krasch guard:utifran past:flikar plugin plugin_add
+            suites: spoof pause guard:krasch guard:utifran guard:stang guard:disk past:flikar plugin plugin_add plugin_keep:val plugin_keep:byte plugin_keep:adress
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

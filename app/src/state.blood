@@ -41,6 +41,9 @@ struct Tab {
     long:bool=false       // it has been at an address too long to keep, so the engine is not asked
     before:Vec<str> =[]   // older addresses, from before the page was put away
     after:Vec<str> =[]
+    strange:str=""        // shows a page of an extension that is not its own yet
+    lured:bool=false      // and a web page can have led there
+    trusted:Vec<str> =[]  // the pages of extensions that are its own
     icon:u64=0
     blocked:u64=0
     opener:u64=0
@@ -100,9 +103,11 @@ struct Box {
 // The view in the box has a number of its own. Tabs start at 2.
 const BOX_ID: u64 = 1
 
-// A page that was finished after its tab had closed.
+struct Save { path:str, text:str, how:u64, tries:u64=0 }
+
+// A page without a tab, which is closed when it can be. See let_go.
 @derive(Copy)
-struct Orphan { controller:u64, at:u64 }
+struct Orphan { controller:u64, view:u64, tab:u64, at:u64, ready:bool=false }
 
 struct Browser {
     core:u64
@@ -120,6 +125,8 @@ struct Browser {
     engine_failed:bool=false
     engine:str=""         // its name and version, when it says so
     engine_note:str=""    // what the user should know about it
+    saves:Vec<Save> =[]   // files that wait to be written, the first one first
+    saving:u64=0          // the one that is being written. See save_soon.
     patterns:Vec<u64> =[]
     orphans:Vec<Orphan> =[]
     script:u64=0
@@ -261,6 +268,11 @@ fn catch_up_way(mut r:Trail,t:Tab) {
     r.urls.push(t.url.clone())
     r.at=r.at+1
 }
+// A web page can lead a tab to a page of an extension. VYRE must not open that
+// address by itself later, so such a page is not the tab's own.
+fn is_strange(t:Tab,url:str) -> bool {
+    is_plugin_page(url) && url!=t.url && url!=t.wanted && !t.trusted.contains(url) && !t.before.contains(url) && !t.after.contains(url)
+}
 // The whole way to a tab as one list, for saving and for putting it away.
 fn full_trail(t:Tab) -> Trail {
     let r=Trail {}
@@ -268,8 +280,12 @@ fn full_trail(t:Tab) -> Trail {
     r.at=r.urls.len()
     if t.seen.urls.is_empty() || t.life==.Away { r.urls.push(t.url.clone()) }
     else {
-        r.at=r.at+t.seen.at
-        for u in t.seen.urls { r.urls.push(u.clone()) }
+        for k in 0..t.seen.urls.len() {
+            let u=t.seen.urls[k].clone()
+            if k==t.seen.at { r.at=r.urls.len(); if is_strange(t,u) { u=t.url.clone() } }
+            else if is_strange(t,u) { continue }
+            r.urls.push(u)
+        }
         if t.long { catch_up_way(mut r,t) }
     }
     for u in t.after { r.urls.push(u.clone()) }

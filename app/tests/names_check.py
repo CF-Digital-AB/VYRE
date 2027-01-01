@@ -15,7 +15,10 @@ open(os.path.join(folder, 'installningar.txt'), 'w', encoding='utf-8').write(f'v
 v = Vyre(exe, folder, port=9471 if part == 'meny' else 0); vis = lambda: bool(u.IsWindowVisible(w.HANDLE(v.edit())))
 def name():
     n = ctypes.create_unicode_buffer(200); u.SendMessageW(w.HANDLE(v.edit()), 0x0d, 200, n); return n.value
-def saved(want): return until(lambda: any(l.split('\t')[-1] == want for l in open(os.path.join(folder, 'flikar.txt'), encoding='utf-8').read().split('\n') if l.startswith('mapp')), 5)
+def tabs_file():
+    try: return open(os.path.join(folder, 'flikar.txt'), encoding='utf-8').read().split('\n')
+    except OSError: return []    # den byts just nu
+def saved(want): return until(lambda: any(l.split('\t')[-1] == want for l in tabs_file() if l.startswith('mapp')), 5)
 def menu(row, wait):
     v.hit('mapp', 1, 'right', dx=20); p = until(v.popup, 2, .02); time.sleep(wait); lp = (6 + row * 36 + 18) << 16 | 100
     for m, k in ((0x200, 0), (0x201, 1), (0x202, 0)): u.PostMessageW(w.HANDLE(p), m, k, lp)
