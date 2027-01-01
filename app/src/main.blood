@@ -766,7 +766,8 @@ fn new_window(mut b:Browser,i:u64,args:u64) needs { Sys } {
         return
     }
     // Settings, history and the start page are for the user to open.
-    if scheme_of(url)=="vyre" { ask_refuse(c,args); return }
+    let scheme=scheme_of(url)
+    if scheme=="vyre" || scheme.ends_with("extension") { ask_refuse(c,args); return }
     if !asked && shielded(b,b.tabs[i].url) {
         ask_refuse(c,args)
         b.tabs[i].blocked=b.tabs[i].blocked+1

@@ -74,6 +74,7 @@ test "a question has the whole name of the site, and only the page that is shown
     let b=Browser { core:0, shield:Shield { rules:Map.new() }, words:Map.new() }
     for url in ["https://a.github.io/x","https://example.com/","vyre://start","about:blank"] {
         let t=new_tab(mut b,url)
+        t.shown=true
         b.tabs.push(t)
     }
     b.current=0

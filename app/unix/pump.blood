@@ -280,7 +280,7 @@ fn system_key(mut b:Browser,e:Event) -> bool needs { Sys } {
 // Who asks, for the question to the user, or "" when it can only have a no: the
 // page is not shown, or its address is not that of a site. The whole name of the
 // host, since the last part of it can belong to many.
-fn asking(b:Browser,i:u64) -> str { if i!=b.current || own_page(b.tabs[i].url) {""} else {host_of(b.tabs[i].url)} }
+fn asking(b:Browser,i:u64) -> str { if i!=b.current || !b.tabs[i].shown || own_page(b.tabs[i].url) {""} else {host_of(b.tabs[i].url)} }
 // Asks before a page may use the camera and the like, or save many files.
 fn on_permission(mut b:Browser,i:u64,e:Event) needs { Sys } {
     let c=b.core

@@ -364,5 +364,17 @@ class Packaging(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout.strip()), (code, "hej"))
 
 
+class Workflow(unittest.TestCase):
+    def test_only_the_statement_job_may_write(self):
+        text = (package.ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        for use in re.findall(r"uses: (\S+)", text):
+            self.assertRegex(use, r"^[\w-]+/[\w-]+@[0-9a-f]{40}$")
+        rest, attest = text.split("\n  attest:\n")
+        self.assertNotRegex(rest, r"(?m)^\s+[\w-]+: write$|write-all")
+        self.assertEqual(sorted(re.findall(r"([\w-]+): write", attest)), ["attestations", "id-token"])
+        self.assertNotIn("checkout", attest)
+        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", attest)
+
+
 if __name__ == "__main__":
     unittest.main()

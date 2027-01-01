@@ -1,6 +1,8 @@
 # Start VYRE on Linux
 
-VYRE uses GTK 3 and WebKitGTK 4.1 from your distribution. Ubuntu 24.04, Debian 13, Fedora 40 and later have versions that are new enough. The x64 program needs a processor with AVX2, which most have had since 2013 to 2015. Preview builds are unsigned. Compare the archive with its SHA-256 file.
+VYRE uses GTK 3 and WebKitGTK 4.1 from your distribution. Use a distribution that still gets security updates, for example Ubuntu 24.04, Debian 13 or a Fedora that is still supported. The x64 program needs a processor with AVX2, which most have had since 2013 to 2015.
+
+Preview builds are unsigned. Only use an archive from https://github.com/CF-Digital-AB/VYRE/releases. Compare what `sha256sum <file>` prints with the `.sha256` file on that page, and not with a number from another site. There are [more ways to check](https://github.com/CF-Digital-AB/VYRE/blob/main/SECURITY.md#check-a-download).
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-0 gstreamer1.0-plugins-good bubblewrap xdg-dbus-proxy    # Ubuntu and Debian
@@ -13,9 +15,15 @@ Extract the archive and run this in the folder:
 ./install.sh
 ```
 
-VYRE is placed in `~/.local/bin` and in the menu of your desktop, for you alone. The script asks before it turns on the sandbox in Ubuntu, which needs sudo, and before it makes VYRE your default browser. Run the script of a newer archive to update. `./install.sh --remove` removes VYRE and keeps your profile.
+VYRE is placed in `~/.local/bin` and in the menu of your desktop, for you alone. The script asks before it turns on the sandbox in Ubuntu, which needs sudo, and before it makes VYRE your default browser. `./install.sh --remove` removes VYRE and keeps your profile.
 
 You can also start `./vyre` in the folder without installing it.
+
+## Stay up to date
+
+WebKitGTK shows the web pages, and your distribution repairs it. Install the updates of your distribution and restart VYRE afterwards.
+
+VYRE does not update itself. Look for a newer version at https://github.com/CF-Digital-AB/VYRE/releases now and then, and run the script of the newer archive.
 
 ## Turn on the sandbox in Ubuntu
 
@@ -27,6 +35,8 @@ sudo apparmor_parser -r /etc/apparmor.d/vyre
 ```
 
 The profile fits a home folder directly under `/home`. If yours is somewhere else, or if `~/.local/bin` is a link, first change the path on the line that starts with `profile vyre` in `vyre.apparmor` to what `readlink -f ~/.local/bin/vyre` prints.
+
+The profile lets the file `~/.local/bin/vyre` make a sandbox, for every user of the computer. That file is yours, so another program that you run could put itself there and get the same right. This is a small risk compared with visiting web pages without a sandbox.
 
 If the sandbox does not work, VYRE still starts, and tells you so in the address bar each time. Do not visit sites you do not trust until it is on.
 
@@ -44,4 +54,4 @@ Extensions, and with them CF Auth Pass, work only on Windows. Videos that need D
 
 ## Local data
 
-History, favorites, settings and tab information can contain personal data. Never attach a profile to an issue. Use --profil with a new empty directory for tests.
+History, favorites, settings and tab information can contain personal data. Never attach a profile to an issue. Use --profil only for tests, with a new empty directory. VYRE then skips questions before it deletes data, and other programs that you run can give it orders. Do not use it for a second everyday profile.

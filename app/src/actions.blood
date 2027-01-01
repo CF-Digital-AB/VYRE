@@ -344,6 +344,7 @@ fn open_menu(mut b:Browser) needs { Sys } {
     let level=if b.settings.memory=="snål" {tr(b,"Snål")} else if b.settings.memory=="generös" {tr(b,"Generös")} else {tr(b,"Normal")}
     let theme=if b.settings.theme=="ljust" {tr(b,"Ljust")} else if b.settings.theme=="mörkt" {tr(b,"Mörkt")} else {tr(b,"Som systemet")}
     let l:Vec<Line> = []
+    if !b.engine_note.is_empty() { l.push(Line { icon:"\u{E7BA}", title:tr(b,b.engine_note), act:.Command(DO_SETUP) }) }
     l.push(Line { icon:"\u{E710}", title:tr(b,"Ny flik"), note:"Ctrl+T", act:.Command(DO_NEW) })
     l.push(Line { icon:"\u{E727}", title:tr(b,"Nytt privat fönster"), note:tr(b,"Ctrl+Skift+N"), act:.Command(DO_PRIVATE) })
     if !b.closed.is_empty() { l.push(Line { icon:"\u{E7A7}", title:tr(b,"Öppna stängd flik igen"), note:tr(b,"Ctrl+Skift+T"), act:.Command(DO_REOPEN) }) }
