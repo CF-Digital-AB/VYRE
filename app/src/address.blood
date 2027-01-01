@@ -81,7 +81,8 @@ fn authority(url:str) -> str {
 fn host_of(url:str) -> str {
     let a=authority(url)
     let b:[u8]=a
-    if b.len()>0 && b[0]==91 { return a }
+    // An address in brackets has colons of its own. What follows is the port.
+    if b.len()>0 && b[0]==91 { return cut(a,0,(a.find("]") ?? a.len()-1)+1) }
     for i in 0..b.len() { if b[i]==58 { return cut(a,0,i) } }
     a
 }

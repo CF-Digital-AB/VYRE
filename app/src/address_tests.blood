@@ -33,6 +33,10 @@ test "the host is found even when the address tries to hide it" {
     assert host_of("https://EXEMPEL.se:8443/a")=="exempel.se"
     assert host_of("https://a.se?x=https://b.se/")=="a.se"
     assert host_of("about:blank")==""
+    assert host_of("http://[::1]:8080/a")=="[::1]"
+    assert host_of("http://[::1]/")=="[::1]"
+    assert host_of("http://[::1")=="[::1"
+    assert authority("http://[::1]:8080/a")=="[::1]:8080"
 }
 test "a site is what one owner has" {
     assert site_of("ads.news.bbc.co.uk")=="bbc.co.uk" && site_of("www.svt.se")=="svt.se" && site_of("svt.se")=="svt.se"
