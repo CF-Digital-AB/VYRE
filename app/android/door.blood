@@ -27,7 +27,15 @@ pub fn door_open(env:u64,class:u64,folder:u64,locale:u64) -> u64 {
 pub fn vyre_open(env:u64,folder:u64,locale:u64) -> u64 {
     provide { std.Unsafe } { provide { Java, Sys } {
         let f=text_in(env,folder)
-        let core=core_open(kept_text("$f/installningar.txt",60000),kept_text("$f/telefon.txt",60000),kept_text("$f/favoriter.txt",2000000),kept_session(f),kept_text("$f/historik.txt",8000000),text_in(env,locale))
+        let core=core_open(Files {
+            settings:kept_text("$f/installningar.txt",60000),
+            phone:kept_text("$f/telefon.txt",60000),
+            marks:kept_text("$f/favoriter.txt",2000000),
+            session:kept_session("$f/flikar.txt"),
+            closed:kept_session("$f/stangda.txt"),
+            visits:log_end(kept_text("$f/historik.txt",16000000)),
+            grants:kept_text("$f/tillstand.txt",1000000),
+        },text_in(env,locale))
         match std.hot.try_box_new_shared<Core>(move core) { .Ok(h) => h, .Err(_) => 0 }
     } }
 }
@@ -86,12 +94,34 @@ pub fn vyre_write(env:u64,folder:u64,batch:u64) -> u64 {
 fn kept_text(path:str,cap:u64) -> str needs { Sys } { std.text.from_utf8_lossy(read_bytes(path,cap)) }
 // The tabs are saved without waiting for the disk, so the last version is
 // used if the new one is damaged.
-fn kept_session(folder:str) -> Session needs { Sys } {
-    for name in ["flikar.txt","flikar.txt.ny","flikar.txt.gammal"] {
-        let s=session_read(kept_text("$folder/$name",8000000))
-        if !s.tabs.is_empty() { return s }
+fn kept_session(path:str) -> Session needs { Sys } {
+    best_session([kept_text(path,8000000),kept_text("$path.ny",8000000),kept_text("$path.gammal",8000000)])
+}
+// The first one that is whole. If none is, the one with the most tabs: what is
+// left of a file that was cut short may be less than the version before it.
+fn best_session(texts:[str]) -> Session {
+    let best=Session {}
+    for t in texts {
+        let s=session_read(t)
+        if is_whole(t,s.tabs.len()) { return s }
+        if s.tabs.len()>best.tabs.len() { best=s }
     }
-    Session {}
+    best
+}
+// See session_whole. Tabs over the limit are written but not read.
+fn is_whole(text:str,tabs:u64) -> bool {
+    let at=text.find("\nslut\t") ?? text.len()
+    if at==text.len() || !text.ends_with("\n") { return false }
+    let n=field(field(cut(text,at+1,text.len()).lines(),0).split("\t"),1)
+    all_digits(n) && number(n)==tabs
+}
+// Only the newest part is read, from the start of a line.
+fn log_end(text:str) -> str {
+    let n=text.len()
+    if n<=LOG_BYTES*2 { return text.clone() }
+    let from=text.floor_char_boundary(n-LOG_BYTES)
+    let at=std.text.find_from(text,"\n",from) ?? n
+    if at==n {""} else {cut(text,at+1,n)}
 }
 struct Part { name:str, how:str, text:str }
 fn batch_parts(batch:str) -> Vec<Part> {
@@ -112,7 +142,7 @@ fn batch_write(folder:str,batch:str) -> bool needs { Sys } {
     let ok=true
     for p in batch_parts(batch) {
         let path="$folder/${p.name}"
-        if p.how=="add" { append_file(path,p.text) }
+        if p.how=="add" { if !put_bytes(path,p.text,"ab",false) { ok=false } }
         else if p.how=="quick" { if !write_quickly(path,p.text) { ok=false } }
         else if !write_file(path,p.text) { ok=false }
     }
@@ -152,9 +182,11 @@ fn guard_held(h:u64) -> Option<std.sync.Shared<Shield>> needs { Java } {
     }
     .None
 }
-@export("Java_se_cfdigital_vyre_Core_blocks")
-pub fn door_blocks(env:u64,class:u64,h:u64,url:u64,page:u64) -> u8 {
-    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.blocks(env,h,url,page); if trapped(env) || out==0 {0} else {1} } }
+// 0: may be fetched, 1: stopped, 2: there are no rules to ask. A trap becomes
+// an exception. Java must not take the last two for a yes, see Core.blocks.
+@export("Java_se_cfdigital_vyre_Core_asked")
+pub fn door_asked(env:u64,class:u64,h:u64,url:u64,page:u64) -> i32 {
+    provide { std.Unsafe } { provide { Java, Entries } { let out=Entries.blocks(env,h,url,page); if trapped(env) {2} else {out.to_i32()} } }
 }
 @export("vyre_blocks")
 pub fn vyre_blocks(env:u64,h:u64,url:u64,page:u64) -> u64 {
@@ -167,7 +199,7 @@ pub fn vyre_blocks(env:u64,h:u64,url:u64,page:u64) -> u64 {
                 std.sync.Shared.release<Shield>(move s)
                 if yes {1} else {0}
             },
-            .None => 0,
+            .None => 2,
         }
     } }
 }

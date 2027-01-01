@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>What a page can see</title>
+<div id="half" style="height:50vh;position:absolute;width:1px"></div>
+<pre id="out"></pre>
+<script>(async()=>{const d=navigator.userAgentData,h=d?await d.getHighEntropyValues(['platform','platformVersion','model','fullVersionList','architecture']):{}
+window.result={agent:navigator.userAgent,brands:d?d.brands.map(b=>b.brand+' '+b.version):[],mobile:d&&d.mobile,hints:h,width:innerWidth,tall:innerHeight,half:half.offsetHeight,dark:matchMedia('(prefers-color-scheme: dark)').matches,language:navigator.languages,
+bridge:Object.getOwnPropertyNames(window).filter(n=>/vyre|android|java/i.test(n)),door:typeof vyreDoor,share:!!navigator.share,notes:typeof Notification}
+out.textContent=JSON.stringify(result,null,1)})()</script>

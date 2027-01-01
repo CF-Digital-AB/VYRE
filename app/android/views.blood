@@ -9,8 +9,19 @@ fn core_view(c:Core,ask:str) -> str {
     if what=="tab" { return tab_view(c,if field(p,1)=="0" {c.current} else {number(field(p,1))}) }
     if what=="tabs" { return tabs_view(c,field(p,1)=="1",field(p,2)) }
     if what=="app" { return app_view(c) }
+    if what=="recent" { return recent_view(c,std.num.min(number(field(p,1)),50)) }
+    if what=="links" { return links_view(c,numbers(field(p,1))) }
     if what=="start" { return start_view(c) }
     if what=="hint" { return hint_view(c,field(p,1)) }
+    if what=="wrong" { return wrong_view(c,number(field(p,1))) }
+    if what=="setup" { return setup_view(c) }
+    if what=="paused" { let out=""; for s in c.settings.paused { put(mut out,["site",s.clone()]) }; return out }
+    if what=="past" { return past_view(c,field(p,1),std.num.min(std.num.max(number(field(p,2)),1),LOG_CAP)) }
+    if what=="spans" { return spans_view(c) }
+    if what=="marks" { let out=""; for i in 0..c.marks.len() { put_mark(mut out,c,i) }; return out }
+    if what=="may" { return may_view(c,lower(field(p,1))) }
+    if what=="allowed" { return allowed_view(c,number(field(p,1)),lower(field(p,2)),field(p,3)) }
+    if what=="guarded" { return flag(is_guarded(c,field(p,1))) }
     if what=="script" { return page_script(c.settings.shield,c.settings.paused) }
     if what=="say" {
         let parts:Vec<str> = []
@@ -27,48 +38,85 @@ fn put(mut out:str,parts:[str]) {
     out.push("\n")
 }
 
+// ------------------------------------------------------------- One tab
 // Everything about one tab: the toolbar, the menu and the sheet of the site.
-fn state_of(p:Page) -> str { if !p.failed.is_empty() {"wrong"} else if p.url==START {"start"} else if secure(p.url) {"safe"} else {"plain"} }
+// "safe" is only said about a page that WebView has on the screen. Until then
+// and for a window without an address it is "blank".
+fn state_of(p:Page) -> str {
+    if !p.failed.is_empty() { return "wrong" }
+    if p.url==START { return "start" }
+    if is_plain(p.url) { return "plain" }
+    if p.shown && secure(p.url) {"safe"} else {"blank"}
+}
+// A page that did not open is called what it was asked for, since the reason
+// stands in its place.
+fn shown_url(p:Page) -> str {
+    let url=if p.failed.is_empty() {p.url.clone()} else {aim_of(p)}
+    if may_open(url) && url!=START {url} else {""}
+}
 fn tab_view(c:Core,id:u64) -> str {
     let i=page_at(c,id)
     let out=""
     if i==c.pages.len() { return out }
     let p=c.pages[i]
-    let host=if p.url==START {""} else {host_of(p.url)}
-    let paused=c.settings.paused.contains(site_of(host))
+    let url=shown_url(p)
+    let host=host_of(url)
+    let going=if p.failed.is_empty() {host_of(p.wanted)} else {""}
+    let loaded:u64=0
+    for q in c.pages { if q.secret==p.secret && q.life!=.Away { loaded=loaded+1 } }
+    let n=c.closed.len()
+    let around=neighbours(c,i)
     put(mut out,["id","$id"])
     put(mut out,["state",state_of(p)])
-    put(mut out,["url",if p.url==START {""} else {p.url.clone()}])
+    put(mut out,["url",url.clone()])
     put(mut out,["host",bare(host)])
+    put(mut out,["going",if going==host {""} else {bare(going)}])
     put(mut out,["title",title_of(c,p)])
     put(mut out,["loading",flag(p.loading)])
     put(mut out,["private",flag(p.secret)])
-    put(mut out,["shield",if !c.settings.shield {"off"} else if paused {"paused"} else {"on"}])
+    put(mut out,["shield",if !c.settings.shield || c.unguarded {"off"} else if is_paused(c,url) {"paused"} else {"on"}])
     put(mut out,["blocked","${p.blocked}"])
     put(mut out,["count","${count_pages(c,p.secret)}"])
+    put(mut out,["loaded","$loaded"])
     put(mut out,["folder","${p.folder}"])
     put(mut out,["color",color_of(c,p.folder)])
     put(mut out,["back",back_level(c,i)])
     put(mut out,["forward",flag(p.life!=.Away && p.seen.at+1<p.seen.urls.len() || !p.after.is_empty())])
-    put(mut out,["marked",flag(is_marked(c,p.url))])
+    put(mut out,["marked",flag(!url.is_empty() && mark_at(c,url)<c.marks.len())])
     put(mut out,["muted",flag(p.muted)])
     put(mut out,["desktop",flag(p.desktop)])
+    put(mut out,["game",flag(c.gaming==id)])
     put(mut out,["keep",flag(p.keep)])
     put(mut out,["unsaved",flag(p.unsaved)])
     put(mut out,["engine",engine_name(c.settings.engine)])
+    put(mut out,["closed","${if n==0 {0} else {c.closed[n-1].closed.len()}}"])
+    put(mut out,["prev",around.0])
+    put(mut out,["next",around.1])
     out
 }
 fn bare(host:str) -> str { if host.starts_with("www.") {cut(host,4,host.len())} else {host.clone()} }
 fn title_of(c:Core,p:Page) -> str {
-    if p.url==START { say(c.words,"Ny flik") } else if p.title.is_empty() { bare(host_of(p.url)) } else { p.title.clone() }
+    let host=bare(host_of(shown_url(p)))
+    if !p.failed.is_empty() || p.title.is_empty() && !host.is_empty() { host } else if p.title.is_empty() || p.url==START { say(c.words,"Ny flik") } else { p.title.clone() }
 }
-fn is_marked(c:Core,url:str) -> bool { for m in c.marks { if m.url==url { return true } }; false }
 // The place of a folder's colour in the design, or nothing.
 fn color_of(c:Core,folder:u64) -> str {
-    for f in c.folders { if f.id==folder { return "${f.color}" } }
-    ""
+    let at=folder_at(c,folder)
+    if at<c.folders.len() {"${c.folders[at].color}"} else {""}
+}
+// The tabs that a swipe leads to. Those in folded folders are passed over.
+fn neighbours(c:Core,i:u64) -> (str,str) {
+    let prev=""
+    let next=""
+    for k in 0..c.pages.len() {
+        let q=c.pages[k]
+        if k==i || q.secret!=c.pages[i].secret || is_shut(c,q.folder) { continue }
+        if k<i { prev="${q.id}" } else { next="${q.id}"; break }
+    }
+    (prev,next)
 }
 
+// ------------------------------------------------------------- All tabs
 // The tabs in their order, the newest last. A folder's line stands before
 // its first tab. `find` leaves out what does not match.
 fn tabs_view(c:Core,secret:bool,find:str) -> str {
@@ -78,20 +126,25 @@ fn tabs_view(c:Core,secret:bool,find:str) -> str {
     let folder:u64=0
     for p in c.pages {
         if p.secret!=secret { continue }
-        if !low.is_empty() && !lower(p.title).contains(low) && !lower(p.url).contains(low) { continue }
+        if !low.is_empty() && !lower(title_of(c,p)).contains(low) && !lower(p.url).contains(low) && !lower(folder_name(c,p.folder)).contains(low) { continue }
         if p.folder!=folder {
             folder=p.folder
-            for f in c.folders { if f.id==folder {
-                let line:Vec<str> = ["folder","${f.id}",f.name.clone(),"${f.color}",flag(f.shut),"${inside(c,folder)}"]
-                for q in c.pages { if q.folder==folder && line.len()<11 { line.push(bare(host_of(q.url))) } }
+            let at=folder_at(c,folder)
+            if at<c.folders.len() {
+                let f=c.folders[at]
+                let n:u64=0
+                let hosts:Vec<str> = []
+                for q in c.pages { if q.folder==folder { n=n+1; if hosts.len()<5 { hosts.push(bare(host_of(shown_url(q)))) } } }
+                let line:Vec<str> = ["folder","${f.id}",f.name.clone(),"${f.color}",flag(f.shut),"$n"]
+                for h in hosts { line.push(h.clone()) }
                 put(mut out,line)
-            } }
+            }
         }
         put(mut out,tab_row(c,p))
     }
     out
 }
-fn inside(c:Core,folder:u64) -> u64 { let n:u64=0; for p in c.pages { if p.folder==folder { n=n+1 } }; n }
+fn folder_name(c:Core,folder:u64) -> str { let at=folder_at(c,folder); if at<c.folders.len() {c.folders[at].name.clone()} else {""} }
 fn tab_row(c:Core,p:Page) -> Vec<str> {
     let marks=""
     if p.id==c.current { marks.push("c") }
@@ -102,13 +155,40 @@ fn tab_row(c:Core,p:Page) -> Vec<str> {
     if p.unsaved { marks.push("u") }
     if !p.failed.is_empty() { marks.push("e") }
     if p.keep { marks.push("k") }
-    ["tab","${p.id}",title_of(c,p),if p.url==START {""} else {bare(host_of(p.url))},"${p.folder}",marks]
+    ["tab","${p.id}",title_of(c,p),bare(host_of(shown_url(p))),"${p.folder}",marks]
+}
+// The last used first. Private tabs are only found from a private one.
+fn recent_view(c:Core,most:u64) -> str {
+    let out=""
+    let secret=page_is_secret(c,c.current)
+    let taken:Vec<u64> = [c.current]
+    while taken.len()<=most {
+        let best=c.pages.len()
+        for k in 0..c.pages.len() {
+            let q=c.pages[k]
+            if q.secret!=secret || holds(taken,q.id) { continue }
+            if best==c.pages.len() || q.fronted>c.pages[best].fronted || q.fronted==c.pages[best].fronted && q.used>c.pages[best].used { best=k }
+        }
+        if best==c.pages.len() { break }
+        taken.push(c.pages[best].id)
+        put(mut out,tab_row(c,c.pages[best]))
+    }
+    out
+}
+fn links_view(c:Core,ids:[u64]) -> str {
+    let out=""
+    for p in c.pages {
+        let url=shown_url(p)
+        if holds(ids,p.id) && !url.is_empty() { put(mut out,[url]) }
+    }
+    out.trim().clone()
 }
 
 fn app_view(c:Core) -> str {
     let out=""
     put(mut out,["theme",c.settings.theme.clone()])
     put(mut out,["language",c.language.clone()])
+    put(mut out,["choice",c.settings.language.clone()])
     put(mut out,["left",flag(c.phone.left)])
     put(mut out,["slim",flag(c.phone.slim)])
     put(mut out,["size","${c.phone.size}"])
@@ -117,21 +197,72 @@ fn app_view(c:Core) -> str {
     put(mut out,["shield",flag(c.settings.shield)])
     out
 }
+
+// ------------------------------------------------------------- Start page
+fn put_mark(mut out:str,c:Core,i:u64) {
+    let m=c.marks[i]
+    let host=bare(host_of(m.url))
+    put(mut out,["mark","$i",if m.title.is_empty() {host.clone()} else {m.title.clone()},host,m.url.clone()])
+}
 fn start_view(c:Core) -> str {
     let out=""
     put(mut out,["clock",flag(c.settings.clock)])
-    if c.settings.marks { for i in 0..c.marks.len() { put(mut out,["mark","$i",c.marks[i].title.clone(),bare(host_of(c.marks[i].url)),c.marks[i].url.clone()]) } }
+    if c.settings.clock { put(mut out,["date",date_text(c)]) }
+    let card=card_of(c)
+    if !card.is_empty() && !page_is_secret(c,c.current) { put(mut out,["card",card]) }
+    put(mut out,["marks",flag(c.settings.marks)])
+    if c.settings.marks { for i in 0..c.marks.len() { put_mark(mut out,c,i) } }
     out
 }
+// The question about the thumb stays until it has an answer. The one about the
+// default browser comes back once, after a week and twenty pages.
+fn card_of(c:Core) -> str {
+    let p=c.phone
+    if !p.chosen { return "thumb" }
+    if c.usual || !c.may_be_usual { return "" }
+    if p.asked==0 && p.pages>0 || p.asked==1 && p.pages>=20 && c.clock>=p.asked_at+604800 {"role"} else {""}
+}
 
+// ------------------------------------------------------------- Suggestions
 // What a text in the field can lead to, the best first. The first line is
 // always what Go does.
+const HINTS: u64 = 8
+struct Found { points:u64, row:Vec<str> }
 fn hint_view(c:Core,text:str) -> str {
     let out=""
-    let url=phone_address(text,c.settings.engine)
+    let engine=c.settings.engine.clone()
+    let url=phone_address(text,engine)
     if url.is_empty() { return out }
-    let search=resolve(text,c.settings.engine)==search_url(c.settings.engine,text.trim()) || !is_web(resolve(text,c.settings.engine))
-    if search { put(mut out,["search",text.trim(),fill(say(c.words,"Sök med %1"),[engine_name(c.settings.engine)]),url,"0",""]) }
-    else { put(mut out,["open",display(url),say(c.words,"Öppna adressen"),url,"0",""]) }
+    if is_search(text,engine) { put(mut out,["search",short_text(text),fill(say(c.words,"Sök med %1"),[engine_name(engine)]),url,"0",""]) }
+    else { put(mut out,["open",display(url),say(c.words,"Öppna adressen"),url.clone(),"0",""]) }
+    let words=words_of(short_text(text))
+    let secret=page_is_secret(c,c.current)
+    let seen:Set<str> = Set.new()
+    let rows:u64=1
+    for p in c.pages {
+        let at=shown_url(p)
+        if rows>3 || p.id==c.current || p.secret!=secret || at.is_empty() || score(words,at,"${title_of(c,p)} ${folder_name(c,p.folder)}")==0 { continue }
+        if !seen.insert(at.clone()) { continue }
+        put(mut out,["tab",title_of(c,p),bare(host_of(at)),at,"${p.id}","${p.folder}"])
+        rows=rows+1
+    }
+    let best:Vec<Found> = []
+    for m in c.marks {
+        let n=score(words,m.url,m.title)
+        if n>0 && seen.insert(m.url.clone()) { rank_hint(mut best,n+30,"mark",m.title,m.url) }
+    }
+    for v in c.visits {
+        let n=score(words,v.url,v.title)
+        // Only one that gets a place has to be looked for among the others.
+        if n>0 && (best.len()<HINTS || best[best.len()-1].points<n) && !seen.contains(v.url) { rank_hint(mut best,n,"visit",v.title,v.url) }
+    }
+    for f in best { if rows<HINTS { put(mut out,f.row); rows=rows+1 } }
     out
+}
+fn rank_hint(mut best:Vec<Found>,points:u64,kind:str,title:str,url:str) {
+    let at=best.len()
+    while at>0 && best[at-1].points<points { at=at-1 }
+    if at>=HINTS { return }
+    let _=best.insert(at,Found { points, row:[kind.clone(),if title.is_empty() {display(url)} else {title.clone()},bare(host_of(url)),url.clone(),"0",""] }) ?? ()
+    if best.len()>HINTS { best.truncate(HINTS) }
 }

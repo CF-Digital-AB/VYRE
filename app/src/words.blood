@@ -481,7 +481,25 @@ Varna för farliga webbplatser|Warn about dangerous sites|警告危险网站|Per
 Google Play-tjänster kontrollerar adresserna|Google Play services checks the addresses|由 Google Play 服务检查网址|Layanan Google Play memeriksa alamat
 Vill du radera alla kakor, inloggningar och cachen? Du loggas ut överallt. Det går inte att ångra.|Delete all cookies, sign-ins and the cache? You will be signed out everywhere. This can't be undone.|要删除所有 Cookie、登录状态和缓存吗？您将在所有网站退出登录。此操作无法撤销。|Hapus semua cookie, login, dan cache? Anda akan keluar dari semua situs. Tindakan ini tidak dapat dibatalkan.
 Version %1|Version %1|版本 %1|Versi %1
-Sök i VYRE|Search in VYRE|在 VYRE 中搜索|Cari di VYRE"#
+Sök i VYRE|Search in VYRE|在 VYRE 中搜索|Cari di VYRE
+Ta en bild|Take a photo|拍照|Ambil foto
+Spela in en film|Record a video|录制视频|Rekam video
+Välj filer|Choose files|选择文件|Pilih file
+Sidan svarar inte|The page isn't responding|网页没有响应|Halaman tidak merespons
+Vänta|Wait|等待|Tunggu
+%1 kunde inte laddas ned|%1 could not be downloaded|无法下载 %1|%1 tidak dapat diunduh
+VYRE kan ha högst %1 flikar öppna|VYRE can have at most %1 tabs open|VYRE 最多可以打开 %1 个标签页|VYRE dapat membuka paling banyak %1 tab
+Fliken togs ut ur mappen|Tab taken out of the folder|标签页已移出文件夹|Tab dikeluarkan dari folder
+%1 flikar togs ut ur mappar|%1 tabs taken out of folders|已将 %1 个标签页移出文件夹|%1 tab dikeluarkan dari folder
+Det som %1 hade sparat är raderat|What %1 had saved has been deleted|%1 保存的内容已删除|Yang disimpan %1 telah dihapus
+VYRE kunde inte läsa dina flikar och öppnades utan dem|VYRE could not read your tabs and opened without them|VYRE 无法读取你的标签页，已在没有它们的情况下打开|VYRE tidak dapat membaca tab Anda dan dibuka tanpanya
+Sidan laddas|The page is loading|正在加载页面|Halaman sedang dimuat
+Innehållet är inbäddat på %1.|It is embedded on %1.|该内容嵌入在 %1 中。|Kontennya disematkan di %1.
+%1 visas i helskärm|%1 is in full screen|%1 正在全屏显示|%1 ditampilkan layar penuh
+Sidan visas i helskärm|The page is in full screen|网页正在全屏显示|Halaman ditampilkan layar penuh
+Gå tillbaka för att avsluta.|Go back to leave.|返回即可退出。|Kembali untuk keluar.
+Tar bort 1 besök|Removes 1 visit|将删除 1 次访问|Menghapus 1 kunjungan
+Mapp, 1 flik|Folder, 1 tab|文件夹，1 个标签页|Folder, 1 tab"#
 
 fn languages() -> Vec<str> { ["sv","en","zh","id"] }
 // What the user sees in the list, in the language itself.

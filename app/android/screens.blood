@@ -1,0 +1,118 @@
+namespace vyre
+
+// What stands in the place of a page that did not open, and the settings.
+
+// The command of a button is the rest of its line. The main one stands last.
+fn wrong_view(c:Core,id:u64) -> str {
+    let out=""
+    let i=page_at(c,id)
+    if i==c.pages.len() || c.pages[i].failed.is_empty() { return out }
+    let p=c.pages[i]
+    let why=p.failed.clone()
+    let url=aim_of(p)
+    let host=bare(host_of(url))
+    let w=c.words
+    let title=if why=="offline" {say(w,"Du är offline")}
+        else if why=="host" {fill(say(w,"Hittar inte %1"),[host.clone()])}
+        else if why=="silent" {fill(say(w,"%1 svarar inte"),[host.clone()])}
+        else if why=="cert" {fill(say(w,"Anslutningen till %1 är inte säker"),[host.clone()])}
+        else if why=="plain" {fill(say(w,"%1 har ingen säker anslutning"),[host.clone()])}
+        else if why=="danger" {fill(say(w,"%1 är rapporterad som farlig"),[host.clone()])}
+        else if why=="crash" {say(w,"Sidan stannade")}
+        else {say(w,"Sidan kunde inte öppnas")}
+    let text=if why=="offline" {fill(say(w,"VYRE öppnar %1 av sig självt när anslutningen är tillbaka."),[host.clone()])}
+        else if why=="host" {say(w,"Kontrollera stavningen, eller sök efter den.")}
+        else if why=="silent" {say(w,"Webbplatsen kan vara nere eller upptagen. Försök igen om en stund.")}
+        else if why=="cert" {say(w,"Någon kan försöka läsa eller ändra det du skickar. VYRE öppnade inte sidan.")}
+        else if why=="plain" {say(w,"Andra på nätverket kan läsa det du skickar dit.")}
+        else if why=="danger" {say(w,"Google Safe Browsing varnar för webbplatsen. VYRE öppnade inte sidan.")}
+        else if why=="crash" {say(w,"Den tog för mycket minne eller kraschade. Dina andra flikar finns kvar.")}
+        else {""}
+    put(mut out,["icon",if why=="offline" {"offline"} else if why=="host" {"search"} else {"warn"}])
+    put(mut out,["title",title])
+    put(mut out,["text",text])
+    put(mut out,["code",if why=="other" {p.code.clone()} else {""}])
+    if why=="host" {
+        put(mut out,["button",say(w,"Försök igen"),"0","reload","$id"])
+        put(mut out,["button",fill(say(w,"Sök med %1"),[engine_name(c.settings.engine)]),"1","go","$id",search_url(c.settings.engine,host)])
+    }
+    else if why=="cert" || why=="plain" || why=="danger" {
+        if why=="plain" { put(mut out,["button",say(w,"Fortsätt ändå"),"0","plain","$id"]) }
+        // With nothing to go back to the tab becomes an empty one. VYRE must
+        // not go away when somebody has just been warned.
+        if back_level(c,i)=="root" { put(mut out,["button",say(w,"Gå tillbaka"),"1","go","$id",START]) }
+        else { put(mut out,["button",say(w,"Gå tillbaka"),"1","back","$id"]) }
+    }
+    else { put(mut out,["button",if why=="crash" {say(w,"Öppna igen")} else {say(w,"Försök igen")},"1","reload","$id"]) }
+    out
+}
+
+// ------------------------------------------------------------- Settings
+fn put_choice(mut out:str,key:str,title:str,now:str,note:str,choices:[Choice],notes:[str]) {
+    let chosen=""
+    for i in 0..choices.len() {
+        if choices[i].value!=now { continue }
+        let more=field(notes,i)
+        chosen=if more.is_empty() {choices[i].title.clone()} else {"${choices[i].title} · $more"}
+    }
+    put(mut out,["choice",key.clone(),title.clone(),chosen,note.clone()])
+    for i in 0..choices.len() { put(mut out,["option",key.clone(),choices[i].value.clone(),choices[i].title.clone(),flag(choices[i].value==now),field(notes,i)]) }
+}
+fn put_switch(mut out:str,key:str,title:str,note:str,on:bool) { put(mut out,["switch",key.clone(),title.clone(),note.clone(),flag(on)]) }
+fn page_sizes() -> Vec<u64> { [80,90,100,110,125,150,175,200] }
+
+fn setup_view(c:Core) -> str {
+    let out=""
+    let w=c.words
+    let s=c.settings
+    put(mut out,["head",say(w,"Allmänt")])
+    let found:Vec<Choice> = []
+    let sites:Vec<str> = []
+    for e in engines() {
+        found.push(Choice { title:engine_name(e), value:e.clone() })
+        sites.push(if e==engines()[0] {fill(say(w,"%1 · Standard"),[engine_site(e)])} else {engine_site(e)})
+    }
+    // The site is a note under each choice, not a part of what is chosen.
+    put(mut out,["choice","sök",say(w,"Sökmotor"),engine_name(s.engine),""])
+    for i in 0..found.len() { put(mut out,["option","sök",found[i].value.clone(),found[i].title.clone(),flag(found[i].value==s.engine),sites[i].clone()]) }
+    if c.usual || c.may_be_usual { put(mut out,["open","role",say(w,"Standardwebbläsare"),if c.usual {say(w,"Länkar från andra appar öppnas här")} else {say(w,"En annan webbläsare öppnar länkar")}]) }
+    put_choice(mut out,"tumme",say(w,"Din tumme"),if c.phone.left {"vänster"} else {"höger"},"",[Choice { title:say(w,"Vänster"), value:"vänster" },Choice { title:say(w,"Höger"), value:"höger" }],[])
+    let spoken:Vec<Choice> = [Choice { title:say(w,"Som systemet"), value:"auto" }]
+    for l in language_choices() { spoken.push(l.clone()) }
+    put_choice(mut out,"språk",say(w,"Språk"),s.language,say(w,"Webbsidor byter språk nästa gång VYRE startar"),spoken,[])
+
+    put(mut out,["head",say(w,"Utseende")])
+    put_choice(mut out,"tema",say(w,"Tema"),s.theme,"",[Choice { title:say(w,"Som systemet"), value:"auto" },Choice { title:say(w,"Ljust"), value:"ljust" },Choice { title:say(w,"Mörkt"), value:"mörkt" }],[])
+    let sizes:Vec<Choice> = []
+    for n in page_sizes() { sizes.push(Choice { title:fill(say(w,"%1 % av Androids textstorlek"),["$n"]), value:"$n" }) }
+    put_choice(mut out,"textstorlek",say(w,"Textstorlek på sidor"),"${c.phone.size}","",sizes,[])
+    put_switch(mut out,"mörkasidor",say(w,"Gör ljusa sidor mörka"),say(w,"Bara sidor som saknar eget mörkt utseende"),c.phone.darken)
+    put_switch(mut out,"fastrad",say(w,"Behåll verktygsfältet i full storlek"),"",!c.phone.slim)
+    put_switch(mut out,"klocka",say(w,"Klocka och datum på startsidan"),"",s.clock)
+    put_switch(mut out,"favoriter",say(w,"Favoriter på startsidan"),"",s.marks)
+
+    put(mut out,["head",say(w,"Flikar och minne")])
+    let levels:Vec<Choice> = []
+    let most:Vec<str> = []
+    for m in memory_levels() {
+        levels.push(Choice { title:if m=="snål" {say(w,"Snål")} else if m=="generös" {say(w,"Generös")} else {say(w,"Normal")}, value:m.clone() })
+        most.push(fill(say(w,"Högst %1"),["${awake_limit(m)}"]))
+    }
+    put_choice(mut out,"minne",say(w,"Laddade flikar"),s.memory,say(w,"Övriga flikar laddas när du öppnar dem"),levels,most)
+    put_switch(mut out,"återställ",say(w,"Öppna förra fönstrets flikar vid start"),"",s.restore)
+
+    put(mut out,["head",say(w,"Integritet")])
+    put_switch(mut out,"shield","Shield",if c.unguarded {say(w,"Shield gick inte att starta. Annonser och spårare stoppas inte.")} else {say(w,"Stoppar reklam och spårning")},s.shield)
+    let n=s.paused.len()
+    put(mut out,["open","paused",say(w,"Webbplatser där Shield är pausad"),if n==0 {say(w,"Inga webbplatser här än")} else {"$n"}])
+    put_switch(mut out,"varna",say(w,"Varna för farliga webbplatser"),say(w,"Google Play-tjänster kontrollerar adresserna"),c.phone.warn)
+    put(mut out,["open","past",say(w,"Historik"),say(w,"Se besökta sidor och rensa per tid")])
+    put(mut out,["open","wipe",say(w,"Kakor, inloggningar och cache"),say(w,"Du loggas ut överallt")])
+
+    put(mut out,["head",say(w,"Om")])
+    put(mut out,["open","version",fill(say(w,"Version %1"),[VERSION]),""])
+    put(mut out,["open","engine",fill(say(w,"Sidorna ritas av %1"),[if c.engine.is_empty() {"Android System WebView"} else {c.engine.clone()}]),""])
+    put(mut out,["open","releases",say(w,"Leta efter en ny version"),""])
+    put(mut out,["open","licences",say(w,"Källkod och licenser"),""])
+    out
+}

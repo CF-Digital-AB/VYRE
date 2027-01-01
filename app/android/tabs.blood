@@ -1,0 +1,521 @@
+namespace vyre
+
+// The order of the tabs: opening, closing, folders, favourites, and taking
+// back what was done. All tabs are in one list, the private ones too, and the
+// tabs of a folder always lie next to each other.
+
+// How everything lay before something that can be taken back.
+struct Batch {
+    closed:Vec<Page>=[]
+    order:Vec<u64>=[]     // the numbers of all tabs
+    inside:Vec<u64>=[]    // and the folder of each
+    folders:Vec<Folder>=[]
+    marks:Vec<Mark>=[]
+    current:u64=0
+    at:u64=0              // in milliseconds
+}
+@derive(Copy, Eq)
+enum Offer { Nothing, Tabs, Places, Marks }
+// Told: with a message. Silent: it can be opened again, but nobody is told.
+// Unused: it never had a page, so there is nothing to remember.
+@derive(Copy, Eq)
+enum Manner { Told, Silent, Unused }
+
+const BATCHES: u64 = 10
+
+fn laid(c:Core) -> Batch {
+    let b=Batch { folders:c.folders.clone(), current:c.current, at:c.now }
+    for p in c.pages { b.order.push(p.id); b.inside.push(p.folder) }
+    b
+}
+fn count_pages(c:Core,secret:bool) -> u64 {
+    let n:u64=0
+    for p in c.pages { if p.secret==secret { n=n+1 } }
+    n
+}
+fn folder_at(c:Core,id:u64) -> u64 {
+    for i in 0..c.folders.len() { if c.folders[i].id==id { return i } }
+    c.folders.len()
+}
+fn is_shut(c:Core,folder:u64) -> bool { let at=folder_at(c,folder); at<c.folders.len() && c.folders[at].shut }
+fn place_in(list:[u64],n:u64) -> u64 {
+    for i in 0..list.len() { if list[i]==n { return i } }
+    list.len()
+}
+
+// Puts the tabs in the order of the numbers.
+fn arrange(mut c:Core,order:[u64]) {
+    for to in 0..order.len() {
+        let from=page_at(c,order[to])
+        if from==to || from>=c.pages.len() { continue }
+        let p=c.pages.remove(from) ?? Page { id:0, url:"" }
+        let _=c.pages.insert(to,p) ?? ()
+    }
+}
+// After every change: folders in one piece, and none that is empty.
+fn settle(mut c:Core) {
+    let inside:Vec<u64> = []
+    for i in 0..c.pages.len() {
+        if c.pages[i].folder!=0 && (c.pages[i].secret || folder_at(c,c.pages[i].folder)==c.folders.len()) { c.pages[i].folder=0 }
+        inside.push(c.pages[i].folder)
+    }
+    let order:Vec<u64> = []
+    for i in regroup(inside) { order.push(c.pages[i].id) }
+    arrange(mut c,order)
+    let kept:Vec<Folder> = []
+    for f in c.folders { if holds(inside,f.id) { kept.push(f.clone()) } }
+    c.folders=kept
+    unsaved(mut c,"flikar")
+    for what in ["tabs","bar"] { draw(mut c,what) }
+}
+
+// ------------------------------------------------------------- Opening
+// A private tab never falls back to the ordinary cookies.
+fn has_room(mut c:Core,secret:bool) -> bool {
+    if secret && !c.can_hide { remark(mut c,say(c.words,"Privata flikar behöver en nyare Android System WebView"),[]); return false }
+    // More would be lost when the tabs are read again.
+    if count_pages(c,secret)>=TAB_CAP { remark(mut c,fill(say(c.words,"VYRE kan ha högst %1 flikar öppna"),["$TAB_CAP"]),[]); return false }
+    true
+}
+// A link opens next to its page and in the same folder. Several links opened
+// in a row stay in the order they were opened.
+fn add_page(mut c:Core,move page:Page,front:bool) {
+    let id=page.id
+    let at=c.pages.len()
+    let from=page_at(c,page.opener)
+    if page.opener!=0 && from<c.pages.len() && c.pages[from].secret==page.secret {
+        page.folder=c.pages[from].folder
+        at=from+1
+        while at<c.pages.len() && c.pages[at].opener==page.opener && c.pages[at].folder==page.folder { at=at+1 }
+    }
+    else if page.folder!=0 {
+        for i in 0..c.pages.len() { if c.pages[i].folder==page.folder { at=i+1 } }
+    }
+    let _=c.pages.insert(at,page) ?? ()
+    if front { c.current=id }
+    unsaved(mut c,"flikar")
+    for what in ["tabs","bar"] { draw(mut c,what) }
+}
+// A tab for an address: from a link, another app, or a list.
+fn open_text(mut c:Core,text:str,how:str,from:u64) {
+    let engine=c.settings.engine.clone()
+    let url=phone_address(if how=="shared" {shared_address(text)} else {text.clone()},engine)
+    if !is_web(url) { return }
+    let k=page_at(c,from)
+    let secret=how=="private" || k<c.pages.len() && c.pages[k].secret && how!="outside" && how!="shared"
+    if !has_room(mut c,secret) { return }
+    let page=new_page(mut c,url,secret)
+    let id=page.id
+    page.opened=true
+    page.outside=how=="outside" || how=="shared"
+    if k<c.pages.len() && !page.outside { page.opener=from }
+    let front=how!="behind" && how!="private"
+    if !page.outside { settled_thumb(mut c) }
+    add_page(mut c,move page,front)
+    if !front { remark(mut c,if how=="private" {say(c.words,"Öppnad i en privat flik")} else {say(c.words,"Öppnad i en ny flik")},[say(c.words,"Visa"),"show","$id"]) }
+}
+// The page that asked puts something in the window, so it is empty until
+// WebView says otherwise. An address that was asked for says nothing.
+fn new_window(mut c:Core,from:u64) {
+    let secret=c.pages[from].secret
+    if c.pages[from].life==.Away || !has_room(mut c,secret) { return }
+    let opener=c.pages[from].id
+    let page=new_page(mut c,EMPTY,secret)
+    let id=page.id
+    page.opened=true
+    page.opener=opener
+    add_page(mut c,move page,true)
+    let i=page_at(c,id)
+    if i<c.pages.len() { make_page(mut c,i,opener) }
+}
+fn duplicate(mut c:Core,i:u64) {
+    if !has_room(mut c,c.pages[i].secret) { return }
+    let k=kept_of(c.pages[i])
+    let fresh=page_from(mut c,k)
+    fresh.secret=c.pages[i].secret
+    fresh.desktop=c.pages[i].desktop
+    fresh.keep=false
+    fresh.used=c.clock
+    fresh.opener=c.pages[i].id
+    add_page(mut c,move fresh,!c.listing)
+}
+
+// ------------------------------------------------------------- Closing
+// A tab that never showed anything, or a window that nothing came to.
+fn is_unused(c:Core,i:u64) -> bool {
+    let p=c.pages[i]
+    p.url==START && p.before.is_empty() && p.after.is_empty() || p.opened && !p.shown || p.url==EMPTY && p.wanted.is_empty()
+}
+fn is_bare(p:Page) -> bool { p.url==START && p.before.is_empty() && p.after.is_empty() }
+
+// One operation however many they are: the tab that comes in their place is
+// chosen once, and one Undo brings all of them back.
+fn close_pages(mut c:Core,ids:[u64],manner:Manner) {
+    let before=laid(c)
+    let going:Vec<u64> = []
+    for p in c.pages { if holds(ids,p.id) { going.push(p.id) } }
+    if going.is_empty() { return }
+    let next=next_page(c,going,manner)
+    let secrets=count_pages(c,true)
+    let closed:Vec<Page> = []
+    for id in going {
+        let i=page_at(c,id)
+        put_away(mut c,i)
+        let p=c.pages.remove(i) ?? Page { id:0, url:"" }
+        if !p.secret && manner!=.Unused { closed.push(p) }
+    }
+    if count_pages(c,false)==0 {
+        let page=new_page(mut c,START,false)
+        page.filler=true
+        if next==0 { next=page.id }
+        c.pages.push(page)
+    }
+    c.current=next
+    settle(mut c)
+    // An empty tab alone is nothing to bring back.
+    if closed.len()==1 && is_bare(closed[0]) && !still_told(c) { closed=[] }
+    if !closed.is_empty() { remember_closed(mut c,move before,move closed,manner==.Told) }
+    if secrets>0 && count_pages(c,true)==0 {
+        tell(mut c,["clean"])
+        if manner!=.Unused { remark(mut c,say(c.words,"De privata flikarna är stängda"),[]) }
+    }
+}
+// The message about the last closing is still seen: longer if it was about many.
+fn still_told(c:Core) -> bool {
+    let n=c.closed.len()
+    c.offer==.Tabs && n>0 && c.now<=c.closed[n-1].at+(if c.closed[n-1].closed.len()>1 {10000} else {5000})
+}
+// Tabs that are closed in that time belong to the same batch.
+fn remember_closed(mut c:Core,move before:Batch,move closed:Vec<Page>,told:bool) {
+    if still_told(c) {
+        let last=c.closed.pop() ?? Batch {}
+        let old:Vec<u64> = []
+        for p in last.closed { old.push(p.id) }
+        before.order=woven(before.order,last.order,old)
+        for f in last.folders { let there=false; for g in before.folders { if g.id==f.id { there=true } }; if !there { before.folders.push(f.clone()) } }
+        if holds(old,last.current) { before.current=last.current }
+        for p in closed { last.closed.push(p.clone()) }
+        before.closed=last.closed.clone()
+    }
+    else { before.closed=closed }
+    let many=before.closed.len()
+    c.closed.push(before)
+    let all:u64=0
+    for b in c.closed { all=all+b.closed.len() }
+    while c.closed.len()>BATCHES || all>TAB_CAP && c.closed.len()>1 { all=all-c.closed[0].closed.len(); let _=c.closed.remove(0) ?? Batch {} }
+    c.offer=.Tabs
+    unsaved(mut c,"stangda")
+    if !told { return }
+    remark(mut c,if many==1 {say(c.words,"Fliken är stängd")} else {fill(say(c.words,"%1 flikar är stängda"),["$many"])},[say(c.words,"Ångra"),"undo"])
+}
+// Which tab to show when these are gone. 0 means that there is none left.
+fn next_page(c:Core,going:[u64],manner:Manner) -> u64 {
+    if !holds(going,c.current) && page_at(c,c.current)<c.pages.len() { return c.current }
+    let i=page_at(c,c.current)
+    if i==c.pages.len() { return latest_page(c,going,false) }
+    let p=c.pages[i]
+    let o=page_at(c,p.opener)
+    if o<c.pages.len() && !holds(going,p.opener) && (c.pages[o].secret==p.secret || !c.listing) { return p.opener }
+    if manner!=.Told { let id=latest_page(c,going,true); if id!=0 { return id } }
+    // The one that slides into its place, and not out of a folded folder.
+    for folded in [false,true] {
+        let best:u64=0
+        for k in 0..c.pages.len() {
+            let q=c.pages[k]
+            if q.secret!=p.secret || holds(going,q.id) || !folded && is_shut(c,q.folder) { continue }
+            best=q.id
+            if k>i { break }
+        }
+        if best!=0 { return best }
+    }
+    latest_page(c,going,false)
+}
+// The one that was last in front.
+fn latest_page(c:Core,going:[u64],any:bool) -> u64 {
+    let best=c.pages.len()
+    for k in 0..c.pages.len() {
+        let q=c.pages[k]
+        if q.secret && !any || holds(going,q.id) { continue }
+        if best==c.pages.len() || q.fronted>c.pages[best].fronted || q.fronted==c.pages[best].fronted && q.used>=c.pages[best].used { best=k }
+    }
+    if best<c.pages.len() {c.pages[best].id} else {0}
+}
+
+// ------------------------------------------------------------- Taking back
+// Puts those of `back` that are missing into the list, each after the one it
+// stood after in the old order. Those that nobody knows come last.
+fn woven(now:[u64],old:[u64],back:[u64]) -> Vec<u64> {
+    let out:Vec<u64> = []
+    for n in now { out.push(n) }
+    for k in 0..old.len() {
+        if !holds(back,old[k]) || holds(out,old[k]) { continue }
+        let at:u64=0
+        let j=k
+        while j>0 {
+            j=j-1
+            let there=place_in(out,old[j])
+            if there<out.len() { at=there+1; break }
+        }
+        let _=out.insert(at,old[k]) ?? ()
+    }
+    for n in back { if !holds(out,n) { out.push(n) } }
+    out
+}
+fn order_of(c:Core) -> Vec<u64> { let out:Vec<u64> = []; for p in c.pages { out.push(p.id) }; out }
+
+fn take_back(mut c:Core) {
+    let offer=c.offer
+    if offer==.Tabs { open_again(mut c,false); return }
+    c.offer=.Nothing
+    let b=std.mem.replace(mut c.undo,Batch {})
+    if offer==.Marks { c.marks=b.marks.clone(); marks_changed(mut c) }
+    if offer!=.Places { return }
+    for f in b.folders { if folder_at(c,f.id)==c.folders.len() { c.folders.push(f.clone()) } }
+    for k in 0..b.order.len() { let i=page_at(c,b.order[k]); if i<c.pages.len() { c.pages[i].folder=b.inside[k] } }
+    let still:Vec<u64> = []
+    for id in b.order { if page_at(c,id)<c.pages.len() { still.push(id) } }
+    let now=order_of(c)
+    arrange(mut c,woven(still,now,now))
+    settle(mut c)
+}
+fn reopen(mut c:Core) { open_again(mut c,!c.listing) }
+// The latest batch comes back to where it was, in its folders.
+fn open_again(mut c:Core,show:bool) {
+    let b=c.closed.pop() ?? Batch {}
+    c.offer=.Nothing
+    if b.closed.is_empty() { return }
+    let back:Vec<u64> = []
+    for p in b.closed { back.push(p.id) }
+    for f in b.folders { if folder_at(c,f.id)==c.folders.len() { c.folders.push(f.clone()) } }
+    let order=woven(order_of(c),b.order,back)
+    for p in b.closed { c.pages.push(p.clone()) }
+    arrange(mut c,order)
+    if holds(back,b.current) { c.current=b.current } else if show { c.current=back[back.len()-1] }
+    // The empty tab that stood in for them has done its work.
+    let spare:Vec<u64> = []
+    for p in c.pages { if p.filler && is_bare(p) && p.id!=c.current { spare.push(p.id) } }
+    for id in spare { let i=page_at(c,id); let _=c.pages.remove(i) ?? Page { id:0, url:"" } }
+    settle(mut c)
+    unsaved(mut c,"stangda")
+}
+// The latest batch, as it is kept until the next start.
+fn closed_session(c:Core) -> str {
+    let s=Session {}
+    let n=c.closed.len()
+    if n>0 {
+        let b=c.closed[n-1]
+        for f in b.folders { s.folders.push(f.clone()) }
+        for p in b.closed {
+            if p.id==b.current { s.active=s.tabs.len() }
+            s.tabs.push(kept_of(p))
+        }
+    }
+    session_whole(s)
+}
+
+// ------------------------------------------------------------- Moving
+// Only together with a message that has the button. Without one, the message
+// about something else may still be there, and its button would do this instead.
+fn can_undo(mut c:Core,b:Batch,offer:Offer) { c.undo=b.clone(); c.offer=offer }
+
+// Before another tab or last, in a folder or in none.
+fn move_pages(mut c:Core,ids:[u64],target:u64,into:str) {
+    let first=page_at(c,if ids.is_empty() {0} else {ids[0]})
+    if first==c.pages.len() { return }
+    let secret=c.pages[first].secret
+    let moving:Vec<u64> = []
+    for p in c.pages { if holds(ids,p.id) && p.secret==secret { moving.push(p.id) } }
+    let folder=if into=="new" || secret {0} else {number(into)}
+    if folder!=0 && folder_at(c,folder)==c.folders.len() || target!=0 && page_at(c,target)==c.pages.len() { return }
+    let b=laid(c)
+    if into=="new" && !secret { folder=make_folder_for(mut c) }
+    let changed:u64=0
+    for id in moving { let i=page_at(c,id); if c.pages[i].folder!=folder { changed=changed+1; c.pages[i].folder=folder } }
+    // The one that is not moving itself.
+    let to=if target==0 {c.pages.len()} else {page_at(c,target)}
+    while to<c.pages.len() && holds(moving,c.pages[to].id) { to=to+1 }
+    if folder!=0 && (to==c.pages.len() || c.pages[to].folder!=folder) {
+        // Last in the folder, since that place is not in it.
+        let last=c.pages.len()
+        for k in 0..c.pages.len() { if c.pages[k].folder==folder && !holds(moving,c.pages[k].id) { last=k+1 } }
+        if last<c.pages.len() || to==c.pages.len() { to=last }
+    }
+    let order:Vec<u64> = []
+    for k in 0..c.pages.len()+1 {
+        if k==to { for id in moving { order.push(id) } }
+        if k<c.pages.len() && !holds(moving,c.pages[k].id) { order.push(c.pages[k].id) }
+    }
+    arrange(mut c,order)
+    settle(mut c)
+    if changed==0 { return }
+    can_undo(mut c,b,.Places)
+    let undo=[say(c.words,"Ångra"),"undo"]
+    let at=folder_at(c,folder)
+    if at==c.folders.len() { remark(mut c,if changed==1 {say(c.words,"Fliken togs ut ur mappen")} else {fill(say(c.words,"%1 flikar togs ut ur mappar"),["$changed"])},undo) }
+    else {
+        let name=c.folders[at].name.clone()
+        remark(mut c,if changed==1 {fill(say(c.words,"Fliken flyttades till %1"),[name])} else {fill(say(c.words,"%1 flikar flyttades till %2"),["$changed",name])},undo)
+    }
+    if into=="new" { tell(mut c,["options","$folder"]) }
+}
+// One place up or down. The edge of a folder is a place of its own.
+fn nudge(mut c:Core,i:u64,up:bool,down:bool) {
+    if up==down { return }
+    let secret=c.pages[i].secret
+    let folder=c.pages[i].folder
+    let k=c.pages.len()
+    if up { for n in 0..i { if c.pages[n].secret==secret { k=n } } }
+    else { for n in i+1..c.pages.len() { if k==c.pages.len() && c.pages[n].secret==secret { k=n } } }
+    let other=if k<c.pages.len() {c.pages[k].folder} else {0}
+    if folder!=0 && other!=folder { c.pages[i].folder=0 }
+    else if k==c.pages.len() { return }
+    else if folder==0 && other!=0 && !is_shut(c,other) { c.pages[i].folder=other }
+    else {
+        // Past the next tab, or past a whole folded folder.
+        let to=k
+        if other!=folder {
+            if up { while to>0 && c.pages[to-1].folder==other { to=to-1 } }
+            else { while to+1<c.pages.len() && c.pages[to+1].folder==other { to=to+1 } }
+        }
+        let p=c.pages.remove(i) ?? Page { id:0, url:"" }
+        let _=c.pages.insert(to,p) ?? ()
+    }
+    settle(mut c)
+}
+
+// ------------------------------------------------------------- Folders
+// The first colour that no other folder has.
+fn free_color(c:Core) -> u64 {
+    for n in 0..8 {
+        let taken=false
+        for f in c.folders { if f.color==n { taken=true } }
+        if !taken { return n }
+    }
+    c.folders.len()%8
+}
+fn make_folder_for(mut c:Core) -> u64 {
+    c.folder_serial=c.folder_serial+1
+    let f=Folder { id:c.folder_serial, name:say(c.words,"Ny mapp"), color:free_color(c) }
+    c.folders.push(f)
+    c.folder_serial
+}
+fn pages_in(c:Core,folder:u64) -> Vec<u64> { let out:Vec<u64> = []; for p in c.pages { if p.folder==folder { out.push(p.id) } }; out }
+
+fn folder_command(mut c:Core,p:[str]) {
+    let verb=field(p,1)
+    if verb=="new" {
+        let ids:Vec<u64> = []
+        for id in numbers(field(p,2)) { let i=page_at(c,id); if i<c.pages.len() && !c.pages[i].secret { ids.push(id) } }
+        if ids.is_empty() && (!field(p,2).is_empty() || !has_room(mut c,false)) { return }
+        let folder=make_folder_for(mut c)
+        if ids.is_empty() { let page=new_page(mut c,START,false); page.folder=folder; c.pages.push(page) }
+        else { for id in ids { let i=page_at(c,id); c.pages[i].folder=folder } }
+        settle(mut c)
+        tell(mut c,["options","$folder"])
+        return
+    }
+    if verb=="fold" && field(p,2)=="all" {
+        for i in 0..c.folders.len() { c.folders[i].shut=field(p,3)=="1" }
+        settle(mut c)
+        return
+    }
+    let id=number(field(p,2))
+    let at=folder_at(c,id)
+    if at==c.folders.len() { return }
+    if verb=="name" {
+        let name=clean(field(p,3).trim(),60)
+        c.folders[at].name=if name.is_empty() {say(c.words,"Ny mapp")} else {name}
+        settle(mut c)
+    }
+    else if verb=="color" { let n=number(field(p,3)); if n<8 { c.folders[at].color=n; settle(mut c) } }
+    else if verb=="fold" { c.folders[at].shut=field(p,3)=="1"; settle(mut c) }
+    else if verb=="close" { close_pages(mut c,pages_in(c,id),.Told) }
+    else if verb=="free" { free_pages(mut c,pages_in(c,id),true) }
+    else if verb=="dissolve" {
+        let b=laid(c)
+        for i in 0..c.pages.len() { if c.pages[i].folder==id { c.pages[i].folder=0 } }
+        settle(mut c)
+        can_undo(mut c,b,.Places)
+        remark(mut c,say(c.words,"Mappen är borttagen"),[say(c.words,"Ångra"),"undo"])
+    }
+    else if verb=="move" {
+        let target=number(field(p,3))
+        let to=if target==0 {c.pages.len()} else {page_at(c,target)}
+        if target!=0 && to==c.pages.len() || to<c.pages.len() && c.pages[to].folder==id { return }
+        // Before the folder that the other tab is in, never inside it.
+        if to<c.pages.len() && c.pages[to].folder!=0 { let other=c.pages[to].folder; while to>0 && c.pages[to-1].folder==other { to=to-1 } }
+        let own=pages_in(c,id)
+        let order:Vec<u64> = []
+        for k in 0..c.pages.len()+1 {
+            if k==to { for n in own { order.push(n) } }
+            if k<c.pages.len() && c.pages[k].folder!=id { order.push(c.pages[k].id) }
+        }
+        arrange(mut c,order)
+        settle(mut c)
+    }
+}
+
+// ------------------------------------------------------------- Favourites
+const MARK_CAP: u64 = 2000
+fn mark_at(c:Core,url:str) -> u64 {
+    for i in 0..c.marks.len() { if c.marks[i].url==url { return i } }
+    c.marks.len()
+}
+fn marks_changed(mut c:Core) {
+    unsaved(mut c,"favoriter")
+    for what in ["marks","bar","page"] { draw(mut c,what) }
+}
+// With the message that goes with it, and the old list for Undo.
+fn marks_told(mut c:Core,move old:Vec<Mark>,text:str) {
+    marks_changed(mut c)
+    can_undo(mut c,Batch { marks:old },.Marks)
+    remark(mut c,text,[say(c.words,"Ångra"),"undo"])
+}
+fn mark_pages(mut c:Core,ids:[u64]) {
+    let old=c.marks.clone()
+    let n:u64=0
+    for id in ids {
+        let i=page_at(c,id)
+        if i==c.pages.len() || !is_web(c.pages[i].url) { continue }
+        let url=c.pages[i].url.clone()
+        let at=mark_at(c,url)
+        if at<c.marks.len() {
+            if ids.len()>1 { continue }
+            let _=c.marks.remove(at) ?? Mark { url:"", title:"" }
+            marks_told(mut c,move old,say(c.words,"Favoriten togs bort"))
+            return
+        }
+        if c.marks.len()>=MARK_CAP { break }
+        let title=title_of(c,c.pages[i])
+        c.marks.push(Mark { url, title })
+        n=n+1
+    }
+    if n>0 { marks_told(mut c,move old,if n==1 {say(c.words,"Sparad som favorit")} else {fill(say(c.words,"%1 sparades som favoriter"),["$n"])}) }
+}
+fn change_marks(mut c:Core,p:[str]) {
+    let verb=field(p,0)
+    let old=c.marks.clone()
+    if verb=="unmark" {
+        let at=mark_at(c,field(p,1))
+        if at==c.marks.len() { return }
+        let _=c.marks.remove(at) ?? Mark { url:"", title:"" }
+        marks_told(mut c,move old,say(c.words,"Favoriten togs bort"))
+        return
+    }
+    let n=std.num.parse_u64(field(p,1)) ?? MARK_CAP
+    if n>=c.marks.len() { return }
+    if verb=="markmove" {
+        let to=std.num.parse_u64(field(p,2)) ?? MARK_CAP
+        if to>=c.marks.len() || to==n { return }
+        let m=c.marks.remove(n) ?? Mark { url:"", title:"" }
+        let _=c.marks.insert(to,m) ?? ()
+    }
+    else {
+        // What is no address is not saved, since it would only lead to a search.
+        let url=phone_address(field(p,3),c.settings.engine)
+        if !is_web(url) || is_search(field(p,3),c.settings.engine) { return }
+        let title=clean(field(p,2).trim(),300)
+        c.marks[n]=Mark { title:if title.is_empty() {bare(host_of(url))} else {title}, url }
+    }
+    marks_changed(mut c)
+}

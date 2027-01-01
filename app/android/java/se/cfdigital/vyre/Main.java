@@ -1,18 +1,28 @@
 package se.cfdigital.vyre;
 
+import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.LocaleManager;
+import android.app.UiModeManager;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.LocaleList;
 import android.os.Looper;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.KeyboardShortcutGroup;
 import android.view.Window;
+import android.webkit.WebView;
+import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import android.window.SystemOnBackInvokedCallbacks;
+import java.util.List;
 import java.util.Map;
 
 /** The only activity. It joins the parts and carries the core's orders to the one they are for. */
@@ -26,6 +36,13 @@ public final class Main extends Activity {
     Map<String, String> tab = Map.of();
     /** The choices that parts need to know at once. See view `app`. */
     Map<String, String> app = Map.of();
+    /** The number of the WebView version. */
+    int engine;
+    /** VYRE's own choice of language has been given to Android too, so Android's is no longer the phone's. */
+    boolean speaks;
+
+    /** Longer than this is no address and no search. */
+    private static final int LONG = 8000;
 
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::tick;
@@ -36,43 +53,59 @@ public final class Main extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         look = new Look(this);
         core = new Core(this);
+        if (Pages.missing(this)) {
+            app = core.card("app");
+            theme();
+            look.read(false, is(app, "left"));
+            setContentView(Wrong.noEngine(this));
+            return;
+        }
+        String version = WebView.getCurrentWebViewPackage().versionName;
+        engine = number(version.split("\\.")[0]);
         pages = new Pages(this);
         lists = new Lists(this);
         root = new Root(this);
         setContentView(root);
-        if (Build.VERSION.SDK_INT >= 33)
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         core.start();
-        // An activity that Android rebuilds has already seen its intent.
-        if (state == null) take(getIntent());
+        // An activity that Android rebuilds, or opens again from the list of apps, has already seen its intent.
+        if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
         if (Test.wanted(this)) test = new Test(this);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        take(intent);
+        if (root != null) take(intent);
     }
 
     /** What another app or a shortcut asks for. Everything in it can be made up, so the core looks at it as typed text. */
     private void take(Intent i) {
-        String what = i.getAction() == null ? "" : i.getAction();
-        if (what.isEmpty() || what.equals(Intent.ACTION_MAIN)) return;
-        root.clear();
         try {
-            Uri link = i.getData();
-            CharSequence sent = i.getCharSequenceExtra(what.equals(Intent.ACTION_PROCESS_TEXT) ? Intent.EXTRA_PROCESS_TEXT : Intent.EXTRA_TEXT);
+            String what = i.getAction() == null ? "" : i.getAction(), text = "", how = "outside";
             switch (what) {
-                case Intent.ACTION_VIEW: if (link != null) core.turn(Core.line("open", link, "outside")); break;
-                case Intent.ACTION_SEND: if (sent != null) core.turn(Core.line("open", sent, "shared")); break;
-                case Intent.ACTION_PROCESS_TEXT: if (sent != null) core.turn(Core.line("open", sent, "outside")); break;
-                case Intent.ACTION_WEB_SEARCH: core.turn(Core.line("open", i.getStringExtra("query"), "outside")); break;
-                case "se.cfdigital.vyre.TAB": lists.newTab(false); break;
-                case "se.cfdigital.vyre.PRIVATE": lists.newTab(true); break;
-                default: break;
+                case Intent.ACTION_VIEW:
+                    Uri link = i.getData();
+                    if (link == null || !"https".equalsIgnoreCase(link.getScheme()) && !"http".equalsIgnoreCase(link.getScheme())) return;
+                    text = link.toString();
+                    break;
+                case Intent.ACTION_SEND: text = said(i, Intent.EXTRA_TEXT); how = "shared"; break;
+                case Intent.ACTION_PROCESS_TEXT: text = said(i, Intent.EXTRA_PROCESS_TEXT); break;
+                case Intent.ACTION_WEB_SEARCH: text = said(i, android.app.SearchManager.QUERY); break;
+                case "se.cfdigital.vyre.TAB": case "se.cfdigital.vyre.PRIVATE": break;
+                default: return;
             }
+            root.clear();
+            if (what.startsWith("se.")) lists.newTab(what.endsWith("PRIVATE"));
+            else if (text.isEmpty()) lists.newTab(false);
+            else core.turn(Core.line("open", text, how));
         } catch (RuntimeException e) {
-            Log.w("VYRE", "An intent that could not be read", e);
+            Log.w("VYRE", "An intent that could not be read");
         }
+    }
+
+    private static String said(Intent i, String name) {
+        CharSequence s = i.getCharSequenceExtra(name);
+        String text = s == null ? "" : s.toString().trim();
+        return text.substring(0, Math.min(text.length(), LONG));
     }
 
     /** One order from the core. */
@@ -91,6 +124,8 @@ public final class Main extends Activity {
         if (what.equals("app")) {
             core.forgetTexts();
             app = core.card("app");
+            theme();
+            language();
         }
         if (what.equals("app") || what.equals("bar") || what.equals("page")) {
             tab = core.card("tab", 0);
@@ -103,6 +138,41 @@ public final class Main extends Activity {
         pages.draw(what);
         lists.draw(what);
         root.draw(what);
+    }
+
+    /** The theme is also Android's for this app, so pages and the window that is seen at a start follow it. */
+    @SuppressWarnings("deprecation")
+    private void theme() {
+        String want = app.getOrDefault("theme", "auto");
+        Configuration now = getResources().getConfiguration();
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (want.equals(themed)) return;
+            themed = want;
+            int mode = want.equals("mörkt") ? UiModeManager.MODE_NIGHT_YES : want.equals("ljust") ? UiModeManager.MODE_NIGHT_NO : UiModeManager.MODE_NIGHT_AUTO;
+            getSystemService(UiModeManager.class).setApplicationNightMode(mode);
+            return;
+        }
+        int phone = getApplicationContext().getSystemService(UiModeManager.class).getNightMode();
+        boolean dark = want.equals("mörkt") || want.equals("auto") && phone == UiModeManager.MODE_NIGHT_YES;
+        int mode = dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
+        if ((now.uiMode & Configuration.UI_MODE_NIGHT_MASK) == mode) return;
+        Configuration c = new Configuration(now);
+        c.uiMode = c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK | mode;
+        getResources().updateConfiguration(c, getResources().getDisplayMetrics());
+    }
+
+    private String themed = "";
+
+    /** The language too, from Android 13 on: Android's own page for VYRE shows it, and sites are asked for it. */
+    private void language() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        String want = app.getOrDefault("choice", "auto");
+        boolean own = !want.equals("auto");
+        if (!own && !speaks) return;
+        speaks = own;
+        LocaleList to = own ? LocaleList.forLanguageTags(want.equals("zh") ? "zh-Hans" : want) : LocaleList.getEmptyLocaleList();
+        LocaleManager l = getSystemService(LocaleManager.class);
+        if (!to.equals(l.getApplicationLocales())) l.setApplicationLocales(to);
     }
 
     static boolean is(Map<String, String> card, String name) {
@@ -124,27 +194,68 @@ public final class Main extends Activity {
         if (!root.back()) core.turn(Core.line("back", tab.get("id")));
     }
 
+    private OnBackInvokedCallback mine, home, active;
+
+    /**
+     * From Android 13 the right callback has to stand there before the gesture begins. When there is
+     * nothing left to go back to, Android's own puts VYRE away, and shows it going.
+     */
+    void backs() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (mine == null) mine = Build.VERSION.SDK_INT >= 34 ? new Backs(this) : this::back;
+        if (home == null && Build.VERSION.SDK_INT >= 36) home = home();
+        OnBackInvokedCallback now = home != null && root.clean() && "root".equals(tab.get("back")) ? home : mine;
+        if (now == active) return;
+        if (active != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(active);
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, now);
+        active = now;
+    }
+
+    /** Asked for only once: the second time Android has answered with nothing. */
+    @TargetApi(36)
+    private OnBackInvokedCallback home() {
+        return SystemOnBackInvokedCallbacks.moveTaskToBackCallback(this);
+    }
+
+    @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
-        back();
+        if (root == null) super.onBackPressed();
+        else back();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        return root.key(e) || super.dispatchKeyEvent(e);
+        return root != null && root.key(e) || super.dispatchKeyEvent(e);
+    }
+
+    @Override public void onProvideKeyboardShortcuts(List<KeyboardShortcutGroup> data, android.view.Menu menu, int device) {
+        super.onProvideKeyboardShortcuts(data, menu, device);
+        if (root != null) Keys.list(this, data);
     }
 
     // --------------------------------------------------------------- Life
 
     @Override protected void onStart() {
         super.onStart();
+        if (root == null) return;
         pages.away(false);
         core.turn(Core.line("!away", 0));
     }
 
     @Override protected void onResume() {
         super.onResume();
-        core.turn(Core.line("!role", Role.held(this) ? 1 : 0, Role.possible(this) ? 1 : 0));
+        if (root == null) {
+            // It may have been installed or made new in the meantime.
+            if (!Pages.missing(this)) recreate();
+            return;
+        }
+        role();
         clock.postDelayed(tick, 10_000);
+    }
+
+    /** Whether VYRE is the phone's browser may have changed in Android's settings. */
+    void role() {
+        core.turn(Core.line("!role", Role.held(this) ? 1 : 0, Role.possible(this) ? 1 : 0));
     }
 
     private void tick() {
@@ -162,6 +273,7 @@ public final class Main extends Activity {
     /** Android may end the process at any time after this without another word. */
     @Override protected void onPause() {
         super.onPause();
+        if (root == null) return;
         clock.removeCallbacks(tick);
         pages.places();
         core.save();
@@ -169,6 +281,7 @@ public final class Main extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        if (root == null) return;
         core.turn(Core.line("!away", 1));
         pages.away(true);
         core.save();
@@ -176,26 +289,34 @@ public final class Main extends Activity {
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (core != null) core.turn(Core.line("!trim", level));
+        if (root != null) core.turn(Core.line("!trim", level));
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        if (root == null) {
+            recreate();
+            return;
+        }
+        root.turning();
+        // On Android 10 and 11 the phone's own values have just taken the place of the chosen theme.
+        theme();
         core.turn(Core.line("!locale", look.locale()));
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (root == null) return;
         if (request == Role.REQUEST) Role.answered(this, result);
         else pages.result(request, result, data);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
-        pages.allowed(request, names, results);
+        if (root != null) pages.allowed(request, names, results);
     }
 
     @Override protected void onDestroy() {
         clock.removeCallbacks(tick);
-        pages.dropAll();
+        if (root != null) pages.dropAll();
         super.onDestroy();
     }
 }

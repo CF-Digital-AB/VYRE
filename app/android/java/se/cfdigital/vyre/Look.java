@@ -7,9 +7,15 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.view.animation.PathInterpolator;
+import android.widget.EditText;
 import android.widget.TextView;
 import java.util.HashMap;
 import java.util.Map;
@@ -52,7 +58,9 @@ final class Look {
     void read(boolean secret, boolean left) {
         this.secret = secret;
         this.left = left;
-        dark = secret || (m.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        String theme = m.app.getOrDefault("theme", "auto");
+        dark = secret || theme.equals("mörkt") || !theme.equals("ljust")
+                && (m.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         int[] c = secret ? SECRET : dark ? DARK : LIGHT;
         int i = 0;
         page = solid(c[i++]); bar = solid(c[i++]); panel = solid(c[i++]); field = solid(c[i++]); press = solid(c[i++]);
@@ -89,13 +97,25 @@ final class Look {
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, m.getResources().getDisplayMetrics());
     }
 
+    /** What the phone's language is, or the one that Android's settings give VYRE. */
     String locale() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.app.LocaleManager l = m.getSystemService(android.app.LocaleManager.class);
+            // VYRE's own choice is given to Android as well, and must not come back as the phone's.
+            android.os.LocaleList own = m.speaks ? android.os.LocaleList.getEmptyLocaleList() : l.getApplicationLocales();
+            return (own.isEmpty() ? l.getSystemLocales() : own).get(0).toLanguageTag();
+        }
         return Resources.getSystem().getConfiguration().getLocales().get(0).toLanguageTag();
     }
 
     /** Things that move by themselves are off when Android's animations are. */
     boolean still() {
         return !android.animation.ValueAnimator.areAnimatorsEnabled();
+    }
+
+    /** The size of text in the toolbar, which cannot grow for ever: at most half as large again. */
+    float barSp(float v) {
+        return Math.min(sp(v), dp(v * 1.5f));
     }
 
     TextView label(int style, int color, String s) {
@@ -106,6 +126,52 @@ final class Look {
         v.setFallbackLineSpacing(true);
         v.setText(s);
         return v;
+    }
+
+    /** A button with a text, 50 high or more. */
+    TextView button(String s, int back, int front) {
+        TextView v = label(BUTTON, front, s);
+        v.setGravity(android.view.Gravity.CENTER);
+        v.setMinHeight(dp(50));
+        v.setPadding(dp(16), dp(8), dp(16), dp(8));
+        v.setBackground(touch(back, 14, 0, 0));
+        v.setDefaultFocusHighlightEnabled(false);
+        Spoken.as(v, "android.widget.Button");
+        return v;
+    }
+
+    /** A field in a sheet. The one in the toolbar is its own. */
+    EditText field(String hint, String s) {
+        EditText v = new EditText(m);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, SIZE[ROW]);
+        v.setTextColor(text);
+        v.setHintTextColor(muted);
+        v.setHint(hint);
+        v.setText(s);
+        v.setSingleLine();
+        v.setMinHeight(dp(50));
+        v.setPadding(dp(16), dp(8), dp(16), dp(8));
+        StateListDrawable ground = new StateListDrawable();
+        GradientDrawable ring = shape(field, 14);
+        ring.setStroke(dp(2), accent);
+        ground.addState(new int[] {android.R.attr.state_focused}, ring);
+        ground.addState(new int[] {}, shape(field, 14));
+        v.setBackground(ground);
+        written(v);
+        return v;
+    }
+
+    /** The marks of a field in VYRE's colours. Nothing that is written in one is kept by Android. */
+    void written(EditText v) {
+        GradientDrawable cursor = shape(accent, 1);
+        cursor.setSize(dp(2), 0);
+        v.setTextCursorDrawable(cursor);
+        v.setHighlightColor(accent & 0xffffff | 0x55000000);
+        for (Drawable d : new Drawable[] {v.getTextSelectHandle(), v.getTextSelectHandleLeft(), v.getTextSelectHandleRight()}) if (d != null) d.setTint(accent);
+        v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        v.setSaveEnabled(false);
+        v.setDefaultFocusHighlightEnabled(false);
+        if (secret) v.setImeOptions(v.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
     }
 
     /** For text that a view draws by itself. */
@@ -124,12 +190,56 @@ final class Look {
         return g;
     }
 
+    /**
+     * The ground of something to touch: another colour while it is pressed or chosen, and a ring when a
+     * keyboard stands at it. `rest` may be 0 for none, and the shape is drawn `x` and `y` dp inside the view.
+     */
+    Drawable touch(int rest, float radius, float x, float y) {
+        StateListDrawable s = new StateListDrawable();
+        s.setExitFadeDuration(still() ? 0 : 120);
+        GradientDrawable ring = shape(rest, radius);
+        ring.setStroke(dp(2), text);
+        s.addState(new int[] {android.R.attr.state_pressed}, shape(press, radius));
+        s.addState(new int[] {android.R.attr.state_selected}, shape(soft, radius));
+        s.addState(new int[] {android.R.attr.state_focused}, ring);
+        s.addState(new int[] {}, shape(rest, radius));
+        return new InsetDrawable(s, dp(x), dp(y), dp(x), dp(y)) {
+            /** Or the view would get it instead of its own. */
+            @Override public boolean getPadding(android.graphics.Rect out) {
+                return false;
+            }
+        };
+    }
+
+    // Moments that are felt in the hand. Android has names for more of them in newer versions.
+    static final int HELD = 0, LIMIT = 1, TICK = 2, FILED = 3, NO = 4, ON = 5, OFF = 6;
+
+    void feel(View v, int what) {
+        int now = Build.VERSION.SDK_INT, old = HapticFeedbackConstants.CLOCK_TICK;
+        int c = switch (what) {
+            case HELD -> HapticFeedbackConstants.LONG_PRESS;
+            case LIMIT -> now >= 34 ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE : old;
+            case TICK -> now >= 34 ? HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : old;
+            case FILED -> now >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CONTEXT_CLICK;
+            case NO -> now >= 30 ? HapticFeedbackConstants.REJECT : -1;
+            case ON -> now >= 34 ? HapticFeedbackConstants.TOGGLE_ON : old;
+            default -> now >= 34 ? HapticFeedbackConstants.TOGGLE_OFF : old;
+        };
+        if (c >= 0) v.performHapticFeedback(c);
+    }
+
     /** Draws R.drawable.i_<name> from icons.txt. x, y and size are pixels. */
     void icon(Canvas c, int icon, float x, float y, float size, int color) {
         Drawable d = icons.computeIfAbsent(icon, i -> m.getDrawable(i).mutate());
         d.setTint(color);
         d.setBounds(Math.round(x), Math.round(y), Math.round(x + size), Math.round(y + size));
         d.draw(c);
+    }
+
+    /** The sign of Shield: on, or paused with a dash. */
+    void shield(Canvas c, boolean on, float x, float y, float size) {
+        icon(c, R.drawable.i_shield, x, y, size, on ? accent : shieldOff);
+        icon(c, on ? R.drawable.i_shield_tick : R.drawable.i_shield_dash, x, y, size, bar);
     }
 
     /** The site's own picture, or a coloured tile with its first letter. */

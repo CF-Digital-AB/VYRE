@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>Files</title>
+<input type="file" id="any" onchange="say(this)">
+<input type="file" id="many" multiple accept=".pdf,text/plain" onchange="say(this)">
+<input type="file" id="image" accept="image/*" onchange="say(this)">
+<input type="file" id="snap" accept="image/*" capture onchange="say(this)">
+<form method="post" action="/file?name=svar.txt"><button>A file as the answer to a form</button></form>
+<a id="blob">A file that only the page has</a>
+<a id="data" download="a.txt" href="data:text/plain;base64,aGVq">A file in the address</a>
+<a id="app" href="/file?name=spel.apk&type=application/vnd.android.package-archive">An app</a>
+<a id="odd" href="/file?name=..%2F..%2Fdata%2Fx%E2%80%AEgpj.exe&type=application/octet-stream">An odd name</a>
+<a id="big" href="/trickle">A large file</a>
+<p id="out">nothing yet</p>
+<script>const say=i=>Promise.all([...i.files].map(async f=>f.name+' '+(await f.arrayBuffer()).byteLength)).then(l=>out.textContent=document.title='files '+l.length+' '+l,e=>out.textContent=document.title='files '+e.name)
+blob.href=URL.createObjectURL(new Blob(['hello']));blob.download='b.txt'</script>

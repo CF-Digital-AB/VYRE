@@ -1,18 +1,30 @@
 namespace vyre
 
 fn fresh() -> Core {
-    let c=core_open("","","",Session {},"","sv-SE")
+    let c=core_open(Files {},"sv-SE")
     let _=core_turn(mut c,1000,1767200000,"!start\t1\tWebView 133")
     c
 }
 fn say_to(mut c:Core,line:str) -> str { core_turn(mut c,c.now+1000,c.clock+1,line) }
+// The page has come, as WebView tells it.
+fn come(mut c:Core,id:u64,url:str) -> str { say_to(mut c,"!started\t$id\t$url\n!trail\t$id\t0\t$url\n!finished\t$id\t200") }
+fn tab(c:Core,name:str) -> str { value(core_view(c,"tab\t0"),name) }
+fn count_of(text:str,part:str) -> u64 { text.split(part).len()-1 }
+fn is_quiet(out:str) -> bool { out.is_empty() || out=="save\n" }
+fn has_line(text:str,line:str) -> bool { for l in text.lines() { if l==line { return true } }; false }
+// What the file would have in it if the phone saved now.
+fn saved(mut c:Core,name:str) -> str {
+    let out=""
+    for p in batch_parts(core_save(mut c)) { if p.name==name { out=p.text.clone() } }
+    out
+}
 fn value(view:str,name:str) -> str {
     for l in view.lines() { let p=l.split("\t"); if p[0]==name { return field(p,1) } }
     "?"
 }
 
 test "it starts with one empty tab and no page" {
-    let c=core_open("","","",Session {},"","sv-SE")
+    let c=core_open(Files {},"sv-SE")
     let out=core_turn(mut c,1000,1767200000,"!start")
     assert !out.contains("make") && out.contains("front\t1\n") && out.contains("draw\tpage\n")
     assert value(core_view(c,"tab\t0"),"state")=="start" && value(core_view(c,"tab\t0"),"back")=="root"
@@ -21,7 +33,7 @@ test "it starts with one empty tab and no page" {
 test "an address opens a page and Back leads to the start page and then away" {
     let c=fresh()
     let out=say_to(mut c,"go\t1\texempel.se/a")
-    assert out.contains("make\t1\t0\t0\nfront\t1\nload\t1\thttps://exempel.se/a\n")
+    assert out.contains("make\t1\t0\t0\t0\nfront\t1\nload\t1\thttps://exempel.se/a\n")
     let _=say_to(mut c,"!started\t1\thttps://exempel.se/a\n!title\t1\tExempel\n!trail\t1\t0\thttps://exempel.se/a\n!finished\t1\t200")
     let v=core_view(c,"tab\t0")
     assert value(v,"state")=="safe" && value(v,"host")=="exempel.se" && value(v,"loading")=="0" && value(v,"back")=="page"
@@ -57,11 +69,13 @@ test "what is saved comes back" {
     let parts=batch_parts(core_save(mut c))
     let tabs=""
     for p in parts { if p.name=="flikar.txt" { tabs=p.text.clone() } }
-    let again=core_open("","","",session_read(tabs),"","sv-SE")
+    let again=core_open(Files { session:session_read(tabs) },"sv-SE")
     let out=core_turn(mut again,1000,1767200100,"!start")
     assert again.pages.len()==1 && again.pages[0].title=="A" && out.contains("load\t1\thttps://a.se/\n")
-    assert say_to(mut again,"!finished\t1\t200").contains("place\t1\t400\n")
-    assert parts.len()==2 && parts[1].how=="add" && core_save(mut c).is_empty()
+    assert say_to(mut again,"!started\t1\thttps://a.se/\n!finished\t1\t200").contains("place\t1\t400\n")
+    let history=0u64
+    for p in parts { if p.name=="historik.txt" && p.how=="add" && p.text.ends_with("\thttps://a.se/\tA\n") { history=history+1 } }
+    assert history==1 && core_save(mut c).is_empty()
 }
 test "the phone's own choices are kept beside the shared ones" {
     let c=fresh()
@@ -76,13 +90,13 @@ test "a page that stops is opened again once and then left alone" {
     let _=say_to(mut c,"go\t1\thttps://a.se/")
     let _=say_to(mut c,"!started\t1\thttps://a.se/\n!finished\t1\t200")
     let out=say_to(mut c,"!gone\t1")
-    assert out.contains("drop\t1\n") && out.contains("make\t1\t0\t0\nfront\t1\nload\t1\thttps://a.se/\n")
+    assert out.contains("drop\t1\n") && out.contains("make\t1\t0\t0\t0\nfront\t1\nload\t1\thttps://a.se/\n")
     let _=say_to(mut c,"!gone\t1")
     assert value(core_view(c,"tab\t0"),"state")=="wrong"
     assert say_to(mut c,"reload\t1").contains("load\t1\thttps://a.se/\n")
 }
 test "without a place of its own there are no private tabs" {
-    let c=core_open("","","",Session {},"","sv-SE")
+    let c=core_open(Files {},"sv-SE")
     let _=core_turn(mut c,1000,1767200000,"!start\t0")
     for line in ["new\t1","open\thttps://a.se/\tprivate"] {
         assert say_to(mut c,line).contains("say\tPrivata flikar behöver en nyare Android System WebView\n") && c.pages.len()==1
@@ -105,4 +119,406 @@ test "a page knows whether Shield is on before it asks for anything" {
     let _=say_to(mut c,"!started\t1\thttps://exempel.se/")
     assert say_to(mut c,"shield\texempel.se\t1").contains("shield\t1\t1\n") && c.settings.paused.is_empty()
     assert say_to(mut c,"set\tshield\tav").contains("shield\t1\t0\nguard\n")
+}
+
+// ------------------------------------------------------------- Addresses
+test "the address is the one on the screen and never the one that was asked for" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://bank.se/")
+    assert tab(c,"state")=="blank" && tab(c,"host")=="bank.se"
+    let _=come(mut c,1,"https://ond.se/")
+    assert tab(c,"state")=="safe" && tab(c,"host")=="ond.se"
+    // The page that is shown may stop the way to the next one.
+    let _=say_to(mut c,"go\t1\thttps://bank.se/login")
+    assert tab(c,"state")=="safe" && tab(c,"host")=="ond.se" && tab(c,"going")=="bank.se" && tab(c,"loading")=="1"
+    let _=say_to(mut c,"!loading\t1\t0")
+    assert tab(c,"host")=="ond.se" && tab(c,"going").is_empty() && tab(c,"loading")=="0"
+}
+test "a page cannot pass itself off as one of VYRE's own" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    for bad in ["vyre://start","VYRE://settings","vyre:history",""] { let _=say_to(mut c,"!started\t1\t$bad\n!address\t1\t$bad"); assert tab(c,"url")=="https://a.se/" && tab(c,"state")=="safe" }
+    let n=c.pages.len()
+    for bad in ["vyre://settings","vyre://start","  "] { assert !say_to(mut c,"open\t$bad\tbehind\t1").contains("make") && c.pages.len()==n }
+}
+test "the name on show is the host that answers, whatever else the address says" {
+    let want=["https://bank.se@ond.se/","ond.se","https://bank.se:443@ond.se/x","ond.se","https://www.bank.se.ond.se/","bank.se.ond.se","https://ond.se/?https://bank.se/","ond.se","https://ond.se/#bank.se","ond.se","https://bank.se%2Fx@ond.se/","ond.se","https://xn--bnk-ula.se/","xn--bnk-ula.se","https://[2001:db8::1]/","[2001:db8::1]"]
+    for i in 0..want.len()/2 {
+        let c=fresh()
+        let _=say_to(mut c,"go\t1\thttps://a.se/")
+        let _=come(mut c,1,want[i*2])
+        assert tab(c,"host")==want[i*2+1] && tab(c,"title")==want[i*2+1]
+    }
+}
+test "an address that only contains another one is not that one" {
+    for bad in ["about:blank#https://bank.se/","blob:https://bank.se/1","data:text/html,https://bank.se/","about:srcdoc#https://bank.se/"] {
+        let c=fresh()
+        let _=say_to(mut c,"go\t1\thttps://bank.se/")
+        let _=come(mut c,1,"https://bank.se/")
+        let _=say_to(mut c,"!title\t1\tBanken\nallow\t1\tbank.se\tcamera\t1\t1")
+        let _=say_to(mut c,"!started\t1\t$bad\n!finished\t1\t200")
+        assert tab(c,"state")=="blank" && tab(c,"host").is_empty() && tab(c,"url").is_empty() && tab(c,"title")=="Ny flik" && core_view(c,"allowed\t1\tbank.se\tcamera")=="no"
+        assert !core_session(c).contains(bad) && c.log.len()==1
+    }
+}
+test "an address that the user declined is neither shown nor saved" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    // The page asks whether to leave it, the answer is no, and nothing begins.
+    let _=say_to(mut c,"go\t1\thttps://b.se/")
+    let _=say_to(mut c,"!loading\t1\t0")
+    assert tab(c,"host")=="a.se" && tab(c,"url")=="https://a.se/" && tab(c,"going").is_empty() && tab(c,"state")=="safe" && !core_save(mut c).contains("b.se")
+    let _=say_to(mut c,"new\t0")
+    let _=say_to(mut c,"free")
+    assert say_to(mut c,"show\t1").contains("load\t1\thttps://a.se/\n")
+}
+test "a tab can be closed before its page has begun" {
+    let c=filled(1)
+    let _=say_to(mut c,"open\thttps://b.se/\tfront")
+    let out=say_to(mut c,"close\t2\n!loading\t2\t1\n!started\t2\thttps://b.se/\n!finished\t2\t200\n!loading\t2\t0")
+    assert count_of(out,"drop\t2\n")==1 && c.pages.len()==1 && c.current==1 && c.log.len()==1
+}
+test "a page that another one writes in has no address and no lock" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let out=say_to(mut c,"!window\t1\t1")
+    assert out.contains("make\t2\t0\t0\t1\n") && out.contains("front\t2\n") && !out.contains("load\t")
+    assert tab(c,"state")=="blank" && tab(c,"host").is_empty() && tab(c,"title")=="Ny flik" && tab(c,"back")=="tab"
+    let _=say_to(mut c,"!started\t2\tabout:blank\n!loading\t2\t0")
+    assert c.pages.len()==2 && tab(c,"state")=="blank"
+    // It is the bank for a moment and then writes over it.
+    let _=come(mut c,2,"https://bank.se/")
+    assert tab(c,"state")=="safe"
+    let _=come(mut c,2,"blob:https://bank.se/1234")
+    assert tab(c,"state")=="blank" && tab(c,"host").is_empty() && tab(c,"url").is_empty() && c.log.len()==2
+    // What has no address is not put away on its own, and nothing but an address is saved.
+    let _=say_to(mut c,"show\t1")
+    assert !say_to(mut c,"!tick\t94").contains("drop\t2") && !core_session(c).contains("blob:")
+}
+test "a window that nothing came to goes away without a word" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"!window\t1\t1")
+    let out=say_to(mut c,"!loading\t2\t1\n!loading\t2\t0")
+    assert out.contains("drop\t2\n") && !out.contains("say\t") && c.current==1 && c.pages.len()==1
+    // A link to a file that was opened in a tab of its own.
+    let _=say_to(mut c,"open\thttps://a.se/fil.zip\tfront\t1")
+    assert say_to(mut c,"!loading\t3\t0").contains("drop\t3\n") && c.pages.len()==1 && c.closed.is_empty()
+}
+test "a file leads back to where the tab was" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/fil.zip")
+    let out=say_to(mut c,"!loading\t1\t1\n!loading\t1\t0")
+    assert out.contains("drop\t1\n") && tab(c,"state")=="start" && tab(c,"back")=="root" && tab(c,"forward")=="0"
+    // What the user stopped stays, so that it can be loaded again.
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=say_to(mut c,"stop\t1\n!loading\t1\t0")
+    assert tab(c,"url")=="https://a.se/" && tab(c,"state")=="blank" && say_to(mut c,"reload\t1").contains("load\t1\thttps://a.se/\n")
+}
+test "the title of one site never stands beside the name of another" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=say_to(mut c,"!started\t1\thttps://a.se/\n!title\t1\tBanken")
+    let _=say_to(mut c,"!address\t1\thttps://b.se/")
+    assert tab(c,"title")=="b.se"
+    // The title may come before WebView says that the page has begun.
+    let _=say_to(mut c,"!title\t1\tB\n!started\t1\thttps://b.se/")
+    assert tab(c,"title")=="B"
+}
+test "https is tried first, and http only when somebody says so" {
+    let c=fresh()
+    assert say_to(mut c,"go\t1\thttp://gammal.se:80/x").contains("load\t1\thttps://gammal.se/x\n")
+    // WebView says that a page begins also when it is its own error page.
+    let _=say_to(mut c,"!started\t1\thttps://gammal.se/x\n!failed\t1\tsilent\tnet::ERR_CONNECTION_REFUSED\thttps://gammal.se/x\n!finished\t1\t200")
+    let w=core_view(c,"wrong\t1")
+    assert w.contains("gammal.se har ingen säker anslutning") && w.contains("button\tFortsätt ändå\t0\tplain\t1\n") && w.contains("\t1\tback\t1\n")
+    assert say_to(mut c,"plain\t1").contains("load\t1\thttp://gammal.se/x\n") && c.pages[0].failed.is_empty()
+    let _=come(mut c,1,"http://gammal.se/x")
+    assert tab(c,"state")=="plain"
+    // It holds for that host until VYRE is closed, and for no other.
+    assert say_to(mut c,"!link\t1\thttp://gammal.se/y\t0").contains("load\t1\thttp://gammal.se/y\n")
+    assert say_to(mut c,"!link\t1\thttp://annan.se/\t0").contains("load\t1\thttps://annan.se/\n")
+    for near in ["http://localhost:3000/","http://192.168.1.1/"] { assert say_to(mut c,"go\t1\t$near").contains("load\t1\t$near\n") }
+    // "plain" is an answer to a question that has been put.
+    let _=come(mut c,1,"https://annan.se/")
+    assert !say_to(mut c,"plain\t1").contains("load\t") && !c.hosts.contains("annan.se")
+}
+test "a site that sends https back to http is not asked for ever" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"go\t1\tgammal.se")
+    let out=say_to(mut c,"!link\t1\thttp://gammal.se/\t1")
+    assert !out.contains("load\t") && tab(c,"state")=="wrong" && core_view(c,"wrong\t1").contains("gammal.se har ingen säker anslutning")
+    let _=say_to(mut c,"!loading\t1\t0")
+    assert tab(c,"state")=="wrong"
+    // The page from before still lies there.
+    let back=say_to(mut c,"back\t1")
+    assert !back.contains("step") && !back.contains("load") && tab(c,"state")=="safe" && tab(c,"host")=="a.se"
+}
+test "nothing leads past a bad certificate" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\tbank.se")
+    let _=say_to(mut c,"!failed\t1\tcert\t3\thttps://bank.se/")
+    let w=core_view(c,"wrong\t1")
+    assert w.contains("Anslutningen till bank.se är inte säker") && count_of(w,"button\t")==1 && !w.contains("plain")
+    assert !say_to(mut c,"plain\t1").contains("load\t") && tab(c,"state")=="wrong"
+    assert say_to(mut c,"back\t1").contains("drop\t1\n") && tab(c,"state")=="start"
+    // A tab with nothing behind it becomes an empty one, and VYRE stays.
+    let _=say_to(mut c,"open\thttps://bank.se/\tfront")
+    let _=say_to(mut c,"!failed\t2\tcert\t3\thttps://bank.se/")
+    assert core_view(c,"wrong\t2").contains("button\tGå tillbaka\t1\tgo\t2\tvyre://start\n")
+    let out=say_to(mut c,"go\t2\tvyre://start")
+    assert !out.contains("leave") && tab(c,"state")=="start" && tab(c,"back")=="root"
+}
+test "a page with a reason over it comes back untouched" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"!failed\t1\tdanger\t1\thttps://ond.se/")
+    assert tab(c,"state")=="wrong" && tab(c,"host")=="ond.se" && tab(c,"back")=="page"
+    let out=say_to(mut c,"back\t1")
+    assert !out.contains("step") && !out.contains("drop") && tab(c,"host")=="a.se" && tab(c,"state")=="safe" && c.pages[0].life==.Awake
+}
+test "when WebView shows its own error page Back goes to the page before" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"!started\t1\thttps://b.se/\n!failed\t1\thost\tnet::ERR_NAME_NOT_RESOLVED\thttps://b.se/\n!trail\t1\t1\thttps://a.se/\thttps://b.se/\n!finished\t1\t200")
+    assert tab(c,"state")=="wrong" && say_to(mut c,"back\t1").contains("step\t1\t-1\n")
+    let _=say_to(mut c,"!started\t1\thttps://a.se/")
+    assert tab(c,"state")=="safe" && tab(c,"host")=="a.se"
+}
+test "a page that failed without a network loads once when it is back" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=say_to(mut c,"!failed\t1\toffline\tnet::ERR_INTERNET_DISCONNECTED\thttps://a.se/")
+    assert core_view(c,"wrong\t1").contains("VYRE öppnar a.se av sig självt")
+    let _=say_to(mut c,"open\thttps://b.se/\tfront")
+    let _=say_to(mut c,"!failed\t2\toffline\tx\thttps://b.se/")
+    let out=say_to(mut c,"!online")
+    assert out.contains("load\t2\thttps://b.se/\n") && !out.contains("load\t1")
+    assert !say_to(mut c,"!online").contains("load\t") && say_to(mut c,"show\t1").contains("load\t1\thttps://a.se/\n")
+}
+test "a page that did not open is called by its host, whatever WebView calls its own error page" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/\n!started\t1\thttps://a.se/\n!title\t1\tA\n!failed\t1\tsilent\tx\thttps://a.se/b\n!title\t1\tWebbsidan är inte tillgänglig\n!finished\t1\t200")
+    assert tab(c,"title")=="a.se" && has_line(core_view(c,"tabs\t0\t"),"tab\t1\ta.se\ta.se\t0\tcle") && !core_save(mut c).contains("tillgänglig")
+}
+test "every reason has a text and a way on" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    for kind in ["offline","host","silent","cert","danger","other","nonsens"] {
+        let _=say_to(mut c,"go\t1\thttps://a.se/\n!failed\t1\t$kind\tKOD\thttps://a.se/")
+        let w=core_view(c,"wrong\t1")
+        let main_:u64=0
+        for l in w.lines() { let b=l.split("\t"); if b[0]=="button" && b[2]=="1" { main_=main_+1 } }
+        assert w.lines().len()>=5 && main_==1 && !value(w,"title").is_empty() && value(w,"code")==(if kind=="other" || kind=="nonsens" {"KOD"} else {""})
+    }
+    let _=say_to(mut c,"!gone\t1\t1")
+    assert value(core_view(c,"wrong\t1"),"title")=="Sidan stannade" && core_view(c,"wrong\t9").is_empty()
+}
+
+// ------------------------------------------------------------- Way back
+test "the whole way is kept when a page is put away" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=say_to(mut c,"!started\t1\thttps://b.se/\n!trail\t1\t1\thttps://a.se/\thttps://b.se/\thttps://c.se/\n!finished\t1\t200\nnew\t0")
+    let _=say_to(mut c,"free")
+    assert c.pages[0].life==.Away && c.pages[0].before.len()==2 && c.pages[0].after.len()==1
+    let _=say_to(mut c,"show\t1")
+    assert tab(c,"back")=="page" && tab(c,"forward")=="1"
+    assert say_to(mut c,"forward\t1").contains("load\t1\thttps://c.se/\n")
+    let _=say_to(mut c,"back\t1\nback\t1")
+    assert c.pages[0].url=="https://a.se/"
+}
+test "a tab that was on its way goes there when it is opened again" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"go\t1\thttps://b.se/\n!gone\t1")
+    assert c.pages[0].url=="https://b.se/" && c.pages[0].before.len()==2 && c.pages[0].before[1]=="https://a.se/"
+}
+test "Back leaves the tab, then the app, and never closes VYRE" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"open\thttps://b.se/\tfront\t1")
+    assert tab(c,"back")=="tab"
+    let out=say_to(mut c,"back\t2")
+    assert has_line(out,"say\tFliken är stängd\tÅngra\tundo") && c.current==1 && !out.contains("leave")
+    let _=say_to(mut c,"open\thttps://d.se/\toutside")
+    assert tab(c,"back")=="app"
+    let away=say_to(mut c,"back\t3")
+    assert has_line(away,"leave") && !away.contains("say\t") && c.current==1 && c.closed.len()==1 && c.pages.len()==1
+}
+
+// ------------------------------------------------------------- Life
+test "the overview loads nothing until it closes" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/\n!started\t1\thttps://a.se/\nopen\thttps://b.se/\tbehind\t1\nopen\thttps://c.se/\tbehind\t1")
+    let out=say_to(mut c,"!list\t1\nclose\t1")
+    assert has_line(out,"drop\t1") && !out.contains("make\t") && !out.contains("front\t")
+    let _=say_to(mut c,"close\t2")
+    let shut=say_to(mut c,"!list\t0")
+    assert count_of(shut,"make\t")==1 && has_line(shut,"front\t3")
+}
+test "sound, calls, downloads and unsaved text keep a page" {
+    let c=fresh()
+    for n in 1..8 { let _=say_to(mut c,"open\thttps://s$n.se/\tfront"); let id=c.current; let _=come(mut c,id,"https://s$n.se/") }
+    let _=say_to(mut c,"!word\t2\tmedia\n!call\t3\t1\n!downloads\t4\t1\n!word\t5\tform\nkeep\t6\t1")
+    let out=say_to(mut c,"free")
+    assert has_line(out,"drop\t7") && count_of(out,"drop\t")==1 && out.contains("say\tEn flik frigjordes.")
+    assert has_line(say_to(mut c,"!tick\t94"),"draw\ttabs")==false && say_to(mut c,"free").contains("Inga flikar behövde frigöras")
+    // Two minutes after the music stopped it may go.
+    let _=say_to(mut c,"!word\t2\ttyst")
+    assert !say_to(mut c,"!tick\t94").contains("drop\t2")
+    c.now=c.now+130000
+    assert say_to(mut c,"!trim\t60").contains("drop\t2\n")
+    // A new page has none of it left.
+    let _=come(mut c,5,"https://ny.se/")
+    assert say_to(mut c,"!tick\t94").contains("drop\t5\n")
+}
+test "only so many pages are loaded at a time" {
+    let c=fresh()
+    for n in 1..10 { let _=say_to(mut c,"open\thttps://s$n.se/\tfront"); let id=c.current; let _=come(mut c,id,"https://s$n.se/") }
+    c.now=c.now+20000
+    let out=say_to(mut c,"!tick\t0")
+    assert count_of(out,"drop\t")==4 && tab(c,"loaded")=="5" && count_of(out,"sleep\t")==4
+    assert say_to(mut c,"show\t9").contains("wake\t9\n")
+    let _=say_to(mut c,"set\tminne\tsnål")
+    assert count_of(say_to(mut c,"!tick\t0"),"drop\t")==2
+}
+test "game mode belongs to the tab on show and frees the others" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=say_to(mut c,"open\thttps://spel.se/\tfront")
+    let _=come(mut c,2,"https://spel.se/")
+    let out=say_to(mut c,"game\t2\t1")
+    assert has_line(out,"game\t1") && has_line(out,"drop\t1") && !out.contains("say\t") && tab(c,"game")=="1"
+    assert !say_to(mut c,"game\t1\t1").contains("game\t1\n") && tab(c,"game")=="0"
+    let _=say_to(mut c,"game\t2\t1")
+    assert has_line(say_to(mut c,"show\t1"),"game\t0") && !has_line(say_to(mut c,"show\t2"),"game\t1")
+}
+test "what was chosen for a tab is there when its page is made again" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let out=say_to(mut c,"mute\t1\t1\ndesktop\t1\t1")
+    assert has_line(out,"mute\t1\t1") && has_line(out,"desktop\t1\t1") && has_line(out,"reload\t1")
+    let _=say_to(mut c,"!finished\t1\t200\nnew\t0")
+    let _=say_to(mut c,"free")
+    let again=say_to(mut c,"show\t1")
+    assert again.contains("make\t1\t0\t1\t0\nmute\t1\t1\n")
+}
+test "a page that hung is not opened again by itself" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    assert !say_to(mut c,"!gone\t1\t1").contains("make\t") && tab(c,"state")=="wrong"
+    assert say_to(mut c,"reload\t1").contains("make\t1")
+}
+
+// ------------------------------------------------------------- Files
+test "the tabs come back whole, and the tab on show too" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/\n!started\t1\thttps://a.se/\n!title\t1\tEtt \u{1F600} å|b\nopen\thttps://b.se/\tbehind\t1\nfolder\tnew\t1 2\nkeep\t2\t1\nnew\t1")
+    let text=saved(mut c,"flikar.txt")
+    assert is_whole(text,2) && c.current==3
+    let again=core_open(Files { session:best_session([text]) },"sv-SE")
+    assert again.current==1 && again.pages.len()==2 && again.pages[0].title=="Ett \u{1F600} å|b" && again.pages[1].keep && again.folders.len()==1 && again.pages[1].folder==again.folders[0].id
+}
+test "a file that was cut short gives way to the one before it" {
+    let c=fresh()
+    for n in 0..104 { let _=say_to(mut c,"open\thttps://s$n.se/\tbehind") }
+    let text=core_session(c)
+    let older=text.replace("s7.se","gammal.se")
+    assert best_session([text.clone(),older.clone()]).tabs[8].url=="https://s7.se/"
+    let n=text.len()
+    for part in 1..40 {
+        let half=cut(text,0,n*part/40)
+        let s=best_session([half,"",older.clone()])
+        assert s.tabs.len()==105 && s.tabs[8].url=="https://gammal.se/"
+    }
+    // Without a whole one the one with the most is used, and an old file without an end is fine.
+    assert best_session([cut(text,0,n/4),cut(text,0,n/2),""]).tabs.len()>40 && best_session(["VYRE 2\naktiv\t0\nflik\thttps://a.se/\tA\t0\t0\t0\n"]).tabs.len()==1
+    assert best_session(["","skräp","VYRE 2\n"]).tabs.is_empty()
+}
+test "a file from the desktop can be read" {
+    let text="VYRE 2\naktiv\t2\nmapp\t4\t11\t1\tJobb\nmapp\t4\t1\t0\tSamma nummer\nflik\tfile:///C:/hemlig.txt\tFil\t0\t0\t0\nflik\tvyre://settings\tInställningar\t0\t0\t0\ni\t4\nflik\thttps://a.se/\tA\t7\t1\t1\tfile:///C:/x\thttps://a.se/\tedge://settings\thttps://b.se/\ni\t99\nflik\thttps://c.se/\tC\t0\t0\t0\n"
+    let c=core_open(Files { session:session_read(text) },"en-US")
+    let out=core_turn(mut c,1000,1767200000,"!start\t1")
+    assert !out.contains("file:") && has_line(out,"load\t3\thttps://a.se/") && !core_view(c,"tabs\t0\t").contains("file:")
+    assert c.pages[2].before.is_empty() && c.pages[2].after.len()==1 && c.folders.len()==1 && c.folders[0].name=="Jobb" && c.pages[3].folder==0
+}
+test "nothing is restored when the user does not want it" {
+    let c=core_open(Files { settings:"version=2\nåterställ=av\n", session:session_read("VYRE 2\nflik\thttps://a.se/\tA\t0\t0\t0\n") },"sv-SE")
+    let _=core_turn(mut c,1,1,"!start\t1")
+    assert c.pages.len()==1 && c.pages[0].url==START
+}
+test "files that could not be written are written again" {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://a.se/")
+    let _=come(mut c,1,"https://a.se/")
+    let _=core_save(mut c)
+    let _=say_to(mut c,"!unwritten")
+    let names=""
+    for p in batch_parts(core_save(mut c)) { names.push("${p.name}:${p.how} ") }
+    assert names.contains("historik.txt:safe") && names.contains("flikar.txt:quick") && names.contains("tillstand.txt:safe") && names.contains("stangda.txt:quick")
+}
+test "the batch is read as it was written" {
+    let out=""
+    batch(mut out,"a.txt","safe","rad ett\nå\t\u{1F600}\n")
+    batch(mut out,"b.txt","add","")
+    batch(mut out,"c.txt","quick","x\tsafe\t3\n")
+    let parts=batch_parts(out)
+    assert parts.len()==3 && parts[0].text=="rad ett\nå\t\u{1F600}\n" && parts[1].text.is_empty() && parts[2].text=="x\tsafe\t3\n"
+    assert batch_parts("a\tsafe\t9999\nkort").is_empty() && batch_parts("a\tsafe\n").is_empty()
+}
+
+// ------------------------------------------------------------- Lines from Java
+test "no line can stop the core" (seed:u64,mut random:std.Tape) {
+    let verbs=["new","open","go","show","close","unused","undo","reopen","back","forward","reload","stop","move","nudge","duplicate","free","mute","keep","desktop","game","plain","window","folder\tnew","folder\tname","folder\tcolor","folder\tfold","folder\tdissolve","folder\tclose","folder\tfree","folder\tmove","mark","unmark","markedit","markmove","shield","allow","disallow","set","role","forget","unvisit","wipe","!start","!locale","!zone","!away","!tick","!trim","!list","!role","!unwritten","!unguarded","!online","!started","!address","!trail","!title","!finished","!failed","!loading","!stopped","!place","!word","!gone","!link","!window","!downloads","!call",""]
+    let parts=["","0","1","2","3","4","1 2 3","2 2 9","-1","18446744073709551615","99999999999999999999999","-9223372036854775808","new","all","https://a.se/","http://b.se/x#y","https://å.se/ö?q=\u{1F600}","about:blank","vyre://start","vyre://settings","https://","https://:80","http://@","https://[::1]/","javascript:alert(1)","exempel.se","vad är klockan","\u{1F468}\u{200D}\u{1F469}","å","%1 %2","allt","24h","*","camera mic","place","form","media","tyst","cert","host","offline","silent","front","behind","private","outside","shared","på","av","tumme","shield","språk","zh-CN","snål","minne"]
+    let views=["tab\t0","tab\t2","app","tabs\t0\t","tabs\t1\ta","recent\t5","links\t1 2 3","start","hint\ta","hint\thttps://å","wrong\t1","wrong\t2","setup","paused","past\t\t5","past\ta\t18446744073709551615","spans","marks","may\ta.se","allowed\t1\ta.se\tcamera","guarded\thttps://a.se/","script","say\tNy flik\tå","","okänd"]
+    let c=core_open(Files {},"sv-SE")
+    let _=core_turn(mut c,1000,1767200000,"!start\t1\tW")
+    for _ in 0..60 {
+        let lines=""
+        for _ in 0..1+random.pick(3) {
+            lines.push(verbs[random.pick(verbs.len())])
+            for _ in 0..random.pick(6) { lines.push("\t"); lines.push(parts[random.pick(parts.len())]) }
+            lines.push("\n")
+        }
+        let _=core_turn(mut c,c.now+random.pick(9000),c.clock+random.pick(4000),lines)
+        let _=core_view(c,views[random.pick(views.len())])
+        // What has to be true after every turn.
+        let ordinary:u64=0
+        let last:u64=0
+        let done:Vec<u64> = []
+        for p in c.pages {
+            if !p.secret { ordinary=ordinary+1 } else { assert p.folder==0 }
+            assert p.folder==0 || folder_at(c,p.folder)<c.folders.len()
+            if p.folder!=last && p.folder!=0 { assert !holds(done,p.folder); done.push(p.folder) }
+            last=p.folder
+            assert !p.url.starts_with("file:") && !p.url.starts_with("javascript:") && !p.url.starts_with("vyre://settings")
+            assert p.life!=.Away || may_open(p.url) && p.wanted.is_empty() && !p.shown
+        }
+        assert ordinary>0 && page_at(c,c.current)<c.pages.len() && done.len()==c.folders.len()
+        for o in c.orders { assert !o.contains("load\t") || o.contains("\thttp") }
+        if random.pick(5)==0 {
+            let text=core_save(mut c)
+            for p in c.pages { if p.secret && p.url.starts_with("https://hemlig") { assert !text.contains("hemlig") } }
+            let again=core_open(Files { session:session_read(core_session(c)), closed:session_read(closed_session(c)), visits:log_write(c.log), phone:phone_write(c.phone), settings:settings_write(c.settings), marks:marks_write(c.marks), grants:grants_write(c.grants) },"sv-SE")
+            let _=core_turn(mut again,1000,c.clock,"!start\t1\tW")
+            let kept:u64=0
+            for p in c.pages { if !p.secret && (may_open(p.url) || !p.wanted.is_empty()) { kept=kept+1 } }
+            assert !c.settings.restore || again.pages.len()==std.num.max(kept,1)
+        }
+    }
 }

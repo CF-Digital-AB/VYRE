@@ -27,6 +27,7 @@ extern service Sys {
     fn unlink(path:u64) -> i32 = "unlink";
     fn access(path:u64,how:i32) -> i32 = "access";
     fn make_dir(path:u64,mode:u32) -> i32 = "mkdir";
+    fn set_mode(path:u64,mode:u32) -> i32 = "chmod";
     fn setting(name:u64) -> u64 = "getenv";
     fn clock(which:i32,@ptr mut t:[i64]) -> i32 = "clock_gettime";
     fn local_parts(mut t:i64,@ptr mut parts:[i32]) -> u64 = "localtime_r";

@@ -1,0 +1,373 @@
+namespace vyre
+
+// Tabs as the overview lists them: "1 2 [3: 4 5]". The one on show has a star.
+fn row_of(c:Core) -> str {
+    let out=""
+    let folder:u64=0
+    for p in c.pages {
+        if p.folder!=folder { if folder!=0 { out.push("] ") }; if p.folder!=0 { out.push("[${p.folder}: ") }; folder=p.folder }
+        out.push("${p.id}${if p.id==c.current {"*"} else {""}}${if p.secret {"p"} else {""}} ")
+    }
+    if folder!=0 { out.push("]") }
+    out.trim().clone()
+}
+// Tab 1 to n, all with an address. The last one is on show.
+fn filled(n:u64) -> Core {
+    let c=fresh()
+    let _=say_to(mut c,"go\t1\thttps://s1.se/")
+    let _=come(mut c,1,"https://s1.se/")
+    for k in 2..n+1 { let _=say_to(mut c,"open\thttps://s$k.se/\tfront"); let _=come(mut c,k,"https://s$k.se/") }
+    c
+}
+
+// ------------------------------------------------------------- Closing
+test "closing many is one operation with one undo" {
+    let c=filled(6)
+    let _=say_to(mut c,"folder\tnew\t2 3")
+    let out=say_to(mut c,"close\t6 2 3 5")
+    assert count_of(out,"say\t")==1 && has_line(out,"say\t4 flikar är stängda\tÅngra\tundo") && count_of(out,"front\t")==1 && count_of(out,"make\t")==0
+    assert row_of(c)=="1 4*" && c.folders.is_empty() && tab(c,"closed")=="4"
+    let _=say_to(mut c,"undo")
+    assert row_of(c)=="1 [1: 2 3 ] 4 5 6*" && c.folders[0].name=="Ny mapp" && tab(c,"closed")=="0"
+    assert is_quiet(say_to(mut c,"undo")) && row_of(c)=="1 [1: 2 3 ] 4 5 6*"
+}
+test "undo brings a folder back with its name, colour and fold" {
+    let c=filled(5)
+    let _=say_to(mut c,"folder\tnew\t2 4\nfolder\tname\t1\tResan i maj\nfolder\tcolor\t1\t5\nfolder\tfold\t1\t1")
+    assert has_line(core_view(c,"tabs\t0\t"),"folder\t1\tResan i maj\t5\t1\t2\ts2.se\ts4.se")
+    let _=say_to(mut c,"folder\tclose\t1")
+    assert row_of(c)=="1 3 5*" && c.folders.is_empty()
+    // In the meantime another folder is made. It must not get the same number.
+    let _=say_to(mut c,"folder\tnew\t5\nfolder\tname\t2\tAnnan")
+    let _=say_to(mut c,"reopen")
+    assert c.folders.len()==2 && row_of(c)=="1 [1: 2 4* ] 3 [2: 5 ]"
+    assert has_line(core_view(c,"tabs\t0\t"),"folder\t1\tResan i maj\t5\t1\t2\ts2.se\ts4.se")
+}
+test "one closed tab finds its way back between the others and into its folder" {
+    let c=filled(6)
+    let _=say_to(mut c,"folder\tnew\t2 3 4\nclose\t3")
+    // Everything has moved since.
+    let _=say_to(mut c,"move\t5\t1\t0\nclose\t1")
+    c.now=c.now+60000
+    let _=say_to(mut c,"!list\t1\nreopen")
+    let _=say_to(mut c,"reopen\n!list\t0")
+    assert row_of(c)=="5 1 [1: 2 3 4 ] 6*"
+}
+test "closings while the message is shown are one batch" {
+    let c=filled(8)
+    assert has_line(say_to(mut c,"close\t2"),"say\tFliken är stängd\tÅngra\tundo")
+    assert has_line(say_to(mut c,"close\t5"),"say\t2 flikar är stängda\tÅngra\tundo") && has_line(say_to(mut c,"close\t3"),"say\t3 flikar är stängda\tÅngra\tundo")
+    let _=say_to(mut c,"undo")
+    assert row_of(c)=="1 2 3 4 5 6 7 8*" && c.closed.is_empty()
+    // After the message has gone each batch comes back on its own, the latest first.
+    let _=say_to(mut c,"close\t8")
+    c.now=c.now+30000
+    let _=say_to(mut c,"close\t2 3")
+    c.now=c.now+30000
+    assert c.closed.len()==2 && tab(c,"closed")=="2"
+    let _=say_to(mut c,"reopen")
+    assert row_of(c)=="1 2 3* 4 5 6 7" && tab(c,"closed")=="1"
+    let _=say_to(mut c,"reopen")
+    assert row_of(c)=="1 2 3 4 5 6 7 8*" && is_quiet(say_to(mut c,"reopen"))
+}
+test "the last tab leaves an empty one, which goes when the others come back" {
+    let c=filled(3)
+    let _=say_to(mut c,"folder\tnew\t1 2\n!list\t1")
+    let _=say_to(mut c,"close\t1 2 3")
+    assert c.pages.len()==1 && c.pages[0].url==START && c.current==4
+    let _=say_to(mut c,"undo")
+    assert row_of(c)=="[1: 1 2 ] 3*"
+    // If something has been opened in it, it stays.
+    let _=say_to(mut c,"close\t1 2 3")
+    let _=say_to(mut c,"go\t5\thttps://ny.se/")
+    let _=say_to(mut c,"undo")
+    assert c.pages.len()==4
+}
+test "an empty tab is closed without a word" {
+    let c=filled(2)
+    let _=say_to(mut c,"new\t0")
+    assert !say_to(mut c,"close\t3").contains("say\t") && c.closed.is_empty() && c.current==2
+    let _=say_to(mut c,"new\t0\nshow\t1")
+    // One that was opened for typing goes back to the tab before it.
+    let _=say_to(mut c,"new\t0")
+    let _=say_to(mut c,"unused\t5")
+    assert c.current==1 && page_at(c,5)==c.pages.len()
+    let _=say_to(mut c,"unused\t1")
+    assert page_at(c,1)<c.pages.len()
+}
+test "the tab beside comes instead, but not out of a folded folder" {
+    let c=filled(6)
+    let _=say_to(mut c,"folder\tnew\t3 4\nfolder\tfold\t1\t1\nshow\t2")
+    let _=say_to(mut c,"close\t2")
+    assert c.current==5
+    let _=say_to(mut c,"close\t5")
+    let _=say_to(mut c,"close\t6")
+    assert c.current==1
+    let _=say_to(mut c,"close\t1")
+    assert c.current==3 || c.current==4
+}
+test "closing what a link opened shows the page with the link" {
+    let c=filled(4)
+    let _=say_to(mut c,"open\thttps://lank.se/\tfront\t2")
+    let _=come(mut c,5,"https://lank.se/")
+    assert row_of(c)=="1 2 5* 3 4"
+    let _=say_to(mut c,"close\t5")
+    assert c.current==2
+}
+test "a closed batch outlives a restart" {
+    let c=filled(4)
+    let _=say_to(mut c,"folder\tnew\t2 3\nfolder\tname\t1\tJobb\nshow\t3")
+    let _=say_to(mut c,"close\t3 4")
+    let parts=batch_parts(core_save(mut c))
+    let tabs=""
+    let closed=""
+    for p in parts { if p.name=="flikar.txt" { tabs=p.text.clone() } else if p.name=="stangda.txt" { closed=p.text.clone() } }
+    assert is_whole(closed,2)
+    let again=core_open(Files { session:session_read(tabs), closed:session_read(closed) },"sv-SE")
+    let _=core_turn(mut again,1000,1767300000,"!start\t1")
+    assert tab(again,"closed")=="2" && say_to(mut again,"reopen").contains("load\t1\thttps://s3.se/")
+    assert row_of(again)=="3 [1: 4 1* ] 2" && again.folders.len()==1
+    assert saved(mut again,"stangda.txt")=="VYRE 2\naktiv\t0\nslut\t0\n"
+}
+test "private tabs close for good" {
+    let c=filled(2)
+    let _=say_to(mut c,"new\t1")
+    let _=say_to(mut c,"go\t3\thttps://hemlig.se/")
+    let _=come(mut c,3,"https://hemlig.se/")
+    let _=say_to(mut c,"open\thttps://hemlig2.se/\tbehind\t3")
+    assert row_of(c)=="1 2 3*p 4p"
+    let out=say_to(mut c,"close\t3")
+    assert !out.contains("say\t") && c.current==4 && c.closed.is_empty() && !out.contains("clean")
+    let last=say_to(mut c,"close\t4 1")
+    assert has_line(last,"clean") && has_line(last,"say\tDe privata flikarna är stängda") && c.current==2 && c.closed[0].closed.len()==1
+    assert !core_save(mut c).contains("hemlig")
+}
+test "a hundred and four tabs close and come back as they were" {
+    let c=filled(1)
+    for n in 2..105 { let _=say_to(mut c,"open\thttps://s$n.se/\tbehind") }
+    let _=say_to(mut c,"folder\tnew\t10 20 30\nfolder\tnew\t40 41 42 43\nfolder\tfold\t2\t1\nshow\t20")
+    let before=row_of(c)
+    let text=core_view(c,"tabs\t0\t")
+    let all=""
+    for p in c.pages { all.push("${p.id} ") }
+    let _=say_to(mut c,"!list\t1")
+    let out=say_to(mut c,"close\t$all")
+    assert c.pages.len()==1 && count_of(out,"say\t")==1 && out.contains("104 flikar är stängda") && !out.contains("make\t")
+    let _=say_to(mut c,"undo")
+    assert row_of(c)==before && core_view(c,"tabs\t0\t").replace("l\n","\n")==text.replace("l\n","\n")
+    // One at a time as fast as a finger can, and one Undo.
+    for p in all.trim().split(" ") { let _=core_turn(mut c,c.now+100,c.clock,"close\t$p") }
+    assert c.closed.len()==1 && c.closed[0].closed.len()==104
+    let _=say_to(mut c,"undo")
+    assert row_of(c)==before
+}
+test "any tabs can be closed in any order and come back" (seed:u64,mut random:std.Tape) {
+    let c=filled(12)
+    for _ in 0..4 {
+        let some=""
+        for _ in 0..1+random.pick(4) { some.push("${1+random.pick(12)} ") }
+        let _=say_to(mut c,"folder\tnew\t$some")
+    }
+    for _ in 0..3 { let _=say_to(mut c,"folder\tfold\t${1+random.pick(4)}\t1") }
+    let _=say_to(mut c,"show\t${1+random.pick(12)}\n!list\t1")
+    let before=row_of(c)
+    let folders=core_view(c,"tabs\t0\t")
+    for _ in 0..1+random.pick(6) {
+        let some=""
+        for _ in 0..1+random.pick(5) { some.push("${1+random.pick(12)} ") }
+        let _=core_turn(mut c,c.now+random.pick(4000),c.clock,"close\t$some")
+    }
+    let _=say_to(mut c,"undo")
+    assert row_of(c)==before
+    assert folders.replace("l\n","\n")==core_view(c,"tabs\t0\t").replace("l\n","\n")
+}
+
+// ------------------------------------------------------------- Opening
+test "a link opens beside its page, in its folder" {
+    let c=filled(3)
+    let _=say_to(mut c,"folder\tnew\t1 2")
+    let out=say_to(mut c,"open\thttps://x.se/\tbehind\t1")
+    assert has_line(out,"say\tÖppnad i en ny flik\tVisa\tshow\t4") && !out.contains("make\t")
+    let _=say_to(mut c,"open\thttps://y.se/\tbehind\t1\nopen\thttps://z.se/\tfront")
+    assert row_of(c)=="[1: 1 4 5 2 ] 3 6*"
+    let secret=say_to(mut c,"open\thttps://w.se/\tprivate\t1")
+    assert has_line(secret,"say\tÖppnad i en privat flik\tVisa\tshow\t7") && c.pages[6].secret && c.pages[6].folder==0
+    // From a private page everything stays private.
+    let _=say_to(mut c,"open\thttps://v.se/\tbehind\t7")
+    assert c.pages[7].secret
+}
+test "a new tab can be put in a folder" {
+    let c=filled(3)
+    let _=say_to(mut c,"folder\tnew\t1 2\nfolder\tfold\t1\t1\nnew\t0\t1")
+    assert row_of(c)=="[1: 1 2 4* ] 3" && !c.folders[0].shut
+    let _=say_to(mut c,"new\t0\t99\nnew\t1\t1")
+    assert row_of(c)=="[1: 1 2 4 ] 3 5 6*p"
+}
+test "a copy has the whole way there" {
+    let c=filled(1)
+    let _=say_to(mut c,"!started\t1\thttps://b.se/\n!title\t1\tB\n!trail\t1\t1\thttps://s1.se/\thttps://b.se/\nduplicate\t1")
+    assert row_of(c)=="1 2*" && c.pages[1].title=="B" && c.pages[1].url=="https://b.se/" && tab(c,"back")=="page" && c.pages[1].before.len()==2
+}
+test "there is an end to how many tabs there can be" {
+    let c=fresh()
+    for _ in 1..1000 { let p=new_page(mut c,"https://a.se/",false); c.pages.push(p) }
+    for line in ["new\t0","open\thttps://b.se/\tfront","duplicate\t2"] { assert say_to(mut c,line).contains("VYRE kan ha högst 1000 flikar öppna") && c.pages.len()==1000 }
+    assert say_to(mut c,"close\t2").contains("say") && say_to(mut c,"new\t0").contains("front\t1001")
+}
+
+test "a window that nobody asked for waits for an answer" {
+    let c=filled(2)
+    let out=say_to(mut c,"!window\t2\t0")
+    assert has_line(out,"say\tShield stoppade ett fönster som sidan försökte öppna\tÖppna\twindow\t2") && c.pages.len()==2
+    // Once is enough, and a page that is not seen has nothing to ask about.
+    assert !say_to(mut c,"!window\t2\t0").contains("say\t") && !say_to(mut c,"!window\t1\t0").contains("say\t") && !say_to(mut c,"!window\t1\t1").contains("make\t3\t0\t0\t1")
+    assert say_to(mut c,"window\t2").contains("make\t3\t0\t0\t2\n") && c.current==3
+    let _=say_to(mut c,"close\t3\nnew\t1")
+    let _=say_to(mut c,"go\t4\thttps://hemlig.se/")
+    let _=come(mut c,4,"https://hemlig.se/")
+    assert say_to(mut c,"!window\t4\t1").contains("make\t5\t1\t0\t4\n") && c.pages[page_at(c,5)].secret
+}
+test "links can be copied from many tabs at once" {
+    let c=filled(3)
+    let _=say_to(mut c,"new\t0")
+    assert core_view(c,"links\t3 1 4 99")=="https://s1.se/\nhttps://s3.se/"
+}
+test "some chosen tabs are put away, but not what must stay" {
+    let c=filled(5)
+    let _=say_to(mut c,"!word\t2\tform\nkeep\t3 4\t1\nkeep\t4\t0")
+    let out=say_to(mut c,"free\t2 3 4 5")
+    assert has_line(out,"drop\t4") && count_of(out,"drop\t")==1 && out.contains("say\tEn flik frigjordes.")
+    let _=say_to(mut c,"folder\tnew\t1 3")
+    assert has_line(say_to(mut c,"folder\tfree\t1"),"drop\t1") && c.pages[page_at(c,3)].life!=.Away
+}
+
+// ------------------------------------------------------------- Moving
+test "tabs move before another and into folders" {
+    let c=filled(7)
+    let _=say_to(mut c,"folder\tnew\t2 3")
+    let out=say_to(mut c,"move\t6 5\t0\t1")
+    assert has_line(out,"say\t2 flikar flyttades till Ny mapp\tÅngra\tundo") && row_of(c)=="1 [1: 2 3 5 6 ] 4 7*"
+    let _=say_to(mut c,"undo")
+    assert row_of(c)=="1 [1: 2 3 ] 4 5 6 7*"
+    assert say_to(mut c,"move\t7\t3\t1").contains("Fliken flyttades till Ny mapp") && row_of(c)=="1 [1: 2 7* 3 ] 4 5 6"
+    // Moved within the folder: nothing to tell.
+    assert !say_to(mut c,"move\t3\t2\t1").contains("say\t") && row_of(c)=="1 [1: 3 2 7* ] 4 5 6"
+    assert say_to(mut c,"move\t2 3\t1\t0").contains("2 flikar togs ut ur mappar") && row_of(c)=="3 2 1 [1: 7* ] 4 5 6"
+    let _=say_to(mut c,"undo")
+    assert row_of(c)=="1 [1: 3 2 7* ] 4 5 6"
+    let _=say_to(mut c,"move\t3 2 7\t0\t0")
+    assert row_of(c)=="1 4 5 6 3 2 7*" && c.folders.is_empty()
+}
+test "a move that cannot be is not made" {
+    let c=filled(4)
+    let _=say_to(mut c,"folder\tnew\t2")
+    let before=row_of(c)
+    for line in ["move\t1\t99\t0","move\t1\t0\t99","move\t99\t1\t0","move\t\t1\t0","move","nudge\t1\t-1","nudge\t4\t1","nudge\t3\t0","folder\tcolor\t1\t8","folder\tmove\t1\t2","folder\tmove\t1\t99","folder\tnew\t99","folder\tnonsens\t1","folder"] { let _=say_to(mut c,line); assert row_of(c)==before && c.folders.len()==1 && c.folders[0].color==0 }
+}
+test "moving to a new folder opens its sheet" {
+    let c=filled(3)
+    let out=say_to(mut c,"move\t1 3\t0\tnew")
+    assert has_line(out,"options\t1") && row_of(c)=="2 [1: 1 3* ]"
+    let _=say_to(mut c,"undo")
+    assert row_of(c)=="1 2 3*" && c.folders.is_empty()
+}
+test "one step at a time goes in and out of folders" {
+    let c=filled(5)
+    let _=say_to(mut c,"folder\tnew\t2 3")
+    let seen=""
+    for _ in 0..5 { let _=say_to(mut c,"nudge\t5\t-1"); seen.push("${row_of(c)}|") }
+    assert seen=="1 [1: 2 3 ] 5* 4|1 [1: 2 3 5* ] 4|1 [1: 2 5* 3 ] 4|1 [1: 5* 2 3 ] 4|1 5* [1: 2 3 ] 4|"
+    let _=say_to(mut c,"folder\tfold\t1\t1\nnudge\t5\t1")
+    assert row_of(c)=="1 [1: 2 3 ] 5* 4"
+    let _=say_to(mut c,"nudge\t5\t-1")
+    assert row_of(c)=="1 5* [1: 2 3 ] 4"
+}
+test "a folder moves in one piece and never into another" {
+    let c=filled(6)
+    let _=say_to(mut c,"folder\tnew\t1 2\nfolder\tnew\t4 5")
+    let _=say_to(mut c,"folder\tmove\t1\t5")
+    assert row_of(c)=="3 [1: 1 2 ] [2: 4 5 ] 6*"
+    let _=say_to(mut c,"folder\tmove\t1\t0")
+    assert row_of(c)=="3 [2: 4 5 ] 6* [1: 1 2 ]"
+    let _=say_to(mut c,"folder\tmove\t2\t3\nundo")
+    assert row_of(c)=="[2: 4 5 ] 3 6* [1: 1 2 ]"
+}
+test "a folder that is dissolved can be put together again" {
+    let c=filled(5)
+    let _=say_to(mut c,"folder\tnew\t2 3 4\nfolder\tname\t1\tA\tB")
+    let out=say_to(mut c,"folder\tdissolve\t1")
+    assert has_line(out,"say\tMappen är borttagen\tÅngra\tundo") && c.folders.is_empty() && row_of(c)=="1 2 3 4 5*"
+    // What came since stays where it is.
+    let _=say_to(mut c,"open\thttps://ny.se/\tbehind\t3\nmove\t2\t0\t0")
+    let _=say_to(mut c,"undo")
+    assert c.folders.len()==1 && c.folders[0].name=="A" && row_of(c)=="1 [1: 2 3 4 ] 6 5*"
+}
+test "a message that is still there takes back what it says" {
+    let c=filled(6)
+    let _=say_to(mut c,"close\t3")
+    // None of these says anything.
+    let _=say_to(mut c,"folder\tnew\t4 5\nmove\t2\t1\t0\nnudge\t6\t-1\nfolder\tmove\t1\t2\nfolder\tfold\t1\t1")
+    let _=say_to(mut c,"undo")
+    assert page_at(c,3)<c.pages.len() && c.folders.len()==1 && c.closed.is_empty()
+}
+test "every folder gets a colour of its own" {
+    let c=filled(10)
+    for n in 1..9 { let _=say_to(mut c,"folder\tnew\t$n"); assert c.folders[n-1].color==n-1 }
+    let _=say_to(mut c,"folder\tdissolve\t4\nfolder\tnew\t4")
+    assert c.folders[7].color==3
+    let _=say_to(mut c,"folder\tname\t9\t  \nfolder\tfold\tall\t1")
+    assert c.folders[7].name=="Ny mapp" && c.folders[0].shut && c.folders[7].shut
+}
+test "swiping passes over folded folders and the other kind of tab" {
+    let c=filled(5)
+    let _=say_to(mut c,"folder\tnew\t2 3\nfolder\tfold\t1\t1\nnew\t1\nshow\t4")
+    assert tab(c,"prev")=="1" && tab(c,"next")=="5"
+    let _=say_to(mut c,"show\t5")
+    assert tab(c,"next").is_empty()
+    let _=say_to(mut c,"show\t2")
+    assert tab(c,"prev")=="1" && tab(c,"next")=="4"
+    let _=say_to(mut c,"show\t6")
+    assert tab(c,"prev").is_empty() && tab(c,"next").is_empty()
+}
+test "the last used come first" {
+    let c=filled(5)
+    let _=say_to(mut c,"show\t2\nopen\thttps://x.se/\tbehind\nnew\t1")
+    let _=say_to(mut c,"show\t4")
+    let list=""
+    for l in core_view(c,"recent\t5").lines() { list.push(field(l.split("\t"),1)) }
+    // Tab 2 was never on the screen: the same turn went on to a private one.
+    assert list=="53216" && core_view(c,"recent\t2").lines().len()==2
+}
+test "the hints come once" {
+    let c=filled(8)
+    assert say_to(mut c,"!list\t1").contains("Håll på en flik för att välja flera") && !say_to(mut c,"!list\t0\n!list\t1").contains("say\t")
+    for n in 1..10 { assert !say_to(mut c,"show\t${n%8+1}").contains("say\t") }
+    assert say_to(mut c,"show\t5").contains("Håll på flikknappen") && !say_to(mut c,"show\t6").contains("say\t")
+    let p=phone_read(phone_write(c.phone))
+    assert p.tips.len()==2 && p.switches==c.phone.switches
+}
+
+// ------------------------------------------------------------- Favourites
+test "a page is saved as a favourite and taken away again" {
+    let c=filled(4)
+    c.marks=[]
+    assert has_line(say_to(mut c,"mark\t1"),"say\tSparad som favorit\tÅngra\tundo") && c.marks.len()==1
+    let _=say_to(mut c,"show\t1")
+    assert tab(c,"marked")=="1"
+    assert has_line(say_to(mut c,"mark\t1 2 3"),"say\t2 sparades som favoriter\tÅngra\tundo") && c.marks.len()==3
+    let _=say_to(mut c,"undo")
+    assert c.marks.len()==1
+    assert has_line(say_to(mut c,"mark\t1"),"say\tFavoriten togs bort\tÅngra\tundo") && c.marks.is_empty()
+    let _=say_to(mut c,"undo\nnew\t0\nmark\t5")
+    assert c.marks.len()==1 && saved(mut c,"favoriter.txt")=="https://s1.se/\ts1.se\n"
+    let _=say_to(mut c,"unmark\thttps://s1.se/")
+    assert saved(mut c,"favoriter.txt")=="\n" && core_open(Files { marks:"\n" },"sv-SE").marks.is_empty()
+}
+test "favourites can be moved and changed, but not into something else" {
+    let c=fresh()
+    c.marks=marks_read("https://a.se/\tA\nhttps://b.se/\tB\nhttps://c.se/\tC\n")
+    let _=say_to(mut c,"markmove\t2\t0\nmarkedit\t1\tNytt namn\texempel.se/x")
+    assert marks_write(c.marks)=="https://c.se/\tC\nhttps://exempel.se/x\tNytt namn\nhttps://b.se/\tB\n"
+    let before=marks_write(c.marks)
+    for line in ["markmove\t0\t3","markmove\t9\t0","markmove\t\t0","markedit\t0\tX\tinte en adress","markedit\t0\tX\tjavascript:alert(1)","markedit\t0\tX\tvyre://settings","markedit\tx\tX\thttps://d.se/","unmark\thttps://d.se/"] { let _=say_to(mut c,line); assert marks_write(c.marks)==before }
+}

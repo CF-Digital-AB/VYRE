@@ -1,0 +1,127 @@
+namespace vyre
+
+test "what is shared is read for its first address" {
+    let want=["Se här: https://exempel.se/a.","https://exempel.se/a","(https://sv.wikipedia.org/wiki/Mercurius_(planet))","https://sv.wikipedia.org/wiki/Mercurius_(planet)","\"HTTP://Exempel.se/å\" sa hon","HTTP://Exempel.se/å","<https://a.se?x=1>, https://b.se","https://a.se?x=1","titel https:// slut","titel https:// slut","vad är klockan","vad är klockan","exempel.se","exempel.se",""," "]
+    for i in 0..want.len()/2 { assert shared_address(want[i*2])==want[i*2+1].trim() }
+    let c=fresh()
+    assert say_to(mut c,"open\tLäs detta https://exempel.se/a! Bra va\tshared").contains("load\t2\thttps://exempel.se/a\n") && c.pages[1].outside
+    assert say_to(mut c,"open\tvad är klockan\tshared").contains("load\t3\thttps://www.qwant.com/?q=vad+")
+    // Another app never gets to open one of VYRE's own pages, a file or a program.
+    let n=c.pages.len()
+    for bad in ["vyre://settings","vyre://start"] { assert !say_to(mut c,"open\t$bad\toutside").contains("make") && c.pages.len()==n }
+    for bad in ["file:///data/data/se.cfdigital.vyre/files/VYRE/flikar.txt","content://x/y","javascript:alert(1)","intent:#Intent;end"] { assert say_to(mut c,"open\t$bad\toutside").contains("\thttps://www.qwant.com/?q=") }
+}
+test "a long text is cut before it is searched for" {
+    let long=""
+    for _ in 0..3000 { long.push("räka ") }
+    let url=phone_address(long,"qwant")
+    assert url.starts_with("https://www.qwant.com/") && url.len()<12000 && is_search(long,"qwant") && !is_search("exempel.se","qwant")
+}
+test "http becomes https and back" {
+    assert with_https("http://a.se:80/x:80")=="https://a.se/x:80" && with_https("http://a.se:8080")=="https://a.se:8080" && with_https("HTTP://a.se")=="https://a.se"
+    assert with_http("https://a.se/ä")=="http://a.se/ä" && with_http("http://å")=="http://å" && is_plain("http://a.se") && !is_plain("https://a.se") && !is_plain("about:blank") && !is_plain("")
+}
+
+// ------------------------------------------------------------- Shield
+test "a pause is told and holds for the whole site" {
+    let c=filled(2)
+    let _=say_to(mut c,"go\t2\thttps://www.exempel.co.uk/x")
+    let _=come(mut c,2,"https://www.exempel.co.uk/x")
+    let out=say_to(mut c,"shield\twww.exempel.co.uk\t0")
+    assert has_line(out,"say\tShield är pausad på exempel.co.uk") && has_line(out,"reload\t2") && has_line(core_view(c,"paused"),"site\texempel.co.uk")
+    assert core_view(c,"guarded\thttps://m.exempel.co.uk/")=="0" && core_view(c,"guarded\thttps://annan.co.uk/")=="1"
+    assert saved(mut c,"installningar.txt").contains("pausade=exempel.co.uk\n")
+    assert has_line(say_to(mut c,"shield\texempel.co.uk\t1"),"say\tShield är på på exempel.co.uk") && core_view(c,"paused").is_empty()
+    for bad in ["shield\t\t0","shield\ta b\t0","shield\t'x\t0","shield\tå.se\t0"] { assert !say_to(mut c,bad).contains("say\t") && c.settings.paused.is_empty() }
+}
+test "Shield follows where the tab is going" {
+    let c=filled(1)
+    let _=say_to(mut c,"shield\ts1.se\t0")
+    assert say_to(mut c,"go\t1\thttps://b.se/").contains("shield\t1\t1\nload\t1\t") && tab(c,"shield")=="paused"
+    // Nothing came of it, so the page that is still there is what counts.
+    assert say_to(mut c,"!loading\t1\t0").contains("shield\t1\t0\n")
+}
+test "Shield that cannot be asked is not called on" {
+    let c=filled(1)
+    let out=say_to(mut c,"!unguarded")
+    assert out.contains("say\tShield gick inte att starta.") && tab(c,"shield")=="off" && !say_to(mut c,"!unguarded").contains("say\t")
+}
+
+// ------------------------------------------------------------- Permissions
+test "an answer holds as long as the tab stays on the site" {
+    let c=filled(1)
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="ask"
+    let _=say_to(mut c,"allow\t1\ts1.se\tcamera mic\t1\t0")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="yes" && core_view(c,"allowed\t1\tS1.SE\tmic")=="yes" && core_view(c,"allowed\t1\ts1.se\tplace")=="ask"
+    let _=come(mut c,1,"https://s1.se/annan")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="yes"
+    let _=come(mut c,1,"https://b.se/")
+    let _=come(mut c,1,"https://s1.se/")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="ask" && !core_save(mut c).contains("tillstand")
+}
+test "a no is not asked again until the user loads the page again" {
+    let c=filled(1)
+    let _=say_to(mut c,"allow\t1\ts1.se\tplace\t0\t0\nallow\t1\ts1.se\tmic\t1\t0")
+    let _=come(mut c,1,"https://s1.se/x")
+    assert core_view(c,"allowed\t1\ts1.se\tplace")=="no"
+    let _=say_to(mut c,"reload\t1")
+    assert core_view(c,"allowed\t1\ts1.se\tplace")=="ask" && core_view(c,"allowed\t1\ts1.se\tmic")=="yes"
+}
+test "a remembered answer is for one exact host and can be taken back" {
+    let c=filled(2)
+    let _=say_to(mut c,"allow\t1\ts1.se\tcamera place\t1\t1\nallow\t1\ts1.se\tplace\t0\t1")
+    let text=saved(mut c,"tillstand.txt")
+    assert text=="\ns1.se\tcamera\t1\ns1.se\tplace\t0\n" && grants_write(grants_read(text))==text
+    let _=say_to(mut c,"show\t2")
+    let _=come(mut c,2,"https://s1.se/annan")
+    assert core_view(c,"allowed\t2\ts1.se\tcamera")=="yes" && core_view(c,"allowed\t2\twww.s1.se\tcamera")=="ask" && core_view(c,"allowed\t2\ts1.se:8443\tcamera")=="ask"
+    assert core_view(c,"may\ts1.se")=="may\tcamera\t1\nmay\tplace\t0\n"
+    let _=say_to(mut c,"disallow\ts1.se\tcamera")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="ask" && saved(mut c,"tillstand.txt")=="\ns1.se\tplace\t0\n"
+}
+test "a private tab neither leaves an answer nor gets a yes from one" {
+    let c=filled(1)
+    let _=come(mut c,1,"https://hemlig.se/")
+    let _=say_to(mut c,"allow\t1\themlig.se\tcamera\t1\t1\nallow\t1\themlig.se\tmic\t0\t1\nnew\t1")
+    let _=say_to(mut c,"go\t2\thttps://hemlig.se/")
+    let _=come(mut c,2,"https://hemlig.se/")
+    let _=core_save(mut c)
+    assert core_view(c,"allowed\t2\themlig.se\tcamera")=="ask" && core_view(c,"allowed\t2\themlig.se\tmic")=="no"
+    let _=say_to(mut c,"allow\t2\themlig.se\tcamera place\t1\t1")
+    assert core_view(c,"allowed\t2\themlig.se\tplace")=="yes" && !core_save(mut c).contains("tillstand") && c.grants.len()==2
+}
+test "a yes to a site is not a yes to a page that has put the site inside itself" {
+    let c=filled(1)
+    let _=say_to(mut c,"allow\t1\ts1.se\tcamera\t1\t1")
+    let _=come(mut c,1,"https://ond.se/")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="ask"
+    // The answer here holds here, until the tab leaves, and is not kept.
+    let _=say_to(mut c,"allow\t1\ts1.se\tcamera mic\t1\t1")
+    assert core_view(c,"allowed\t1\ts1.se\tmic")=="yes" && c.grants.len()==1
+    let _=come(mut c,1,"https://ond2.se/")
+    assert core_view(c,"allowed\t1\ts1.se\tmic")=="ask" && core_view(c,"allowed\t1\ts1.se\tcamera")=="ask"
+    // A no is kept, wherever it was given.
+    let _=say_to(mut c,"allow\t1\ts1.se\tplace\t0\t1")
+    let _=come(mut c,1,"https://s1.se/")
+    assert core_view(c,"allowed\t1\ts1.se\tplace")=="no" && core_view(c,"allowed\t1\ts1.se\tcamera")=="yes"
+    let _=come(mut c,1,"https://s1.se:8443/")
+    let _=say_to(mut c,"allow\t1\ts1.se:8443\tmic\t1\t1")
+    assert core_view(c,"allowed\t1\ts1.se:8443\tmic")=="yes" && c.grants.len()==3
+}
+test "only a page over https gets anything" {
+    let c=filled(1)
+    let _=say_to(mut c,"allow\t1\ts1.se\tcamera\t1\t1")
+    c.hosts.push("s1.se")
+    let _=come(mut c,1,"http://s1.se/")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="no"
+    let _=come(mut c,1,"https://s1.se/")
+    assert core_view(c,"allowed\t1\ts1.se\tcamera")=="yes" && core_view(c,"allowed\t9\ts1.se\tcamera")=="no" && core_view(c,"allowed\t1\ts1.se\tmidi")=="no"
+    for bad in ["allow\t1\ta b\tmic\t1\t1","allow\t1\t\tmic\t1\t1","allow\t1\ts1.se\tmidi\t1\t1","allow\t1\ts1.se\tmic\t\t1","allow\t1\ts1.se\tmic"] { let _=say_to(mut c,bad); assert c.grants.len()==1 }
+    assert grants_read("s1.se\tcamera\n\tmic\t1\na.se\tmic\t2\nå\tmic\t1\na.se\tmic\t1\na.se\tmic\t0\n").len()==1
+}
+test "what a site has saved is wiped by its site" {
+    let c=filled(1)
+    let out=say_to(mut c,"wipe\tm.s1.se")
+    assert has_line(out,"wipe\ts1.se") && has_line(out,"say\tDet som m.s1.se hade sparat är raderat")
+    assert has_line(say_to(mut c,"wipe\t*"),"wipe\t*") && !say_to(mut c,"wipe\t").contains("wipe") && !say_to(mut c,"wipe\ta b").contains("wipe")
+}

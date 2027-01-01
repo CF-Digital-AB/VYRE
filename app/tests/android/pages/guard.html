@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>Shield</title>
+<p id="out">nothing yet</p>
+<p id="self">nothing yet</p>
+<script>const say=s=>out.textContent=s;let n=0,hit=[]
+const ask=u=>new Promise(r=>{const s=document.createElement('script');s.src=u;s.onload=()=>r('came');s.onerror=()=>r('error');document.head.append(s)})
+window.ran=0
+Promise.all([1,2,3].map(i=>ask('http://ads.localhost:8402/ran.js?'+i))).then(()=>{say('ran '+ran);self.textContent='ready'})
+if('serviceWorker' in navigator)navigator.serviceWorker.register('worker.js').then(r=>navigator.serviceWorker.ready).then(()=>navigator.serviceWorker.controller||new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r))).then(()=>fetch('through-worker')).then(r=>r.text()).then(t=>document.getElementById('self').textContent='worker '+t,e=>document.getElementById('self').textContent='worker '+e)</script>

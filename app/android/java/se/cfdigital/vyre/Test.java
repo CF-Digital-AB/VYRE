@@ -6,6 +6,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.TextView;
 import java.io.BufferedReader;
 import java.io.File;
@@ -63,7 +65,7 @@ final class Test {
                 Files.delete(order.toPath());
             }
             StringBuilder places = new StringBuilder();
-            walk(m.root, places);
+            walk(m.getWindow().getDecorView(), places);
             write("lage.txt", places.toString());
             if (changed || !new File(folder, "state.txt").exists()) write("state.txt", "# tab\n" + m.core.text("tab", 0) + "# app\n" + m.core.text("app") + "# tabs\n" + m.core.text("tabs", 0, "") + "# private\n" + m.core.text("tabs", 1, ""));
             changed = false;
@@ -72,14 +74,26 @@ final class Test {
         }
     }
 
+    /** What a screen reader cannot reach lies under something else. */
     private void walk(View v, StringBuilder out) {
-        if (v.getVisibility() != View.VISIBLE) return;
+        if (v.getVisibility() != View.VISIBLE || v.getImportantForAccessibility() == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) return;
         CharSequence name = v.getContentDescription() != null ? v.getContentDescription() : v instanceof TextView ? ((TextView) v).getText() : "";
+        if (name.length() == 0 && v instanceof TextView && ((TextView) v).getHint() != null) name = ((TextView) v).getHint();
         Rect r = new Rect();
         if ((name.length() > 0 || v.isClickable() || v instanceof Web) && v.getGlobalVisibleRect(r))
             out.append(r.left).append(' ').append(r.top).append(' ').append(r.right).append(' ').append(r.bottom).append(' ')
                     .append(v.isClickable() ? "tap" : "text").append(' ').append(v.getClass().getSimpleName()).append('\t')
                     .append(name.toString().replace('\n', ' ')).append('\n');
+        // Buttons that are drawn in a view are there for a screen reader, with numbers from 1.
+        AccessibilityNodeProvider drawn = v instanceof Web ? null : v.getAccessibilityNodeProvider();
+        for (int i = 1; drawn != null; i++) {
+            AccessibilityNodeInfo n = drawn.createAccessibilityNodeInfo(i);
+            if (n == null) break;
+            if (!n.isVisibleToUser()) continue;
+            n.getBoundsInScreen(r);
+            CharSequence said = n.getContentDescription() != null ? n.getContentDescription() : n.getText();
+            out.append(r.left).append(' ').append(r.top).append(' ').append(r.right).append(' ').append(r.bottom).append(" tap Drawn\t").append(said == null ? "" : said).append('\n');
+        }
         if (v instanceof ViewGroup && !(v instanceof Web)) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) walk(((ViewGroup) v).getChildAt(i), out);
     }
 

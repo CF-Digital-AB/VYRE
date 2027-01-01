@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>Film</title>
+<canvas id="c" width="640" height="360" style="width:100%"></canvas>
+<video id="v" style="width:100%" muted playsinline></video>
+<button onclick="v.requestFullscreen().then(()=>say('full'),e=>say('full '+e.name))">full screen</button>
+<button onclick="document.body.requestFullscreen().then(()=>say('whole'),e=>say('whole '+e.name))">the whole page</button>
+<p id="out">nothing yet</p>
+<script>const say=s=>out.textContent=document.title=s,g=c.getContext('2d');let n=0
+setInterval(()=>{g.fillStyle='hsl('+(n+=3)%360+' 70% 50%)';g.fillRect(0,0,640,360);g.fillStyle='#fff';g.font='60px sans-serif';g.fillText('Film '+n,40,200)},50)
+v.srcObject=c.captureStream(20);v.play()
+document.addEventListener('fullscreenchange',()=>say(document.fullscreenElement?'full':'small'))</script>

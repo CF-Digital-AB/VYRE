@@ -12,12 +12,24 @@ final class Clip {
 
     /** `links` is how many addresses there are in it, for the message on phones that say nothing themselves. */
     static void copy(Main m, String text, int links) {
-        m.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", text));
+        ClipData c = ClipData.newPlainText("", text);
+        // Android then leaves the text out of the picture that it shows of what was copied.
+        if (Build.VERSION.SDK_INT >= 33 && m.look.secret) {
+            android.os.PersistableBundle quiet = new android.os.PersistableBundle();
+            quiet.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            c.getDescription().setExtras(quiet);
+        }
+        m.getSystemService(ClipboardManager.class).setPrimaryClip(c);
         if (Build.VERSION.SDK_INT < 33) m.root.note(links == 1 ? m.core.say("Länken kopierades") : m.core.say("%1 länkar kopierades", links), null, null);
     }
 
     static void share(Main m, String text) {
-        m.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null));
+        try {
+            m.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null));
+        } catch (RuntimeException e) {
+            // Too long a text for Android to carry, or no app at all.
+            android.util.Log.w("VYRE", "Nothing to share with");
+        }
     }
 
     /** Whether a link seems to have been copied. Only looks at what kind it is, so Android tells nobody that VYRE has read it. */

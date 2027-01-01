@@ -1,0 +1,176 @@
+namespace vyre
+
+test "the days are right, also when the clocks change" {
+    let none=zone_read(["!zone"])
+    assert day_at(none,0)==Day { date:19700101, weekday:4 } && day_at(none,951782400)==Day { date:20000229, weekday:2 } && day_at(none,1767225599)==Day { date:20251231, weekday:3 }
+    assert day_at(none,4107542400)==Day { date:21000301, weekday:1 } && day_at(none,1709164800)==Day { date:20240229, weekday:4 }
+    // Sweden: winter from 26 October 2025, 01:00 UTC.
+    let sweden=zone_read("!zone\t3600\t1761440400\t7200\t1743296400\t3600".split("\t"))
+    assert sweden.len()==3 && day_at(sweden,1761429600).date==20251026 && day_at(sweden,1761429599).date==20251025 && day_at(sweden,1767222000).date==20260101 && day_at(sweden,1767221999).date==20251231
+    let west=zone_read("!zone\t-18000".split("\t"))
+    assert day_at(west,1767225600)==Day { date:20251231, weekday:3 } && day_at(west,0).date==19700101
+    for bad in ["!zone\tx","!zone\t99999999","!zone\t3600\t0\t7200","!zone\t\t\t\t"] { assert zone_read(bad.split("\t")).len()==1 }
+}
+test "the start page has the date in every language" {
+    let c=fresh()
+    for p in ["sv-SE|Onsdag 31 december","en-US|Wednesday, December 31","zh-CN|12月31日 星期三","id-ID|Rabu, 31 Desember"] {
+        let q=p.split("|")
+        let _=say_to(mut c,"!locale\t${q[0]}")
+        assert has_line(core_view(c,"start"),"date\t${q[1]}")
+    }
+    let _=say_to(mut c,"set\tspråk\tsv-SE")
+    assert value(core_view(c,"start"),"date")=="Onsdag 31 december" && value(core_view(c,"app"),"choice")=="sv-SE"
+    let _=say_to(mut c,"set\tklocka\tav\nset\tfavoriter\tav")
+    assert core_view(c,"start")=="clock\t0\ncard\tthumb\nmarks\t0\n"
+}
+
+fn with_log(text:str) -> Core {
+    let c=core_open(Files { visits:text.clone() },"sv-SE")
+    let _=core_turn(mut c,1000,1767200000,"!start\t1\tW\n!zone\t3600")
+    c
+}
+// 1767200000 is 31 December 2025 at 17:53 in Sweden.
+test "the history is sorted under its days" {
+    let c=with_log("1767000000\thttps://a.se/\tA\n1767100000\thttps://b.se/\tB\n1767110000\thttps://www.a.se/\t\n1767120000\thttps://b.se/\tB igen\n1767199000\thttps://c.se/\tC\n")
+    let v=core_view(c,"past\t\t200")
+    assert v=="head\tIdag\nvisit\t1767199000\tC\tc.se\thttps://c.se/\nhead\tIgår\nvisit\t1767120000\tB igen\tb.se\thttps://b.se/\nvisit\t1767110000\ta.se\ta.se\thttps://www.a.se/\nhead\tMåndag 29 december\nvisit\t1767000000\tA\ta.se\thttps://a.se/\n"
+    assert core_view(c,"past\t\t2").ends_with("https://b.se/\nmore\n") && count_of(core_view(c,"past\tb ig\t200"),"visit\t")==1
+    assert core_view(c,"past\tfinns inte\t200")=="none\tInga träffar på finns inte\n"
+    assert core_view(c,"spans")=="span\t1h\tSenaste timmen\t1\nspan\t8h\t8 timmar\t1\nspan\t24h\t24 timmar\t2\nspan\t7d\t7 dagar\t5\nspan\t4v\t4 veckor\t5\nspan\tallt\tAllt\t5\n"
+}
+test "what is removed from the history is gone for good" {
+    let c=with_log("1767100000\thttps://b.se/\tB\n1767110000\thttps://a.se/\tA\n1767120000\thttps://b.se/\tB\n1767199000\thttps://b.se/\tB\n")
+    // The row stands for the whole day.
+    let _=say_to(mut c,"unvisit\t1767120000\thttps://b.se/")
+    assert c.log.len()==2 && saved(mut c,"historik.txt")=="1767110000\thttps://a.se/\tA\n1767199000\thttps://b.se/\tB\n"
+    let _=say_to(mut c,"unvisit\t1\thttps://a.se/\nunvisit\tx\t\nforget\tsnart\nforget")
+    assert c.log.len()==2
+    assert has_line(say_to(mut c,"forget\t1h"),"say\tHistoriken är raderad") && c.log.len()==1 && c.visits.len()==1
+    let _=say_to(mut c,"forget\tallt")
+    let parts=batch_parts(core_save(mut c))
+    for p in parts { if p.name=="historik.txt" { assert p.how=="safe" && p.text.is_empty() } }
+    assert c.log.is_empty() && core_view(c,"past\t\t9")=="none\tIngen historik än\n" && !core_view(c,"hint\tb").contains("visit")
+}
+test "clearing the history also forgets the closed tabs of that time" {
+    let c=filled(4)
+    let _=say_to(mut c,"close\t2")
+    c.now=c.now+60000
+    c.clock=c.clock+90000
+    let _=say_to(mut c,"show\t3")
+    let _=say_to(mut c,"close\t3")
+    let _=say_to(mut c,"forget\t24h")
+    assert c.closed.len()==1 && c.closed[0].closed[0].url=="https://s2.se/"
+    let _=say_to(mut c,"forget\tallt")
+    assert c.closed.is_empty() && !saved(mut c,"stangda.txt").contains("s2.se") && !say_to(mut c,"undo").contains("front")
+}
+test "to load again is not a new visit, and another day is" {
+    let c=filled(1)
+    let _=come(mut c,1,"https://s1.se/")
+    assert c.log.len()==1
+    c.clock=c.clock+3600
+    let _=come(mut c,1,"https://s1.se/")
+    assert c.log.len()==2 && c.visits.len()==1
+    let _=say_to(mut c,"!started\t1\thttps://s1.se/borta\n!finished\t1\t404")
+    assert c.log.len()==2
+}
+test "a page that changes its address by itself is remembered with its new title" {
+    let c=filled(1)
+    let _=say_to(mut c,"!address\t1\thttps://s1.se/#del")
+    assert !c.pages[0].due
+    let _=say_to(mut c,"!address\t1\thttps://s1.se/film2\n!title\t1\tFilm två")
+    assert c.log.len()==2 && c.log[0].title=="Film två" && c.log[0].url=="https://s1.se/film2"
+    // The title may also come late after an ordinary page, as long as the visit is not in the file.
+    let _=say_to(mut c,"!title\t1\tFilm 2")
+    assert c.log[0].title=="Film 2" && c.visits[0].title=="Film 2" && saved(mut c,"historik.txt").ends_with("\tFilm 2\n")
+    let _=say_to(mut c,"!address\t1\thttps://s1.se/film3\n!tick\t0")
+    assert c.log.len()==3
+}
+test "a log that is too big loses its oldest half" {
+    let text=""
+    for n in 0..21000 { text.push("${1700000000+n}\thttps://s${n%5000}.se/\tSida $n med en titel som är något längre än de flesta brukar vara på riktigt\n") }
+    let c=with_log(text)
+    assert c.log.len()==10000 && c.log[0].when==1700020999 && c.visits.len()==4000 && c.rewrite
+    let again=saved(mut c,"historik.txt")
+    assert again.lines().len()==10000 && again.starts_with("1700011000\t") && !c.rewrite
+    assert log_end("a\nb\n")=="a\nb\n"
+}
+
+test "a visit that was cut short in the file does not spoil the next one" {
+    let c=with_log("1767100000\thttps://b.se/\tB\n1767110000\thttps://a.se/la")
+    assert c.log.len()==1 && c.log[0].url=="https://b.se/"
+    let _=say_to(mut c,"go\t1\thttps://c.se/")
+    let _=come(mut c,1,"https://c.se/")
+    let text=saved(mut c,"historik.txt")
+    assert text.starts_with("1767100000\thttps://b.se/\tB\n17672") && text.ends_with("\thttps://c.se/\t\n") && text.lines().len()==2
+    assert !core_save(mut c).contains("historik")
+}
+
+// ------------------------------------------------------------- Suggestions
+test "the first suggestion is what Go does" {
+    let c=filled(4)
+    c.marks=marks_read("https://exempel.se/\tExempel\nhttps://s2.se/\tTvå\n")
+    let _=say_to(mut c,"!title\t3\tExempelvis\nfolder\tnew\t3\nfolder\tname\t1\tResan")
+    assert core_view(c,"hint\texem").starts_with("search\texem\tSök med Qwant\thttps://www.qwant.com/?q=exem&t=web\t0\t\ntab\tExempelvis\ts3.se\thttps://s3.se/\t3\t1\nmark\tExempel\texempel.se\thttps://exempel.se/\t0\t\n")
+    assert core_view(c,"hint\texempel.se/x").starts_with("open\texempel.se/x\tÖppna adressen\thttps://exempel.se/x\t0\t\n") && core_view(c,"hint\t  ").is_empty()
+    assert core_view(c,"hint\tresan").contains("tab\tExempelvis") && !core_view(c,"hint\ts4").contains("tab\t")
+    // An open tab, a favourite and a visit to the same address are one row.
+    assert count_of(core_view(c,"hint\ts2"),"https://s2.se/\t")==1 && count_of(core_view(c,"hint\ts"),"\n")<=8
+}
+test "typing in an ordinary tab does not reveal the private ones" {
+    let c=filled(1)
+    let _=say_to(mut c,"new\t1")
+    let _=say_to(mut c,"go\t2\thttps://hemlig.se/")
+    let _=come(mut c,2,"https://hemlig.se/")
+    let _=say_to(mut c,"show\t1")
+    for ask in ["hint\themlig","recent\t5","tabs\t0\t","start","past\t\t99","spans"] { assert !core_view(c,ask).contains("hemlig.se/") }
+    assert core_view(c,"tabs\t1\t").contains("hemlig.se") && c.log.len()==1
+}
+
+// ------------------------------------------------------------- Cards and settings
+test "the question about the thumb waits for an answer or a first page" {
+    let c=fresh()
+    assert value(core_view(c,"start"),"card")=="thumb"
+    // A link from another app is not an answer.
+    let _=say_to(mut c,"open\thttps://a.se/\toutside")
+    assert value(core_view(c,"start"),"card")=="thumb"
+    let _=say_to(mut c,"set\ttumme\tvänster")
+    assert value(core_view(c,"start"),"card")=="?" && phone_read(phone_write(c.phone)).chosen
+    let d=fresh()
+    let _=say_to(mut d,"go\t1\thttps://a.se/")
+    assert d.phone.chosen && !d.phone.left
+}
+test "the question about the default browser is put twice at most" {
+    let c=filled(1)
+    let _=say_to(mut c,"!role\t0\t1")
+    assert value(core_view(c,"start"),"card")=="role"
+    let _=say_to(mut c,"role\tno")
+    c.clock=c.clock+700000
+    assert value(core_view(c,"start"),"card")=="?"
+    for n in 0..20 { c.clock=c.clock+100; let _=come(mut c,1,"https://s$n.se/") }
+    assert value(core_view(c,"start"),"card")=="role"
+    let _=say_to(mut c,"!role\t1\t1")
+    assert value(core_view(c,"start"),"card")=="?"
+    let _=say_to(mut c,"!role\t0\t1\nrole\tno")
+    c.clock=c.clock+70000000
+    for n in 0..30 { c.clock=c.clock+100; let _=come(mut c,1,"https://s$n.se/") }
+    assert value(core_view(c,"start"),"card")=="?" && phone_read(phone_write(c.phone)).asked==2
+}
+test "every row of the settings has a text in every language, and what it offers is accepted" {
+    let c=fresh()
+    let _=say_to(mut c,"!role\t0\t1")
+    for locale in ["sv-SE","en-US","zh-Hans-CN","in-ID"] {
+        let _=say_to(mut c,"!locale\t$locale")
+        for l in core_view(c,"setup").lines() {
+            let p=l.split("\t")
+            let text=if p[0]=="head" {field(p,1)} else if p[0]=="option" {field(p,3)} else {field(p,2)}
+            assert !text.is_empty() && (locale=="sv-SE" || !text.contains("å") && !text.contains("ö"))
+            if p[0]=="switch" { assert p.len()==5 && (p[4]=="0" || p[4]=="1") }
+            if p[0]=="option" { assert p.len()==6; let d=fresh(); assert say_to(mut d,"set\t${p[1]}\t${p[2]}").contains("draw\tsetup\n") }
+        }
+    }
+    let _=say_to(mut c,"!locale\tsv-SE\nset\tfastrad\tpå\nset\tminne\tsnål\nset\ttextstorlek\t125\nset\ttextstorlek\t20\nset\tokänd\tpå")
+    let v=core_view(c,"setup")
+    assert has_line(v,"switch\tfastrad\tBehåll verktygsfältet i full storlek\t\t1") && has_line(v,"choice\tminne\tLaddade flikar\tSnål · Högst 3\tÖvriga flikar laddas när du öppnar dem")
+    assert has_line(v,"option\tsök\tqwant\tQwant\t1\tqwant.com · Standard") && has_line(v,"option\ttextstorlek\t125\t125 % av Androids textstorlek\t1\t") && has_line(v,"open\tengine\tSidorna ritas av WebView 133\t")
+    assert has_line(v,"open\tversion\tVersion $VERSION\t") && value(core_view(c,"app"),"slim")=="0"
+}

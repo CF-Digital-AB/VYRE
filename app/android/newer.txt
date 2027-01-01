@@ -1,0 +1,34 @@
+# What VYRE uses of Android that is newer than Android 10 (29), with the version it came in.
+# Each of these is only called after a question about Build.VERSION.SDK_INT or WebViewFeature.
+# tools/android.py stops when the code and this list differ. "?" is a name that Android's own list does not have.
+30 android/view/View.setStateDescription
+30 android/view/ViewGroup.setWindowInsetsAnimationCallback
+30 android/view/Window.getInsetsController
+30 android/view/Window.setDecorFitsSystemWindows
+30 android/view/WindowInsets$Builder.setInsets
+30 android/view/WindowInsets$Type.displayCutout
+30 android/view/WindowInsets$Type.ime
+30 android/view/WindowInsets$Type.statusBars
+30 android/view/WindowInsets$Type.systemBars
+30 android/view/WindowInsets.getInsets
+30 android/view/WindowInsets.isVisible
+30 android/view/WindowInsetsAnimation.getTypeMask
+30 android/view/WindowInsetsController.hide
+30 android/view/WindowInsetsController.setSystemBarsAppearance
+30 android/view/WindowInsetsController.setSystemBarsBehavior
+30 android/view/WindowInsetsController.show
+30 android/view/accessibility/AccessibilityNodeInfo.setStateDescription
+31 android/app/UiModeManager.setApplicationNightMode
+31 android/content/ClipDescription.getClassificationStatus
+31 android/content/ClipDescription.getConfidenceScore
+33 android/app/Activity.getOnBackInvokedDispatcher
+33 android/app/Activity.setRecentsScreenshotEnabled
+33 android/app/LocaleManager.getApplicationLocales
+33 android/app/LocaleManager.getSystemLocales
+33 android/app/LocaleManager.setApplicationLocales
+33 android/window/OnBackInvokedDispatcher.registerOnBackInvokedCallback
+33 android/window/OnBackInvokedDispatcher.unregisterOnBackInvokedCallback
+34 android/view/accessibility/AccessibilityNodeInfo.setContainerTitle
+34 android/window/BackEvent.getProgress
+36 android/window/SystemOnBackInvokedCallbacks.moveTaskToBackCallback
+? java/lang/StringBuilder.substring

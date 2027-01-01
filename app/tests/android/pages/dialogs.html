@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>Dialogs</title>
+<button onclick="alert('Hello from the page\n\nA second row');say('alert')">alert</button>
+<button onclick="say('confirm '+confirm('Yes or no?'))">confirm</button>
+<button onclick="say('prompt '+prompt('Your name?','Nova'))">prompt</button>
+<button onclick="let n=0;while(n<200&&!window.enough){alert('Number '+ ++n)}say('endless '+n)">endless</button>
+<button onclick="alert(Array(3000).fill('word').join(' '));say('long')">long</button>
+<button onclick="window.addEventListener('beforeunload',e=>{e.preventDefault();e.returnValue='x'});say('guarded')">guard leaving</button>
+<button onclick="location='/echo/away'">leave</button>
+<button onclick="location='/auth'">sign in</button>
+<button onclick="setTimeout(()=>{const t=Date.now();while(Date.now()-t<60000);},50);say('stuck')">stuck</button>
+<input id="field" placeholder="Write here">
+<p id="out">nothing yet</p>
+<script>const say=s=>out.textContent=document.title=s</script>

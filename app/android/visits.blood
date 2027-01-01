@@ -1,0 +1,184 @@
+namespace vyre
+
+// The history, and the calendar that it is sorted under. Java says how far the
+// clocks here are from UTC, so the days can be worked out without asking it.
+
+// From when the clocks have stood like this, in seconds since 1970.
+@derive(Copy)
+struct Shift { from:u64=0, offset:i64=0 }
+const SHIFTS: u64 = 40
+
+// The line has the offset now, then pairs: since when, and the one before.
+fn zone_read(p:[str]) -> Vec<Shift> {
+    let out:Vec<Shift> = [Shift { offset:offset_of(field(p,1)) }]
+    let i:u64=2
+    while i+1<p.len() && out.len()<SHIFTS {
+        let from=std.num.min(number(p[i]),LATEST)
+        if from==0 { break }
+        let n=out.len()
+        out[n-1].from=from
+        out.push(Shift { offset:offset_of(p[i+1]) })
+        i=i+2
+    }
+    out
+}
+// No clock is more than 18 hours away.
+fn offset_of(s:str) -> i64 { let n=std.num.parse_i64(s) ?? 0; if n>64800 || n<-64800 {0} else {n} }
+fn local_time(zone:[Shift],when:u64) -> u64 {
+    let t=std.num.min(when,LATEST).to_i64()
+    for z in zone { if when>=z.from { t=t+z.offset; break } }
+    if t<0 {0} else {t.to_u64()}
+}
+
+// The day as 20261231, and the weekday with 0 for Sunday. The years are
+// counted from March, which puts the day that is sometimes missing last.
+@derive(Copy, Eq)
+struct Day { date:u64=0, weekday:u64=0 }
+fn day_at(zone:[Shift],when:u64) -> Day {
+    let days=local_time(zone,when)/86400
+    let z=days+719468
+    let era=z/146097
+    let n=z-era*146097
+    let year=(n-n/1460+n/36524-n/146096)/365
+    let rest=n-(365*year+year/4-year/100)
+    let m=(5*rest+2)/153
+    let day=rest-(153*m+2)/5+1
+    let month=if m<10 {m+3} else {m-9}
+    Day { date:(year+era*400+(if month<3 {1u64} else {0u64}))*10000+month*100+day, weekday:(days+4)%7 }
+}
+fn date_text(c:Core) -> str { let d=day_at(c.zone,c.clock); capital(day_name(c.words,d.weekday,d.date%100,d.date/100%100)) }
+
+// ------------------------------------------------------------- What is kept
+// The file grows at its end. When it is too big the oldest half goes.
+const LOG_BYTES: u64 = 2000000
+const LOG_CAP: u64 = 20000
+fn log_read(mut c:Core,text:str) {
+    // A phone that went off in the middle of a line leaves half an address,
+    // and the next visit would end up on the same line.
+    let whole=text.len()
+    let b:[u8]=text
+    while whole>0 && b[whole-1]!=10 { whole=whole-1 }
+    if whole<text.len() { c.rewrite=true; unsaved(mut c,"historik") }
+    c.log=visits_log(cut(text,0,whole),LOG_CAP)
+    c.log_size=whole
+    c.visits=each_once(c.log)
+    log_trim(mut c)
+}
+fn log_trim(mut c:Core) {
+    if c.log_size<LOG_BYTES && c.log.len()<=LOG_CAP { return }
+    if c.log.len()>LOG_CAP/2 { c.log.truncate(LOG_CAP/2) }
+    c.log_size=log_write(c.log).len()
+    c.rewrite=true
+    unsaved(mut c,"historik")
+}
+fn each_once(log:[Visit]) -> Vec<Visit> {
+    let out:Vec<Visit> = []
+    let seen:Set<str> = Set.new()
+    for v in log {
+        if out.len()>=VISIT_CAP { break }
+        if seen.insert(v.url.clone()) { out.push(v.clone()) }
+    }
+    out
+}
+
+fn remember_visit(mut c:Core,i:u64) {
+    c.pages[i].due=false
+    let url=clean(c.pages[i].url,2000)
+    if c.pages[i].secret || !c.pages[i].shown || !may_open(url) || url==START { return }
+    // The question about the default browser waits for the first page, and the
+    // second time for twenty.
+    if c.phone.asked<2 && c.phone.pages<20 { c.phone.pages=c.phone.pages+1; unsaved(mut c,"telefon") }
+    // To load a page again is not to visit it again.
+    if !c.log.is_empty() && c.log[0].url==url && c.clock<c.log[0].when+60 { return }
+    for k in 0..c.visits.len() { if c.visits[k].url==url { let _=c.visits.remove(k) ?? Visit { url:"", title:"" }; break } }
+    let v=Visit { url, title:c.pages[i].title.clone(), when:c.clock }
+    let _=c.visits.insert(0,v.clone()) ?? ()
+    if c.visits.len()>VISIT_CAP { c.visits.truncate(VISIT_CAP) }
+    let _=c.log.insert(0,v.clone()) ?? ()
+    c.log_size=c.log_size+visit_line(v).len()
+    c.fresh.push(v)
+    unsaved(mut c,"historik")
+    draw(mut c,"past")
+    log_trim(mut c)
+}
+// The title may come after the visit.
+fn name_visit(mut c:Core,i:u64) {
+    if c.pages[i].secret || c.log.is_empty() || c.fresh.is_empty() || c.visits.is_empty() { return }
+    let n=c.fresh.len()
+    let title=c.pages[i].title.clone()
+    if c.log[0].url!=c.pages[i].url || c.fresh[n-1].url!=c.pages[i].url || c.visits[0].url!=c.pages[i].url { return }
+    c.log[0].title=title.clone()
+    c.visits[0].title=title.clone()
+    c.fresh[n-1].title=title
+}
+
+fn keep_log(mut c:Core,move left:Vec<Visit>) {
+    c.log=left
+    c.visits=each_once(c.log)
+    c.log_size=log_write(c.log).len()
+    c.fresh=[]
+    c.rewrite=true
+    unsaved(mut c,"historik")
+    for what in ["past","setup"] { draw(mut c,what) }
+}
+// A closed tab is a visit too.
+fn forget(mut c:Core,span:str) {
+    if !spans().contains(span) { return }
+    let back=span_seconds(span)
+    let from=if back==0 {0} else {c.clock-std.num.min(c.clock,back)}
+    let left=before(c.log,from)
+    let kept:Vec<Batch> = []
+    for b in c.closed {
+        let same=Batch { order:b.order.clone(), folders:b.folders.clone(), current:b.current, at:b.at }
+        for p in b.closed { if p.used<from { same.closed.push(p.clone()) } }
+        if !same.closed.is_empty() { kept.push(same) }
+    }
+    c.closed=kept
+    if c.offer==.Tabs { c.offer=.Nothing }
+    unsaved(mut c,"stangda")
+    keep_log(mut c,move left)
+    remark(mut c,say(c.words,"Historiken är raderad"),[])
+    draw(mut c,"bar")
+}
+// The list shows an address once for each day, so all of that day go.
+fn unvisit(mut c:Core,when:u64,url:str) {
+    let day=day_at(c.zone,when)
+    let left:Vec<Visit> = []
+    for v in c.log { if v.url!=url || day_at(c.zone,v.when)!=day { left.push(v.clone()) } }
+    if left.len()<c.log.len() { keep_log(mut c,move left) }
+}
+
+// ------------------------------------------------------------- What is shown
+fn past_view(c:Core,find:str,most:u64) -> str {
+    let out=""
+    let query=clean(find.trim(),300)
+    let words=words_of(query)
+    let seen:Set<str> = Set.new()
+    let today=day_at(c.zone,c.clock).date
+    let yesterday=day_at(c.zone,c.clock-std.num.min(c.clock,86400)).date
+    let n:u64=0
+    let last:u64=0
+    for v in c.log {
+        if !words.is_empty() && score(words,v.url,v.title)==0 { continue }
+        let d=day_at(c.zone,v.when)
+        let u=v.url.clone()
+        if !seen.insert("${d.date} $u") { continue }
+        if n>=most { put(mut out,["more"]); break }
+        if d.date!=last { last=d.date; put(mut out,["head",day_head(c.words,Seen { url:"", day:d.date, weekday:d.weekday },today,yesterday).title]) }
+        put(mut out,["visit","${v.when}",if v.title.is_empty() {display(v.url)} else {v.title.clone()},bare(host_of(v.url)),v.url.clone()])
+        n=n+1
+    }
+    if n==0 { put(mut out,["none",if query.is_empty() {say(c.words,"Ingen historik än")} else {fill(say(c.words,"Inga träffar på %1"),[query])}]) }
+    out
+}
+fn spans_view(c:Core) -> str {
+    let out=""
+    for id in spans() {
+        let back=span_seconds(id)
+        let from=if back==0 {0} else {c.clock-std.num.min(c.clock,back)}
+        let n:u64=0
+        for v in c.log { if v.when>=from { n=n+1 } }
+        put(mut out,["span",id.clone(),span_name(c.words,id),"$n"])
+    }
+    out
+}

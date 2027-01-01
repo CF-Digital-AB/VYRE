@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}</style>
+<title>A page with a part from another site</title>
+<iframe id="part" src="https://part.example/ask.html" allow="camera;microphone;geolocation" width="100%" height="400"></iframe>
+<iframe id="own" srcdoc="<script>addEventListener('message',()=>alert('from inside'))</script>"></iframe>
+<p id="out">nothing yet</p>
+<script>const say=s=>out.textContent=s;addEventListener('message',e=>say(e.data))</script>

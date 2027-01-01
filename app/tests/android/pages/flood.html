@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>Floods</title>
+<button onclick="let n=0;const t=setInterval(()=>{for(let i=0;i<500;i++)vyreDoor.postMessage(i%2?'media':'x'.repeat(5000));if(++n>40){clearInterval(t);say('words done')}},10)">words</button>
+<button onclick="let n=0;const t=setInterval(()=>{for(let i=0;i<4;i++)history.pushState(0,'','/flood/'+ ++n);if(n>190){clearInterval(t);say('addresses done')}},10)">addresses</button>
+<button onclick="let n=0;const t=setInterval(()=>{for(let i=0;i<50;i++)document.title='title '+ ++n;if(n>=5000){clearInterval(t);document.title='the last title'}},5)">titles</button>
+<button onclick="document.title='T'.repeat(5e6)">a huge title</button>
+<button onclick="history.pushState(0,'','/long?'+'u'.repeat(1.5e6));say('long address')">a huge address</button>
+<button onclick="let n=0;const t=setInterval(()=>{let l=document.querySelector('link')||document.head.appendChild(Object.assign(document.createElement('link'),{rel:'icon'}));l.href='sun.svg?'+ ++n;if(n>100){clearInterval(t);say('icons done')}},30)">icons</button>
+<button onclick="for(let i=0;i<300;i++){const a=document.createElement('a');a.href='/file?name=n'+i+'.txt';a.click()}say('files asked')">files</button>
+<button onclick="let n=0;const t=setInterval(()=>{location='intent://x/#Intent;scheme=vnd.nobody'+n+';end';if(++n>50){clearInterval(t);say('apps asked')}},10)">apps</button>
+<button onclick="for(let i=0;i<50;i++)navigator.geolocation.getCurrentPosition(()=>0,()=>0);say('places asked')">places</button>
+<p id="out">nothing yet</p>
+<script>const say=s=>out.textContent=s</script>

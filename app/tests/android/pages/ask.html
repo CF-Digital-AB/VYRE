@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>Permissions</title>
+<button onclick="media({video:true})">camera</button>
+<button onclick="media({audio:true})">microphone</button>
+<button onclick="media({video:true,audio:true})">both</button>
+<button onclick="navigator.geolocation.getCurrentPosition(p=>say('place ok'),e=>say('place '+e.code),{timeout:20000})">place</button>
+<button onclick="navigator.requestMIDIAccess({sysex:true}).then(()=>say('midi ok'),e=>say('midi '+e.name))">midi</button>
+<button onclick="navigator.requestMediaKeySystemAccess('com.widevine.alpha',[{initDataTypes:['cenc'],videoCapabilities:[{contentType:'video/mp4; codecs=\'avc1.42E01E\''}],distinctiveIdentifier:'required'}]).then(a=>a.createMediaKeys()).then(()=>say('film ok'),e=>say('film '+e.name))">protected film</button>
+<button onclick="navigator.clipboard.readText().then(()=>say('clip read'),e=>say('clip '+e.name))">read what was copied</button>
+<button onclick="Notification.requestPermission().then(s=>say('note '+s))">notifications</button>
+<p id="out">nothing yet</p>
+<script>const say=s=>{out.textContent=document.title=s;if(parent!==self)parent.postMessage(s,'*')}
+addEventListener('message',e=>media({video:true}))
+const media=w=>navigator.mediaDevices?navigator.mediaDevices.getUserMedia(w).then(s=>{say('media '+s.getTracks().length);s.getTracks().forEach(t=>t.stop())},e=>say('media '+e.name)):say('media none')</script>

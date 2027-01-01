@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:18px sans-serif;margin:16px}button,input,a{display:block;margin:12px 0;min-height:44px;font-size:18px}</style>
+<title>A long page</title>
+<a id="link" href="/echo/linked?a=1">A link with a name</a>
+<a id="blank" href="/echo/blank" target="_blank">A link that opens a window</a>
+<a id="long" href="/echo/long?q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">A link whose text is so long that it does not fit in two lines of a sheet, not even on a phone that is wider than most, because whoever wrote it did not know when to stop</a>
+<img id="image" src="sun.svg" width="160" height="120" alt="A sun">
+<a href="/echo/pictured"><img id="both" src="sun.svg?2" width="160" height="120" alt="A sun in a link"></a>
+<a id="mail" href="mailto:nn@exempel.se">nn@exempel.se</a>
+<a id="script" href="javascript:void(document.title='ran')">A link that is a script</a>
+<a id="get" href="/file?name=rapport.txt">A file</a>
+<p id="text">Apelsin. This text can be chosen. Apelsin again, and a third apelsin.</p>
+<script>for(let i=1;i<80;i++){const p=document.createElement('p');p.textContent='Row '+i+'. Words that fill the page so that it can be scrolled.';document.body.append(p)}</script>
+<p id="end">The end</p>

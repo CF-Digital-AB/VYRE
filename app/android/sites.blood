@@ -1,0 +1,244 @@
+namespace vyre
+
+// Addresses, and what the site behind one may do: https first, whether Shield
+// is on, and the camera, the microphone, the place and protected film.
+
+// ------------------------------------------------------------- Addresses
+// What can be opened again. The rest is files, pages that another page wrote,
+// and what only the desktop knows.
+fn may_open(url:str) -> bool { url==START || is_web(url) && !host_of(url).is_empty() }
+
+// Nobody writes a longer search by hand, and what another app sends may be a
+// whole document.
+const SEARCH_CAP: u64 = 2000
+fn short_text(s:str) -> str {
+    let t=s.trim()
+    if t.len()<=SEARCH_CAP || is_web(t) {clean(t,8000)} else {clean(t,SEARCH_CAP)}
+}
+// What somebody wrote, or what another app sent. Only pages from the web and
+// VYRE's own can be opened. Everything else is searched for.
+fn phone_address(text:str,engine:str) -> str {
+    let t=short_text(text)
+    let url=resolve(t,engine)
+    if url.is_empty() || own_page(url) || may_open(url) { return url }
+    search_url(engine,t)
+}
+fn is_search(text:str,engine:str) -> bool {
+    let t=short_text(text)
+    phone_address(t,engine)==search_url(engine,t)
+}
+// The first address in a text that somebody shared, or the whole text.
+fn shared_address(text:str) -> str {
+    let t=short_text(text)
+    for w in t.split(" ") {
+        let low=lower(w)
+        for start in ["https://","http://"] {
+            let at=low.find(start) ?? low.len()
+            if at==low.len() { continue }
+            let url=without_ending(cut(w,at,w.len()))
+            if may_open(url) { return url }
+        }
+    }
+    t
+}
+// A sentence goes on after the address: a full stop, a bracket, a quotation mark.
+fn without_ending(url:str) -> str {
+    let b:[u8]=url
+    let end=b.len()
+    while end>0 && b[end-1]<128 && ".,:;!?'\")]}>".contains(cut(url,end-1,end)) {
+        // (https://sv.wikipedia.org/wiki/Mercurius_(planet)) needs one of them.
+        if b[end-1]==41 {
+            let open:u64=0
+            let shut:u64=0
+            for c in cut(url,0,end).chars() { if c==40 { open=open+1 } else if c==41 { shut=shut+1 } }
+            if shut<=open { break }
+        }
+        end=end-1
+    }
+    cut(url,0,end)
+}
+
+// https is tried before http. A host that has none is asked about once, and
+// the answer holds until VYRE is closed. Addresses on the own network are
+// left alone, since they seldom have a certificate.
+fn is_plain(url:str) -> bool { is_web(url) && !lower(cut(url,0,5)).starts_with("https") }
+fn needs_https(c:Core,url:str) -> bool { is_plain(url) && !is_local(host_of(url)) && !c.hosts.contains(host_of(url)) }
+fn with_https(url:str) -> str {
+    let rest=cut(url,7,url.len())
+    // Port 80 only ever speaks http.
+    let end=rest.len()
+    let b:[u8]=rest
+    for i in 0..b.len() { if b[i]==47 || b[i]==63 || b[i]==35 { end=i; break } }
+    let host=cut(rest,0,end)
+    if host.ends_with(":80") { return "https://${cut(host,0,host.len()-3)}${cut(rest,end,rest.len())}" }
+    "https://$rest"
+}
+fn with_http(url:str) -> str { if is_web(url) && !is_plain(url) {"http://${cut(url,8,url.len())}"} else {url.clone()} }
+// True when the site may still answer without https. A bad certificate only
+// counts when the user or the link asked for http, or anybody in between could
+// turn an address without a word in front of it into an open connection.
+fn only_plain(tried:First,kind:str,code:str) -> bool {
+    if tried==.No { return false }
+    for word in ["REFUSED","RESET","CLOSED","EMPTY_RESPONSE","SSL_PROTOCOL","SSL_VERSION"] { if code.contains(word) { return true } }
+    tried==.Linked && (kind=="silent" || kind=="cert")
+}
+// A tapped link, or where the server of one sent us, that says http.
+fn follow(mut c:Core,i:u64,url:str,sent:bool) {
+    if !is_plain(url) || !may_open(url) { return }
+    let aim=aim_of(c.pages[i])
+    if sent && needs_https(c,url) && secure(aim) && host_of(aim)==host_of(url) && (c.pages[i].loading || !c.pages[i].wanted.is_empty()) {
+        // The site has https only to say that it has none.
+        head_for(mut c,i,with_https(url))
+        c.pages[i].loading=false
+        c.pages[i].failed="plain"
+        c.pages[i].code=""
+        c.pages[i].stays=true
+        for what in ["page","bar","tabs"] { draw(mut c,what) }
+        return
+    }
+    c.pages[i].resume=false
+    c.pages[i].tried=.No
+    head_for(mut c,i,url)
+    load_page(mut c,i)
+}
+
+// ------------------------------------------------------------- Shield
+// The name that a pause is saved under, and whether there can be one.
+fn paused_as(host:str) -> str { site_of(host) }
+fn can_be_paused(host:str) -> bool {
+    if host.is_empty() || host.len()>254 { return false }
+    let b:[u8]=host
+    for c in b { if !std.text.is_ascii_alnum(c) && c!=45 && c!=46 && c!=95 { return false } }
+    true
+}
+fn is_paused(c:Core,url:str) -> bool { is_web(url) && c.settings.paused.contains(paused_as(host_of(url))) }
+fn is_guarded(c:Core,url:str) -> bool { c.settings.shield && !is_paused(c,url) }
+
+// WebView asks about every request on threads of its own, so whether Shield is
+// on for the page has to be known there already.
+fn guard_page(mut c:Core,i:u64) {
+    let on=is_guarded(c,aim_of(c.pages[i]))
+    if c.pages[i].life==.Away || c.pages[i].guarded==on { return }
+    c.pages[i].guarded=on
+    let id=c.pages[i].id
+    tell(mut c,["shield","$id",flag(on)])
+}
+fn guard_all(mut c:Core) {
+    for i in 0..c.pages.len() { guard_page(mut c,i) }
+    tell(mut c,["guard"])
+}
+fn pause_shield(mut c:Core,host:str,pause:bool) {
+    if !can_be_paused(host) { return }
+    let name=paused_as(host)
+    let left:Vec<str> = []
+    for s in c.settings.paused { if s!=name { left.push(s.clone()) } }
+    if pause { left.push(name.clone()) }
+    // No more are read again.
+    while left.len()>200 { let _=left.remove(0) ?? "" }
+    c.settings.paused=left
+    unsaved(mut c,"installningar")
+    guard_all(mut c)
+    let k=page_at(c,c.front)
+    if k<c.pages.len() && c.pages[k].life!=.Away && is_web(c.pages[k].url) && paused_as(host_of(c.pages[k].url))==name { reload_page(mut c,k) }
+    remark(mut c,fill(if pause {say(c.words,"Shield är pausad på %1")} else {say(c.words,"Shield är på på %1")},[bare(host)]),[])
+    for what in ["bar","setup"] { draw(mut c,what) }
+}
+
+// ------------------------------------------------------------- Permissions
+// The answer that a site got. In a page it holds as long as the tab stays on
+// the site; those in the core are kept in a file.
+struct Grant { host:str, kind:str, yes:bool }
+const GRANT_CAP: u64 = 2000
+
+fn grant_kinds() -> Vec<str> { ["camera","mic","place","film"] }
+// The exact host, with a port if it has one: another name below the same site
+// may belong to somebody else.
+fn is_asker(host:str) -> bool {
+    if host.is_empty() || host.len()>260 { return false }
+    let b:[u8]=host
+    for c in b { if !std.text.is_ascii_alnum(c) && c!=45 && c!=46 && c!=58 && c!=91 && c!=93 && c!=95 { return false } }
+    true
+}
+fn grants_read(text:str) -> Vec<Grant> {
+    let out:Vec<Grant> = []
+    for line in text.lines() {
+        let p=line.split("\t")
+        if p.len()!=3 || !is_asker(p[0]) || !grant_kinds().contains(p[1]) || p[2]!="0" && p[2]!="1" { continue }
+        set_grant(mut out,p[0],p[1],p[2]=="1")
+    }
+    out
+}
+fn grants_write(list:[Grant]) -> str {
+    let out="\n"
+    for g in list { out.push("${g.host}\t${g.kind}\t${flag(g.yes)}\n") }
+    out
+}
+fn set_grant(mut list:Vec<Grant>,host:str,kind:str,yes:bool) {
+    drop_grant(mut list,host,kind)
+    list.push(Grant { host:host.clone(), kind:kind.clone(), yes })
+    if list.len()>GRANT_CAP { let _=list.remove(0) ?? Grant { host:"", kind:"", yes:false } }
+}
+fn drop_grant(mut list:Vec<Grant>,host:str,kind:str) {
+    let i:u64=0
+    while i<list.len() {
+        if list[i].host==host && list[i].kind==kind { let _=list.remove(i) ?? Grant { host:"", kind:"", yes:false } } else { i=i+1 }
+    }
+}
+fn grant_in(list:[Grant],host:str,kind:str) -> str {
+    for g in list { if g.host==host && g.kind==kind { return if g.yes {"yes"} else {"no"} } }
+    ""
+}
+fn allow(mut c:Core,i:u64,p:[str]) {
+    let host=lower(field(p,2))
+    if !is_asker(host) || field(p,4)!="0" && field(p,4)!="1" { return }
+    let yes=field(p,4)=="1"
+    for kind in field(p,3).split(" ") {
+        if !grant_kinds().contains(kind) { continue }
+        set_grant(mut c.pages[i].grants,host,kind,yes)
+        // A private tab leaves nothing behind.
+        if field(p,5)=="1" && !c.pages[i].secret && (!yes || is_own(c.pages[i],host)) { set_grant(mut c.grants,host,kind,yes); unsaved(mut c,"tillstand") }
+    }
+    draw(mut c,"bar")
+}
+fn disallow(mut c:Core,host:str,kind:str) {
+    let n=c.grants.len()
+    drop_grant(mut c.grants,host,kind)
+    if c.grants.len()<n { unsaved(mut c,"tillstand") }
+    for i in 0..c.pages.len() { drop_grant(mut c.pages[i].grants,host,kind) }
+    draw(mut c,"bar")
+}
+// True when it is the page itself that asks, and not a site inside it.
+fn is_own(p:Page,host:str) -> bool { is_web(p.url) && (lower(host)==host_of(p.url) || lower(host)==lower(authority(p.url))) }
+// Only a page that nobody else can have changed may get anything.
+fn allowed_view(c:Core,id:u64,host:str,kind:str) -> str {
+    let i=page_at(c,id)
+    if i==c.pages.len() || !c.pages[i].shown || !secure(c.pages[i].url) || !is_asker(host) || !grant_kinds().contains(kind) { return "no" }
+    let now=grant_in(c.pages[i].grants,host,kind)
+    if !now.is_empty() { return now }
+    let kept=grant_in(c.grants,host,kind)
+    // A yes from an ordinary tab says nothing about a private one, and nothing
+    // about another page that has put the site inside itself.
+    if kept.is_empty() || kept=="yes" && (c.pages[i].secret || !is_own(c.pages[i],host)) {"ask"} else {kept.clone()}
+}
+fn may_view(c:Core,host:str) -> str {
+    let out=""
+    let i=page_at(c,c.current)
+    for kind in grant_kinds() {
+        let now=if i<c.pages.len() {grant_in(c.pages[i].grants,host,kind)} else {""}
+        let answer=if now.is_empty() {grant_in(c.grants,host,kind)} else {now}
+        if !answer.is_empty() { put(mut out,["may",kind.clone(),flag(answer=="yes")]) }
+    }
+    out
+}
+
+// What sites have saved on the phone. Java carries it out.
+fn wipe(mut c:Core,host:str) {
+    if host=="*" {
+        tell(mut c,["wipe","*"])
+        remark(mut c,say(c.words,"Kakor, inloggningar och cache är raderade"),[])
+        return
+    }
+    if !can_be_paused(host) && !is_asker(host) { return }
+    tell(mut c,["wipe",site_of(host)])
+    remark(mut c,fill(say(c.words,"Det som %1 hade sparat är raderat"),[bare(host)]),[])
+}
