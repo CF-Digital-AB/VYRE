@@ -41,7 +41,7 @@ Startup medians use five measured starts. Chrome's local page times ranged from 
 
 ## Cost of the password manager
 
-The [0.9.0 runs](090/fart.txt) used the then-bundled CF Auth Pass 0.1.15. Across two trials the first pass through ten Wikipedia pages took a median 202 and 216 ms with the extension versus 158 and 154 ms without. Revisiting those pages took 120 and 127 ms versus 121 and 115 ms. These timings predate the 0.1.16 distribution pin. The 0.10.0 runs above used 0.1.16. Release candidate 1 bundles 0.1.19, which has not been timed. They are historical measurements, not an estimate of every release.
+The [0.9.0 runs](090/fart.txt) used the then-bundled CF Auth Pass 0.1.15. Across two trials the first pass through ten Wikipedia pages took a median 202 and 216 ms with the extension versus 158 and 154 ms without. Revisiting those pages took 120 and 127 ms versus 121 and 115 ms. These timings predate the 0.1.16 distribution pin. The 0.10.0 runs above used 0.1.16. Release candidates 1 and 2 bundle 0.1.19, and later ones a newer version. Neither has been timed. They are historical measurements, not an estimate of every release.
 
 ## Repeat the experiment on Windows
 

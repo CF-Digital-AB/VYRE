@@ -26,7 +26,7 @@ Include the version, operating system, runtime, affected component and the small
 
 ## Local data
 
-Bookmarks, tab records and history may be readable in the user profile. Clearing history for a period removes those lines from VYRE's log and empties the engine's own visited list. Backups you have made are unaffected. Clearing site data is designed to preserve extension storage. Removing an extension deletes that extension's local data. Disable it if you want to retain the vault. Private windows skip extensions. On Linux and macOS, cookies and sign-ins are not encrypted in the profile. Other users cannot read them, but programs that you run can.
+Bookmarks, tab records and history may be readable in the user profile. Clearing history for a period removes those visits from VYRE's log. On Windows and macOS it also empties the engine's own list of visited pages, all of it and not only the period. On Linux it clears the engine's list of page icons. Backups you have made are unaffected. Clearing site data is designed to preserve extension storage. Removing an extension deletes that extension's local data. Disable it if you want to retain the vault. Private windows skip extensions. On Linux and macOS, cookies and sign-ins are not encrypted. On Linux they are in the profile, and on macOS in WebKit's own folders in your Library. Other users cannot read them, but programs that you run can.
 
 ## Check a download
 

@@ -1,6 +1,6 @@
 # Contributing to VYRE
 
-Start with one user-visible problem. Include your OS, processor architecture, the version of WebView2 or WebKitGTK, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine. Report a security hole [in private](SECURITY.md#report-a-security-hole) and not as an issue.
+Start with one user-visible problem. Include your OS, processor architecture, the version of WebView2 or WebKitGTK, VYRE commit, a short reproduction and the expected result. UI text is written in Swedish in the source and translated in `app/src/words.blood`. Texts that only macOS needs are translated in `app/macos/window.blood` and `app/macos/web.blood`. Corrections from native speakers of Chinese and Indonesian are very welcome. English or Swedish issue reports are fine. Report a security hole [in private](SECURITY.md#report-a-security-hole) and not as an issue.
 
 ## Test a change
 

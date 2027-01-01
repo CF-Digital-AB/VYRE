@@ -117,7 +117,7 @@ python app/tests/extension_check.py $exe $work data
 
 ## Linux and macOS
 
-These packages contain no extension, so the files that CI has built and tested are the release files. `prepare-release.ps1` takes `VYRE-linux-x64`, `VYRE-linux-arm64` and `VYRE-macos-arm64` from the run of the exact release commit and checks them. Each holds an archive and its SHA-256 file. The version is written in `package.blood` for each system, twice in `app/macos/Info.plist` and in `app/src/settings.blood`. `tools/test_package.py` fails if they differ.
+These packages contain no extension, so the files that CI has built and tested are the release files. `prepare-release.ps1` takes `VYRE-linux-x64`, `VYRE-linux-arm64` and `VYRE-macos-arm64` from the run of the exact release commit and checks them. Each holds an archive and its SHA-256 file. The version is written in `package.blood` for each system, twice in `app/macos/Info.plist`, in `app/src/settings.blood` and in `app/assets/vyre.manifest`. `tools/test_package.py` fails if they differ.
 
 The macOS app has an ad hoc signature and is not notarized by Apple, so the first start has to be allowed in System Settings. The Linux program is unsigned.
 

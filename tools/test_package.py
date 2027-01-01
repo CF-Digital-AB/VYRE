@@ -263,6 +263,8 @@ class Packaging(unittest.TestCase):
         self.assertEqual(versions, {info["CFBundleShortVersionString"]})
         self.assertEqual(versions, {info["CFBundleVersion"]})
         self.assertEqual(versions, {shown})
+        manifest = (package.ROOT / "app/assets/vyre.manifest").read_text(encoding="utf-8")
+        self.assertEqual(versions, {re.search(r'name="VYRE" version="(\d+\.\d+\.\d+)\.0"', manifest)[1]})
         self.assertEqual(info["CFBundleExecutable"], "VYRE")
         self.assertEqual(info["CFBundleIconFile"].removesuffix(".icns"), "vyre")
 

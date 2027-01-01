@@ -34,7 +34,7 @@ body:
     id: shield
     attributes:
       label: Does it help to pause Shield on that site?
-      description: Click the shield in the address field, and load the page again. Click it once more to turn Shield back on.
+      description: Click the shield in the address field. The page loads again by itself. Click it once more to turn Shield back on.
       options:
         - I have not tried
         - Yes, it works then
