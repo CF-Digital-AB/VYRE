@@ -142,7 +142,18 @@ spela in det som visas på skärmen|record what is on the screen|录制屏幕上
 läsa det du har kopierat|read what you have copied|读取您复制的内容|membaca yang telah Anda salin
 ändra inställningar och radera webbdata|change settings and delete web data|更改设置和删除网站数据|mengubah setelan dan menghapus data web
 fortsätta köra när VYRE är stängt|keep running when VYRE is closed|在 VYRE 关闭后继续运行|tetap berjalan saat VYRE ditutup
+ta över inloggning med lösennycklar|take over signing in with passkeys|接管通行密钥登录|mengambil alih proses masuk dengan kunci sandi
+köra kod från andra på sidorna|run code from others on the pages|在网页上运行他人的代码|menjalankan kode dari pihak lain di halaman
+ändra det du har kopierat|change what you have copied|更改您复制的内容|mengubah yang Anda salin
+läsa och ändra bokmärken och läslistan|read and change bookmarks and the reading list|读取和更改书签与阅读清单|membaca dan mengubah bookmark dan daftar bacaan
+se din e-postadress|see your email address|查看您的电子邮件地址|melihat alamat email Anda
+se var du är|see where you are|获取您的位置|melihat lokasi Anda
+visa aviseringar|show notifications|显示通知|menampilkan notifikasi
+Webbplatser: %1|Websites: %1|网站：%1|Situs web: %1
+Webbplatser: %1 och %2 till|Websites: %1 and %2 more|网站：%1，另有 %2 个|Situs web: %1 dan %2 lainnya
 Andra rättigheter: %1|Other permissions: %1|其他权限：%1|Izin lain: %1
+Andra rättigheter: %1 och %2 till|Other permissions: %1 and %2 more|其他权限：%1，另有 %2 项|Izin lain: %1 dan %2 lainnya
+Rättigheter som VYRE inte känner till: %1|Permissions that VYRE does not know: %1|VYRE 不认识的权限：%1|Izin yang tidak dikenal VYRE: %1
 Lägg bara till tillägg som du litar på.|Only add extensions that you trust.|请只添加您信任的扩展。|Hanya tambahkan ekstensi yang Anda percayai.
 Privat|Private|隐私|Privat
 Sidan stannade. Tryck F5 för att öppna den igen.|The page stopped. Press F5 to open it again.|网页已停止运行。按 F5 重新打开。|Halaman berhenti. Tekan F5 untuk membukanya lagi.

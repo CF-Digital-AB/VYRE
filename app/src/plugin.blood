@@ -39,33 +39,81 @@ fn everywhere(pattern:str) -> bool {
     let host=lower(host_of(pattern))
     host=="*" || host.starts_with("*.") && is_ending(cut(host,2,host.len()))
 }
+const RIGHTS_AT: str = "permissions optional_permissions host_permissions optional_host_permissions"
 // What an extension asks for, or may ask for later. An extension with one of
 // the patterns for files gets to read every file of the user.
 fn plugin_rights(root:std.json.Value) -> Vec<str> {
     let out:Vec<str> = []
-    for place in ["permissions","optional_permissions","host_permissions","optional_host_permissions"] {
+    for place in RIGHTS_AT.split(" ") {
         for s in texts_at(root,[place.clone()]) {
-            let right=if s=="<all_urls>" || s.starts_with("file:") {"file:"} else if s.contains("://") {""} else {clean(s,40)}
+            let right=if s=="<all_urls>" || s.starts_with("file:") {"file:"} else if s.contains("://") {""} else {s.clone()}
             if !right.is_empty() && !out.contains(right) { out.push(right) }
         }
     }
     out
 }
+// The patterns for the pages that it reaches.
+fn plugin_places(root:std.json.Value) -> Vec<str> {
+    let out:Vec<str> = []
+    for place in RIGHTS_AT.split(" ") { for s in texts_at(root,[place.clone()]) { if s.contains("://") || s=="<all_urls>" { out.push(s.clone()) } } }
+    let scripts=json_at(root,["content_scripts"])
+    for i in 0..scripts.len() { for s in texts_at(scripts.at(i) ?? std.json.Value.Null,["matches"]) { out.push(s.clone()) } }
+    out
+}
 // Where an extension can read and change pages, in words for the user.
+const REACH_ALL: str = "Det kan läsa och ändra det du ser på alla webbplatser."
 fn plugin_reach(json:str) -> str {
     let root=std.json.Value.parse(json) ?? std.json.Value.Null
     let rights=plugin_rights(root)
     let all=rights.contains("debugger") || rights.contains("proxy")
     let some=false
-    let places:Vec<str> = []
-    for place in ["host_permissions","optional_host_permissions","permissions","optional_permissions"] { for s in texts_at(root,[place.clone()]) { places.push(s.clone()) } }
-    let scripts=json_at(root,["content_scripts"])
-    for i in 0..scripts.len() { for s in texts_at(scripts.at(i) ?? std.json.Value.Null,["matches"]) { places.push(s.clone()) } }
-    for s in places {
+    for s in plugin_places(root) {
         if everywhere(s) { all=true }
         if s.contains("://") { some=true }
     }
-    if all {"Det kan läsa och ändra det du ser på alla webbplatser."} else if some {"Det kan läsa och ändra det du ser på vissa webbplatser."} else {"Det ber inte om att läsa eller ändra webbplatser."}
+    if all {REACH_ALL} else if some {"Det kan läsa och ändra det du ser på vissa webbplatser."} else {"Det ber inte om att läsa eller ändra webbplatser."}
+}
+// What the question can name, and how many more there are. An extension writes
+// its own manifest, so text from it is only shown when it can't be a sentence.
+struct Listed { names:Vec<str>=[], more:u64=0 }
+fn names_of(l:Listed) -> str { std.text.join(l.names,", ") }
+fn list_up(all:[str],most:u64) -> Listed {
+    let out=Listed {}
+    for s in all { if out.names.len()<most && !s.is_empty() { out.names.push(s.clone()) } else { out.more=out.more+1 } }
+    out
+}
+// The sites, when it is not about all of them.
+fn plugin_sites(json:str) -> Listed {
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
+    let seen:Vec<str> = []
+    let all:Vec<str> = []
+    if plugin_reach(json)==REACH_ALL { return Listed {} }
+    for s in plugin_places(root) {
+        let host=lower(host_of(s))
+        if host.starts_with("*.") { host=cut(host,2,host.len()) }
+        if s.starts_with("file:") || seen.contains(host) { continue }
+        seen.push(host.clone())
+        all.push(if host.len()<=40 && is_host(host) {host} else {""})
+    }
+    list_up(all,3)
+}
+fn is_host(s:str) -> bool {
+    let b:[u8]=s
+    for c in b { if !std.text.is_ascii_alnum(c) && c!=45 && c!=46 { return false } }
+    !s.is_empty()
+}
+// The name is free text too. In quotation marks it is clear where it ends.
+fn plugin_quoted(name:str) -> str {
+    let out="\""
+    let n:u64=0
+    for c in name.chars() {
+        if c==0x22 || c==0xab || c==0xbb || c>=0x201c && c<=0x201f || c==0x2033 || c==0x2036 || c>=0x300c && c<=0x300f || c==0xff02 { continue }
+        if n==45 { out.push("…"); break }
+        out.push(std.text.from_scalar(c))
+        n=n+1
+    }
+    out.push("\"")
+    out
 }
 // What else the user has to know. The engine grants all of it without asking.
 const POWERS: str = r#"styra webbläsaren och läsa allt på alla sidor|debugger
@@ -74,14 +122,23 @@ prata med andra program på datorn|nativeMessaging
 skicka all din trafik genom en annan dator|proxy vpnProvider
 stänga av och ta bort andra tillägg|management
 läsa kakor och därmed använda dina inloggningar|cookies
-se vilka sidor du besöker|history tabs webNavigation topSites sessions
+ta över inloggning med lösennycklar|webAuthenticationProxy
+köra kod från andra på sidorna|userScripts
+se vilka sidor du besöker|history tabs webNavigation topSites sessions favicon
 se eller ändra det som sidorna skickar och hämtar|webRequest webRequestBlocking declarativeNetRequest declarativeNetRequestWithHostAccess declarativeNetRequestFeedback
 hämta och öppna filer|downloads downloads.open downloads.ui
 spela in det som visas på skärmen|desktopCapture tabCapture pageCapture
 läsa det du har kopierat|clipboardRead
+ändra det du har kopierat|clipboardWrite
+läsa och ändra bokmärken och läslistan|bookmarks readingList
+se din e-postadress|identity.email
+se var du är|geolocation
+visa aviseringar|notifications
 ändra inställningar och radera webbdata|privacy contentSettings browsingData
 fortsätta köra när VYRE är stängt|background"#
-const HARMLESS: str = "activeTab alarms clipboardWrite contextMenus declarativeContent favicon fontSettings idle notifications offscreen power scripting search sidePanel storage tabGroups tts unlimitedStorage"
+const HARMLESS: str = "activeTab alarms contextMenus declarativeContent fontSettings idle offscreen power scripting search sidePanel storage tts unlimitedStorage"
+// The other names in Chrome's list. They are rare, so their own names do.
+const RARE: str = "accessibilityFeatures.modify accessibilityFeatures.read audio certificateProvider dns documentScan enterprise.deviceAttributes enterprise.hardwarePlatform enterprise.networkingAttributes enterprise.platformKeys fileBrowserHandler fileSystemProvider gcm identity loginState platformKeys printerProvider printing printingMetrics processes publicSuffix runtime system.cpu system.display system.memory system.storage tabGroups ttsEngine wallpaper webRequestAuthProvider"
 fn plugin_powers(json:str) -> Vec<str> {
     let rights=plugin_rights(std.json.Value.parse(json) ?? std.json.Value.Null)
     let out:Vec<str> = []
@@ -92,19 +149,23 @@ fn plugin_powers(json:str) -> Vec<str> {
     out
 }
 // Those that VYRE has no words for are shown by name, so that nothing is hidden.
-fn plugin_others(json:str) -> str {
+fn plugin_others(json:str) -> Listed {
+    let known=RARE.split(" ")
+    let all:Vec<str> = []
+    for right in plugin_rights(std.json.Value.parse(json) ?? std.json.Value.Null) { if known.contains(right) { all.push(right.clone()) } }
+    list_up(all,12)
+}
+// Anything else is a name that the engine added after this VYRE was made, or
+// one that means nothing to it. It is only counted.
+fn plugin_unknown(json:str) -> u64 {
+    let root=std.json.Value.parse(json) ?? std.json.Value.Null
     let known=HARMLESS.split(" ")
+    for s in RARE.split(" ") { known.push(s.clone()) }
     for line in POWERS.lines() { for name in line.split("|")[1].split(" ") { known.push(name.clone()) } }
-    let out=""
     let n:u64=0
-    for right in plugin_rights(std.json.Value.parse(json) ?? std.json.Value.Null) {
-        if known.contains(right) { continue }
-        n=n+1
-        if n>1 { out.push(", ") }
-        if n>20 { out.push("…"); break }
-        out.push(right)
-    }
-    out
+    for right in plugin_rights(root) { if !known.contains(right) { n=n+1 } }
+    for place in RIGHTS_AT.split(" ") { n=n+json_at(root,[place.clone()]).len()-texts_at(root,[place.clone()]).len() }
+    n
 }
 // A path inside the extension. Anything that could lead out of it is refused.
 fn inner_path(s:str) -> str {

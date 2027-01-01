@@ -611,17 +611,24 @@ fn ask_add(mut b:Browser) needs { Sys } {
     ask_finish(mut b,o)
 }
 fn ask_finish(mut b:Browser,o:Offer) needs { Sys } { if agree(b,question(b,o)) { finish_add(mut b,o) } }
+fn listing(b:Browser,space:str,l:Listed,some:str,more:str) -> str {
+    let n=l.more
+    if l.names.is_empty() && n==0 { return "" }
+    let text=if l.names.is_empty() {fill(tr(b,some),["$n"])} else if n==0 {fill(tr(b,some),[names_of(l)])} else {fill(tr(b,more),[names_of(l),"$n"])}
+    "$space$text"
+}
 fn question(b:Browser,o:Offer) -> str {
-    let out=fill(tr(b,"Vill du lägga till %1 %2?"),[o.name.clone(),o.version.clone()])
+    let out=fill(tr(b,"Vill du lägga till %1 %2?"),[plugin_quoted(o.name),o.version.clone()])
     let m=plugin_meets(b.extras,o.slug,o.id)
-    if m.at<b.extras.len() && !id_of(b.extras[m.at]).is_empty() { let x=b.extras[m.at]; out.push(" "); out.push(fill(tr(b,"Det ersätter %1 %2 och får allt som det har sparat."),[x.name.clone(),x.version.clone()])) }
+    if m.at<b.extras.len() && !id_of(b.extras[m.at]).is_empty() { let x=b.extras[m.at]; out.push(" "); out.push(fill(tr(b,"Det ersätter %1 %2 och får allt som det har sparat."),[plugin_quoted(x.name),x.version.clone()])) }
     out.push("\n\n")
     out.push(tr(b,plugin_reach(o.json)))
+    out.push(listing(b,"\n",plugin_sites(o.json),"Webbplatser: %1","Webbplatser: %1 och %2 till"))
     let powers=plugin_powers(o.json)
     if !powers.is_empty() { out.push("\n\n"); out.push(tr(b,"Det kan också:")) }
     for p in powers { out.push("\n• "); out.push(tr(b,p)) }
-    let others=plugin_others(o.json)
-    if !others.is_empty() { out.push("\n\n"); out.push(fill(tr(b,"Andra rättigheter: %1"),[others.clone()])) }
+    out.push(listing(b,"\n\n",plugin_others(o.json),"Andra rättigheter: %1","Andra rättigheter: %1 och %2 till"))
+    out.push(listing(b,"\n\n",Listed { more:plugin_unknown(o.json) },"Rättigheter som VYRE inte känner till: %1",""))
     out.push("\n\n")
     out.push(tr(b,"Lägg bara till tillägg som du litar på."))
     out
