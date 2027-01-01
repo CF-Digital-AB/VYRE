@@ -1,8 +1,9 @@
-"""Det som inte ska komma in och inte ska ligga kvar. python guard_check.py VYRE.exe arbetsmapp krasch|utifran|stang
-krasch: rapporter om krascher tas bort. utifran: vad andra program får öppna. stang: flikar som stängs medan de startar."""
-import shutil, sys
+"""Det som inte ska komma in och inte ska ligga kvar. python guard_check.py VYRE.exe arbetsmapp krasch|utifran|stang|disk
+krasch: rapporter om krascher tas bort. utifran: vad andra program får öppna. stang: flikar som stängs medan de startar.
+disk: fönstret svarar medan disken är upptagen, och allt sparas ändå."""
+import shutil, sys, threading
 from drive import *
-exe, base, part = sys.argv[1:4]; folder = os.path.join(base, f'vakt-{part}-%d' % (time.time() % 1e6)); os.makedirs(folder); port = {'krasch': 9475, 'utifran': 9476, 'stang': 9477}[part]; good = bad = 0
+exe, base, part = sys.argv[1:4]; folder = os.path.join(base, f'vakt-{part}-%d' % (time.time() % 1e6)); os.makedirs(folder); port = {'krasch': 9475, 'utifran': 9476, 'stang': 9477, 'disk': 9481}[part]; good = bad = 0
 def ok(name, v, note=''):
     global good, bad
     print(f'{"ok   " if v else "FEL  "}{name} {note}', flush=True)
@@ -72,3 +73,45 @@ if part == 'stang':
     for what in ('copy', 'new'):
         for ms in (0, 30, 70, 100, 130): v = quick(v, what, ms)
     ok('stängs utan fel', v.close() == 0); finish()
+
+if part == 'disk':
+    k = ctypes.WinDLL('kernel32', use_last_error=True); k.CreateFileW.restype = k.CreateEventW.restype = w.HANDLE; k.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]; k.CloseHandle.argtypes = [w.HANDLE]
+    k.DeviceIoControl.argtypes = [w.HANDLE, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.c_void_p, w.DWORD, ctypes.c_void_p, ctypes.c_void_p]; k.CreateEventW.argtypes = [ctypes.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR]; k.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    class Over(ctypes.Structure): _fields_ = [('a', ctypes.c_void_p), ('b', ctypes.c_void_p), ('c', ctypes.c_uint64), ('event', w.HANDLE)]
+    class Slow:
+        """A disk that stands still: who opens the file waits until it is let go."""
+        def __init__(self, name):
+            path = os.path.join(folder, name)
+            for _ in range(100):
+                self.h = k.CreateFileW(path, 0xC0000000, 7, None, 4, 0x40000080, None)
+                if self.h != w.HANDLE(-1).value: break
+                time.sleep(.02)
+            self.over = Over(event=k.CreateEventW(None, True, False, None)); got = k.DeviceIoControl(self.h, 0x90008, None, 0, None, 0, None, ctypes.byref(self.over)); assert not got and ctypes.get_last_error() == 997, ctypes.get_last_error()
+        def met(self, wait=5): return k.WaitForSingleObject(self.over.event, int(wait * 1000)) == 0
+        def free(self): k.CloseHandle(self.h); k.CloseHandle(self.over.event)
+    def read(name):
+        try: return open(os.path.join(folder, name), encoding='utf-8').read()
+        except OSError: return ''
+    def quick(v):
+        """How long VYRE takes to answer, at most, in milliseconds."""
+        worst = 0
+        for _ in range(8): t = time.perf_counter(); v.do('places', timeout=20000); worst = max(worst, (time.perf_counter() - t) * 1000); time.sleep(.03)
+        return worst
+    open(os.path.join(folder, 'installningar.txt'), 'w', encoding='utf-8').write('version=2\nspråk=sv-SE\ntema=ljust\n')
+    v = Vyre(exe, folder, h + 'ettan', port=port); until(lambda: v.title().startswith('Ettan'), 10); until(lambda: 'ettan' in read('flikar.txt') and 'ettan' in read('historik.txt'), 15); time.sleep(.5)
+    def stall(what, name, act, done):
+        """The window answers while the file is held for a while, and what was done is saved afterwards."""
+        file = name.replace('.ny', ''); before = read(file); slow = Slow(name); seen_ = []; hold = threading.Thread(target=lambda: (seen_.append(slow.met(10)), time.sleep(2), slow.free())); hold.start()
+        t = time.perf_counter(); act(); took = (time.perf_counter() - t) * 1000; met = until(lambda: seen_, 11) and seen_[0]; whole = name == file or read(file) == before; worst = quick(v); hold.join()
+        ok(f'{what}: disken står still', met); ok(f'{what}: fönstret svarar ändå', took < 1000 and worst < 1000, f'{took:.0f} och {worst:.0f} ms'); ok(f'{what}: det gamla är helt under tiden', whole)
+        ok(f'{what}: sparas när disken är med igen', until(lambda: done(read(file)), 8), '' if done(read(file)) else read(file)[-160:])
+    wait = lambda *names: (lambda: [v.do(n, timeout=20000) for n in names])
+    stall('temat', 'installningar.txt.ny', wait('theme'), lambda s: 'tema=mörkt' in s)
+    stall('temat två gånger', 'installningar.txt.ny', wait('theme', 'theme'), lambda s: 'tema=ljust' in s)
+    stall('en favorit', 'favoriter.txt.ny', wait('mark'), lambda s: 'ettan' in s)
+    stall('flikarna', 'flikar.txt.ny', lambda: v.go(h + 'tvaan'), lambda s: 'tvaan' in s)
+    stall('historiken', 'historik.txt', lambda: v.go(h + 'trean'), lambda s: 'trean' in s)
+    # Somebody else has the file, such as the virus scanner, longer than a moment.
+    lock = k.CreateFileW(os.path.join(folder, 'installningar.txt'), 0x80000000, 1, None, 3, 0x80, None); v.do('theme', timeout=20000); time.sleep(.6); k.CloseHandle(lock); ok('en fil som någon annan håller sparas efteråt', until(lambda: 'tema=mörkt' in read('installningar.txt'), 8))
+    slow = Slow('installningar.txt.ny'); threading.Timer(4, slow.free).start(); v.do('theme', timeout=20000); slow.met(3); v.post(0x10); time.sleep(1); there = v.process.poll() is None; end = v.process.wait(15); ok('VYRE väntar in disken när det stängs', there and end == 0, end); ok('det sista valet är sparat', 'tema=auto' in read('installningar.txt'))
+    finish()

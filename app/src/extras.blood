@@ -42,9 +42,16 @@ fn drop_folder(path:str) needs { Sys } {
     let _=Sys.drop_dir(wide(path))
 }
 
-fn save_extras(b:Browser) needs { Sys } {
+// This one waits for the disk. It is used when a version is added, handed to the
+// engine or taken away, and what is saved must be ahead of the files then.
+fn save_extras(mut b:Browser) needs { Sys } {
+    finish_saves(mut b)
     let f=b.folder.clone()
     let _=write_file("$f\\tillagg.txt",extras_write(b.extras))
+}
+fn save_extras_soon(mut b:Browser) needs { Sys } {
+    let f=b.folder.clone()
+    save_soon(mut b,"$f\\tillagg.txt",extras_write(b.extras),SAVE_SURE)
 }
 fn extra_home(b:Browser,k:u64) -> str {
     let f=b.folder.clone()
@@ -206,7 +213,7 @@ fn add_extra(mut b:Browser,o:Offer,by_user:bool) -> str needs { Sys } {
     b.extras[k].handed=false
     b.extras[k].gone=false
     describe_extra(mut b,k)
-    save_extras(b)
+    save_extras(mut b)
     ""
 }
 fn program_folder() -> str needs { Sys } {
@@ -228,7 +235,7 @@ fn renew_extra(mut b:Browser,k:u64) needs { Sys } {
     let place=folder_part(p.worker).replace("/","\\")
     if !p.third || (p.worker.is_empty() || read_file("$folder\\$place$HELP_FILE")==HELP) && read_file("$folder\\$KEY_FILE").len()==64 { return }
     b.extras[k].handed=false
-    save_extras(b)
+    save_extras(mut b)
     let _=dress_extra(folder,json,b.extras[k].slug)
 }
 const BESIDE: str = "%1 %2 ligger bredvid VYRE. Välj Tillägg i menyn om du vill lägga till det."
@@ -341,7 +348,7 @@ fn on_extra(mut b:Browser,k:u64,hr:i32,item:u64) needs { Sys } {
     b.extras[k].id=com_read(b.core,item,3)
     b.extras[k].handed=true
     turn_extra(b,k,item)
-    save_extras(b)
+    save_extras(mut b)
     // The versions before this one are no longer in use.
     let home=extra_home(b,k)
     for e in list_dir(home) {
@@ -476,7 +483,7 @@ fn on_box(mut b:Browser,kind:u64,e:Event) needs { Sys } {
         if w==b.extras[k].w && h==b.extras[k].h { return }
         b.extras[k].w=w
         b.extras[k].h=h
-        save_extras(b)
+        save_extras_soon(mut b)
         place_box(b)
     }
     else if kind==ON_WINDOW {
@@ -548,7 +555,7 @@ fn switch_extra(mut b:Browser,k:u64) needs { Sys } {
     if k>=b.extras.len() { return }
     b.extras[k].on=!b.extras[k].on
     close_box(mut b)
-    save_extras(b)
+    save_extras_soon(mut b)
     sync_extras(mut b)
     publish(mut b)
 }
@@ -573,7 +580,7 @@ fn extra_command(mut b:Browser,n:u64) needs { Sys } {
         b.extras[k].id=id_of(b.extras[k])
         b.extras[k].gone=true
         close_box(mut b)
-        save_extras(b)
+        save_extras(mut b)
         sync_extras(mut b)
         publish(mut b)
         redraw(b)
@@ -597,7 +604,7 @@ fn on_extra_gone(mut b:Browser,k:u64,hr:i32) needs { Sys } {
     if hr<0 { tell(mut b,tr(b,"Tillägget kunde inte tas bort. Starta om VYRE och försök igen.")); return }
     b.extras[k].id=""
     b.extras[k].own=""
-    save_extras(b)
+    save_extras(mut b)
     drop_folder(extra_home(b,k))
 }
 fn ask_add(mut b:Browser) needs { Sys } {

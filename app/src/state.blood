@@ -90,6 +90,8 @@ struct Box {
 // The view in the box has a number of its own. Tabs start at 2.
 const BOX_ID: u64 = 1
 
+struct Save { path:str, text:str, how:u64, tries:u64=0 }
+
 // A page without a tab, which is closed when it can be. See let_go.
 @derive(Copy)
 struct Orphan { controller:u64, view:u64, tab:u64, at:u64, ready:bool=false }
@@ -110,6 +112,8 @@ struct Browser {
     engine_failed:bool=false
     engine:str=""         // its name and version, when it says so
     engine_note:str=""    // what the user should know about it
+    saves:Vec<Save> =[]   // files that wait to be written, the first one first
+    saving:u64=0          // the one that is being written. See save_soon.
     patterns:Vec<u64> =[]
     orphans:Vec<Orphan> =[]
     script:u64=0

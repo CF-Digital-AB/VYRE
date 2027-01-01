@@ -27,6 +27,7 @@ extern service Sys {
     fn load16(@ptr mut to:[u16],from:u64,n:u64) -> u64 = "memmove";
     fn load8(@ptr mut to:[u8],from:u64,n:u64) -> u64 = "memmove";
     fn store16(to:u64,@ptr from:[u16],n:u64) -> u64 = "memmove";
+    fn store8(to:u64,@ptr from:[u8],n:u64) -> u64 = "memmove";
     fn read64(mut to:u64,from:u64,n:u64) -> u64 = "memmove";
     fn read32(mut to:i32,from:u64,n:u64) -> u64 = "memmove";
     fn write64(to:u64,from:Cell64,n:u64) -> u64 = "memmove";
@@ -197,6 +198,13 @@ extern service Sys {
     fn flush(file:u64) -> i32 = "FlushFileBuffers";
     fn replace(@ptr from_path:[u16],@ptr to_path:[u16],flags:u32) -> i32 = "MoveFileExW";
     fn delete(@ptr path:[u16]) -> i32 = "DeleteFileW";
+    // For the thread that saves. It only uses memory that it has been given.
+    fn thread(security:u64,stack:u64,start:std.ffi.CFn<fn(u64) -> u32>,param:u64,flags:u32,id:u64) -> u64 = "CreateThread";
+    @c_symbol("vyre_save") fn save_entry() -> std.ffi.CFn<fn(u64) -> u32>;
+    fn open_at(path:u64,access:u32,share:u32,security:u64,mode:u32,flags:u32,template:u64) -> u64 = "CreateFileW";
+    fn write_at(file:u64,data:u64,n:u32,done:u64,overlap:u64) -> i32 = "WriteFile";
+    fn replace_at(from_path:u64,to_path:u64,flags:u32) -> i32 = "MoveFileExW";
+    fn delete_at(path:u64) -> i32 = "DeleteFileW";
     fn ticks() -> u64 = "GetTickCount64";
     fn file_time(mut t:u64) = "GetSystemTimeAsFileTime";
     fn time_parts(mut t:u64,@ptr mut parts:[u16]) -> i32 = "FileTimeToSystemTime";

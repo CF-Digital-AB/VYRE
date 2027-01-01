@@ -31,6 +31,100 @@ fn first_marks(language:str) -> Vec<Mark> {
     ]
 }
 
+// ------------------------------------------------------ Saving without waiting
+// On a busy disk even opening a file can take seconds, and the window must not
+// stand still then. So a thread writes the files, one at a time and in the order
+// they came. A newer text for the same file takes the place of one that still waits.
+const SAVE_SURE: u64 = 0    // on the disk before it takes the place of the old one
+const SAVE_OFTEN: u64 = 1   // not as sure, and so the last version is kept too
+const SAVE_MORE: u64 = 2    // added to the end of the file
+const SAVE_NOT: u64 = 3     // the file and its older copy are taken away
+fn save_soon(mut b:Browser,path:str,text:str,how:u64) needs { Sys } {
+    let left:Vec<Save> = []
+    for s in b.saves { if how==SAVE_MORE || s.path!=path { left.push(s.clone()) } }
+    left.push(Save { path:path.clone(), text:text.clone(), how })
+    // The first one is being written, and its text is only kept in case it fails.
+    if b.saving!=0 && b.saves[0].path==path && how!=SAVE_MORE { let _=left.insert(0,b.saves[0].clone()) ?? () }
+    b.saves=left
+    save_next(mut b)
+}
+// Called when a file is written, and now and then in case nobody said so.
+fn save_next(mut b:Browser) needs { Sys } {
+    while !b.saves.is_empty() {
+        if b.saving==0 { b.saving=save_start(b.hwnd,b.saves[0]) }
+        if !save_done(b.saving) { return }
+        save_over(mut b)
+    }
+}
+fn save_over(mut b:Browser) needs { Sys } {
+    let ok=save_end(b.saving)
+    b.saving=0
+    let s=b.saves.remove(0) ?? Save { path:"", text:"", how:SAVE_SURE }
+    if ok || s.how==SAVE_MORE { return }
+    for x in b.saves { if x.path==s.path { return } }
+    if s.how==SAVE_OFTEN { touch(mut b) } else if s.tries<4 { s.tries=s.tries+1; b.saves.push(s) }
+}
+// What a file holds, or will hold when it has been written.
+fn as_saved(b:Browser,path:str) -> str needs { Sys } {
+    let text:Option<str> = .None
+    for s in b.saves { if s.path==path { text=.Some(s.text.clone()) } }
+    if text is .Some(t) {t} else {read_file(path)}
+}
+// For what has to be done before VYRE goes on: before something is cleared,
+// before a file is read again, and before VYRE or Windows ends. What can't be
+// written is not tried for ever.
+fn finish_saves(mut b:Browser) needs { Sys } {
+    while !b.saves.is_empty() {
+        b.saves[0].tries=4
+        if b.saving==0 { b.saving=save_start(b.hwnd,b.saves[0]) }
+        save_over(mut b)
+    }
+}
+
+// What the thread needs is in a block of memory, because the values of the
+// window are not for it: the window, the thread, how, the path, the path of the
+// new file, that of the older copy, the text, its length, how much was written,
+// how it went, and on Linux and macOS how the file is opened. How it went is 0
+// until it is over, 1 when the file is written and 2 when it is not.
+const JOB_THREAD: u64 = 8
+const JOB_HOW: u64 = 16
+const JOB_PATH: u64 = 24
+const JOB_FRESH: u64 = 32
+const JOB_OLD: u64 = 40
+const JOB_TEXT: u64 = 48
+const JOB_LENGTH: u64 = 56
+const JOB_DONE: u64 = 64
+const JOB_END: u64 = 72
+const JOB_MODE: u64 = 80
+fn save_start(hwnd:u64,s:Save) -> u64 needs { Sys } {
+    let job=raw_new(88)
+    let path=disk_path(s.path)
+    let data:[u8]=s.text
+    let text=raw_new(data.len()+1)
+    let _=Sys.store8(text,data,data.len())
+    put64(job,hwnd)
+    put64(job+JOB_HOW,s.how)
+    put64(job+JOB_PATH,raw_text(path))
+    put64(job+JOB_FRESH,raw_text("$path.ny"))
+    put64(job+JOB_OLD,raw_text("$path.gammal"))
+    put64(job+JOB_TEXT,text)
+    put64(job+JOB_LENGTH,data.len())
+    let thread=save_thread(job)
+    put64(job+JOB_THREAD,thread)
+    // Without a thread the window has to wait after all.
+    if thread==0 { put64(job+JOB_END,if save_job(job) {1} else {2}) }
+    job
+}
+fn save_done(job:u64) -> bool needs { Sys } { get64(job+JOB_END)!=0 }
+// Waits for the thread, if it is not done. True when the file was written.
+fn save_end(job:u64) -> bool needs { Sys } {
+    if get64(job+JOB_THREAD)!=0 { save_wait(get64(job+JOB_THREAD)) }
+    let ok=get64(job+JOB_END)==1
+    for at in [JOB_PATH,JOB_FRESH,JOB_OLD,JOB_TEXT,JOB_MODE] { raw_drop(get64(job+at)) }
+    raw_drop(job)
+    ok
+}
+
 const VISIT_CAP: u64 = 4000
 fn load_all(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
@@ -50,38 +144,42 @@ fn read_log(mut b:Browser) -> Vec<Visit> needs { Sys } {
     if b.private_mode { return [] }
     let f=b.folder.clone()
     flush_visits(mut b)
+    finish_saves(mut b)
     visits_log(read_file("$f\\historik.txt",16000000),200000)
 }
+// This one waits for the disk. What the user has cleared is gone when VYRE says
+// so, and nothing that was visited before may be added after it.
 fn write_log(mut b:Browser,log:[Visit]) needs { Sys } {
     if b.private_mode { return }
+    finish_saves(mut b)
     let f=b.folder.clone()
     let text=log_write(log)
     b.fresh=[]
     b.visits=visits_read(text,VISIT_CAP)
     let _=write_file("$f\\historik.txt",text)
 }
-fn save_settings(b:Browser) needs { Sys } {
+fn save_settings(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     let path="$f\\installningar.txt"
-    let s=if b.private_mode {without_trace(b.settings,settings_read(read_file(path)))} else {b.settings.clone()}
-    let _=write_file(path,settings_write(s))
+    let s=if b.private_mode {without_trace(b.settings,settings_read(as_saved(b,path)))} else {b.settings.clone()}
+    save_soon(mut b,path,settings_write(s),SAVE_SURE)
 }
-fn save_marks(b:Browser) needs { Sys } {
+fn save_marks(mut b:Browser) needs { Sys } {
     let f=b.folder.clone()
     let text=marks_write(b.marks)
-    let _=write_file("$f\\favoriter.txt",if text.is_empty() {"\n"} else {text})
+    save_soon(mut b,"$f\\favoriter.txt",if text.is_empty() {"\n"} else {text},SAVE_SURE)
 }
 fn save_session(mut b:Browser) needs { Sys } {
     b.changed=false
     if b.private_mode { return }
     let f=b.folder.clone()
     // Tabs that will not be opened again are not written either.
-    if !b.settings.restore { drop_tabs(f,true); flush_visits(mut b); return }
+    if !b.settings.restore { save_soon(mut b,"$f\\flikar.txt","",SAVE_NOT); flush_visits(mut b); return }
     let s=Session { active:b.current }
     let gone=set_of(b.forgotten)
     for t in b.tabs { s.tabs.push(leave_out(keep_tab(t),gone)) }
     s.folders=b.folders.clone()
-    if !write_quickly("$f\\flikar.txt",session_write(s)) { touch(mut b) }
+    save_soon(mut b,"$f\\flikar.txt",session_write(s),SAVE_OFTEN)
     flush_visits(mut b)
 }
 fn drop_tabs(f:str,all:bool) needs { Sys } {
@@ -93,6 +191,7 @@ fn drop_tabs(f:str,all:bool) needs { Sys } {
 fn save_anew(mut b:Browser) needs { Sys } {
     if b.private_mode { return }
     save_session(mut b)
+    finish_saves(mut b)
     drop_tabs(b.folder,b.changed)
 }
 fn set_of(list:[str]) -> Set<str> { let out:Set<str> = Set.new(); for s in list { let _=out.insert(s.clone()) }; out }
@@ -152,7 +251,7 @@ fn flush_visits(mut b:Browser) needs { Sys } {
     let lines=""
     for v in b.fresh { lines.push(visit_line(v)) }
     b.fresh=[]
-    append_file("$f\\historik.txt",lines)
+    save_soon(mut b,"$f\\historik.txt",lines,SAVE_MORE)
 }
 fn remember(mut b:Browser,url:str,title:str) needs { Sys } {
     if b.forgotten.contains(url) { b.forgotten=without(b.forgotten,set_of([url.clone()])) }

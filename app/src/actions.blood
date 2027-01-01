@@ -677,7 +677,7 @@ fn prepare_shield(mut b:Browser) needs { Sys } {
 // opened again without losing anything are.
 fn renew_pages(mut b:Browser) needs { Sys } {
     prepare_shield(mut b)
-    save_settings(b)
+    save_settings(mut b)
     let now=Sys.ticks()
     for i in 0..b.tabs.len() { if i!=b.current && may_leave(look(b,i,now)) { put_away(mut b,i) } }
     if b.tabs[b.current].view!=0 {
@@ -703,6 +703,7 @@ fn start_leaving(mut b:Browser) needs { Sys } {
     b.leaving=true
     // Even hiding the window waits for the engine, so these two come first.
     save_session(mut b)
+    finish_saves(mut b)
     end_soon()
     close_box(mut b)
     // The window disappears at once. Saving takes a moment longer.
@@ -746,7 +747,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
         for k in 0..b.marks.len() { if b.marks[k].url==url { at=k } }
         if at<b.marks.len() { let _=b.marks.remove(at) ?? Mark { url:"", title:"" }; tell(mut b,tr(b,"Favoriten togs bort")) }
         else { let title=t.title.clone(); b.marks.push(Mark { url, title }); tell(mut b,tr(b,"Sparad som favorit")) }
-        save_marks(b)
+        save_marks(mut b)
     }
     else if n==DO_RELOAD {
         if view==0 { b.tabs[i].failed=false; open_view(mut b,i) }
@@ -771,7 +772,7 @@ fn command(mut b:Browser,n:u64,on:u64) needs { Sys } {
     else if n==DO_PRIVATE {
         open_private(b)
     }
-    else if n==DO_MEMORY { b.settings.memory=next_of(memory_levels(),b.settings.memory); save_settings(b); open_menu(mut b) }
+    else if n==DO_MEMORY { b.settings.memory=next_of(memory_levels(),b.settings.memory); save_settings(mut b); open_menu(mut b) }
     else if n==DO_FREE { free_memory(mut b); redraw(b) }
     else if n==DO_THEME { set_choice(mut b,"tema",next_of(["auto","ljust","mörkt"],b.settings.theme)); open_menu(mut b) }
     else if n==DO_TABS { set_choice(mut b,"flikar",next_of(tab_layouts(),b.settings.tabs)); open_menu(mut b) }

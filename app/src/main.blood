@@ -246,7 +246,7 @@ fn on_release(mut b:Browser,x:i32,y:i32) needs { Sys } {
     b.pressed=0
     b.dragging=false
     let _=Sys.uncapture()
-    if code==HOT_EDGE { save_settings(b); return }
+    if code==HOT_EDGE { save_settings(mut b); return }
     if code>=HOT_FOLDER && code<HOT_TAB {
         if !dragged && same {
             // The second click of two changes the name instead.
@@ -315,7 +315,7 @@ fn on_other_button(mut b:Browser,msg:u64,wp:u64,x:i32,y:i32) -> bool needs { Sys
             let name=b.marks[i].title.clone()
             if Sys.message(b.hwnd,wide(fill(tr(b,"Vill du ta bort favoriten %1?"),[name.clone()])),wide(tr(b,"Favoriter")),0x124)==6 {
                 let _=b.marks.remove(i) ?? Mark { url:"", title:"" }
-                save_marks(b)
+                save_marks(mut b)
                 redraw(b)
             }
         }
@@ -371,6 +371,7 @@ fn tick(mut b:Browser) needs { Sys } {
     let now=Sys.ticks()
     if b.notice_until!=0 && now>=b.notice_until { b.notice=""; b.notice_until=0; redraw_bar(b) }
     if b.changed && now>=b.changed_at+2000 { save_session(mut b) }
+    save_next(mut b)
     watch_default(mut b,now)
     if !b.orphans.is_empty() { shut_orphans(mut b,1500) }
     let time:[u16;8]=[0;8]
@@ -443,7 +444,8 @@ fn on_window(mut b:Browser,e:Event) needs { Sys } {
     else if msg==7 { if b.editing { let _=Sys.focus(b.edit) } else if !has_menu(b) && page_shown(b.tabs[b.current]) { focus_page(b) }; answer(c,0) }
     else if msg==0x10 { start_leaving(mut b); answer(c,0) }
     else if msg==0x11 { save_session(mut b); answer(c,1) }
-    else if msg==0x16 { if wp!=0 { save_session(mut b) } }
+    else if msg==0x16 { if wp!=0 { save_session(mut b); finish_saves(mut b) } }
+    else if msg==SAVED.to_u64() { save_next(mut b) }
     else if msg==0x1a { if b.settings.theme=="auto" && system_dark()!=b.dark { apply_theme(mut b) } }
     else if msg==0x4a {
         // Another start of VYRE hands its addresses over.
@@ -533,7 +535,7 @@ fn write_places(b:Browser) needs { Sys } {
     out.push(place_line("ruta",if b.pane.open {1} else {0},Area { x:0, y:0, w:0, h:0 }))
     for i in 0..3 { let d=b.core+DRAGS+i*16; out.push(place_line("dra",i,Area { x:get32(d), y:get32(d+4), w:get32(d+8)-get32(d), h:get32(d+12)-get32(d+4) })) }
     let f=b.folder.clone()
-    let _=write_file("$f\\lage.txt",out)
+    let _=write_file("$f\\lage.txt",out,false)
 }
 // Tells a test how the tabs are: number, life, loading, history, blocked and
 // open downloads, and then the address and the title.
@@ -566,7 +568,7 @@ fn write_state(b:Browser) needs { Sys } {
     let notice=b.notice.clone()
     out.push("window memory=$bytes processes=$processes panel=$panel editing=$editing full=$whole\t$notice\n")
     let f=b.folder.clone()
-    let _=write_file("$f\\state.txt",out)
+    let _=write_file("$f\\state.txt",out,false)
 }
 fn place_line(name:str,id:u64,a:Area) -> str {
     let x=a.x
@@ -921,6 +923,7 @@ fn start(wish:Wish) needs { Sys } {
     close_box(mut b)
     let _=write_file("$folder\\fonster.txt",window_place(b))
     save_session(mut b)
+    finish_saves(mut b)
     for i in 0..b.tabs.len() { put_away(mut b,i); drop_icon(mut b,i) }
     shut_orphans(mut b,0)
     release_engine(mut b)
@@ -932,4 +935,5 @@ fn on_event(mut b:Browser,e:Event) needs { Sys } {
     if e.source==FROM_WINDOW { on_window(mut b,e) }
     else if e.source==FROM_KEY { if system_key(mut b,e) || on_key(mut b,e.a,e.b,e.c) { answer(b.core,1) } }
     else if e.source==FROM_WEB { on_web(mut b,e) }
+    if b.saving!=0 { save_next(mut b) }
 }

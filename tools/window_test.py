@@ -996,8 +996,7 @@ def check_settings(t):
     choose(t, "flikar", "vänster")
     moved = until(lambda: t.area("sida")[0] == 240, 3)
     t.ok("the tabs move to the side", moved and len({a[0] for (n, _), a in t.places().items() if n == "flik"}) == 1)
-    saved = (t.profile / "installningar.txt").read_text(encoding="utf-8")
-    t.ok("the choice is saved", "flikar=vänster\n" in saved)
+    t.ok("the choice is saved", until(lambda: "flikar=vänster\n" in (t.profile / "installningar.txt").read_text(encoding="utf-8"), 4))
     t.hit(t.area("flik", 0), 0.4)
     page = t.site.page("/ett") if t.came("/ett") else None
     t.ok("the page fills what is left", page and until(lambda: page.js("innerWidth") == t.area("sida")[2] and page.js("innerHeight") == t.area("sida")[3], 3),
