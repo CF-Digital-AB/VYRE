@@ -186,6 +186,7 @@ extern service Sys {
 
     // Files, clock and process information
     fn folder(hwnd:u64,id:i32,token:u64,flags:u32,@ptr mut path:[u16]) -> i32 = "SHGetFolderPathW";
+    fn is_admin() -> i32 = "IsUserAnAdmin";
     fn make_dir(@ptr path:[u16],security:u64) -> i32 = "CreateDirectoryW";
     fn open(@ptr path:[u16],access:u32,share:u32,security:u64,mode:u32,flags:u32,template:u64) -> u64 = "CreateFileW";
     fn close(h:u64) -> i32 = "CloseHandle";
@@ -202,6 +203,7 @@ extern service Sys {
     fn local_parts(zone:u64,@ptr mut t:[u16],@ptr mut parts:[u16]) -> i32 = "SystemTimeToTzSpecificLocalTime";
     fn local_time(@ptr mut t:[u16]) = "GetLocalTime";
     fn pid() -> u32 = "GetCurrentProcessId";
+    fn set_env(@ptr name:[u16],value:u64) -> i32 = "SetEnvironmentVariableW";
     fn open_process(rights:u32,inherit:i32,pid:u32) -> u64 = "OpenProcess";
     fn process_memory(h:u64,@ptr mut counters:[u64],n:u32) -> i32 = "K32GetProcessMemoryInfo";
     fn memory(@ptr mut status:[u64]) -> i32 = "GlobalMemoryStatusEx";

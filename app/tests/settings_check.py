@@ -31,6 +31,7 @@ def wheel(v, way):
     a = view(v); pt = w.POINT(a[0] + 50, a[1] + 50); u.ClientToScreen(w.HANDLE(v.hwnd), ctypes.byref(pt))
     u.PostMessageW(w.HANDLE(v.hwnd), 0x20a, ((120 * way) & 0xffff) << 16, (pt.y & 0xffff) << 16 | pt.x & 0xffff); time.sleep(.05)
 def finish(): print(f'{good} ok, {bad} fel'); shutil.rmtree(folder, ignore_errors=True); sys.exit(bad > 0)
+def tabs(v): return len([k for k in v.places() if k[0] == 'flik'])
 def value(v, key): return next((k[1] for k, r in rows(v).items() if k[0] == key and r[1]), None)
 def start(**k): return Vyre(exe, folder, port=port, **k)
 
@@ -53,7 +54,7 @@ if part == 'sida':
     v.go(here + '/ett'); until(lambda: v.title().startswith('ett'), 10); ok('adressfältet går vidare från sidan', v.title().startswith('ett')); v.do('back'); time.sleep(.4); ok('bakåt kommer till inställningarna', v.title().startswith('Inställningar')); v.do('forward'); ok('framåt', until(lambda: v.title().startswith('ett'), 8))
     p = page(port, '/ett'); p.js(f'document.cookie="prov=1;max-age=9999";(()=>{{let a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["hej"]));a.download="prov.txt";document.body.append(a);a.click()}})()', gesture=True)
     ok('filen hamnar i den valda mappen', until(lambda: os.path.exists(os.path.join(to, 'prov.txt')), 8))
-    v.do('setup'); ok('sidan öppnas i en ny flik från en webbsida', len(saved_tabs(folder)) == 2 or until(lambda: len(saved_tabs(folder)) == 2, 5)); v.do('switch', 0); v.do('setup'); time.sleep(2.5); ok('och återanvänds sedan', len(saved_tabs(folder)) == 2)
+    v.do('setup'); ok('sidan öppnas i en ny flik från en webbsida', until(lambda: tabs(v) == 2, 5)); v.do('switch', 0); v.do('setup'); time.sleep(2.5); ok('och återanvänds sedan', tabs(v) == 2)
     pick(v, 'historik', ''); ok('knappen öppnar historiken', v.title().startswith('Historik')); v.do('forget'); ok('all historik rensas', '/ett' not in open(os.path.join(folder, 'historik.txt'), encoding='utf-8').read()); v.do('setup')
     pick(v, 'webbdata', ''); ok('kakorna rensas', until(lambda: page(port, '/ett').js('document.cookie') == '', 8))
     ok('stängs utan fel', v.close() == 0)
@@ -66,7 +67,9 @@ if part == 'cfnote':
     v.click(x - 30, y + high // 2); time.sleep(.5); ok('texten bredvid är ingen länk', ('cfnote', 0) in v.places(), v.title())
     v.click(x + wide // 2, y + high // 2); ok('länken på startsidan öppnar CF Note', until(lambda: v.title().startswith('CF Note'), 12), v.title()); p = page(port, 'cfnote.app'); ok('rätt adress över https', p.js('location.origin') == 'https://www.cfnote.app', p.js('location.href')); time.sleep(1.5); v.shot(shots + r'\cfnote-sida.png')
     v.do('new'); time.sleep(.5); v.key(0x1b, v.edit()); time.sleep(.3); [u.PostMessageW(w.HANDLE(v.hwnd), m, 0, pt(wide // 2)) for m in (0x207, 0x208)]; ok('mittenknappen öppnar i en flik bakom', until(lambda: len([k for k in v.places() if k[0] == 'flik']) == 3, 4) and ('cfnote', 0) in v.places())
-    v.do('setup'); pick(v, 'cfnote', ''); ok('knappen under Om öppnar en ny flik', until(lambda: v.title().startswith('CF Note'), 12) and len([k for k in v.places() if k[0] == 'flik']) == 4, v.title()); v.close(); finish()
+    v.do('setup'); pick(v, 'cfnote', ''); ok('knappen under Om öppnar en ny flik', until(lambda: v.title().startswith('CF Note'), 12) and len([k for k in v.places() if k[0] == 'flik']) == 4, v.title())
+    before = [x['url'] for x in pages(port)]; ok('VYRE letar inte själv efter nya versioner', not any('github.com' in x for x in before), before)
+    v.do('setup'); pick(v, 'nyare', ''); ok('knappen under Om öppnar sidan med nya versioner', until(lambda: any(x['url'].startswith('https://github.com/CF-Digital-AB/VYRE/releases') for x in pages(port)), 15) and len([k for k in v.places() if k[0] == 'flik']) == 5, v.title()); v.close(); finish()
 
 if part == 'sok':
     names = dict(qwant='qwant.com', duckduckgo='duckduckgo.com', google='google.com', bing='bing.com', yahoo='yahoo.com')

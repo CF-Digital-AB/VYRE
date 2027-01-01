@@ -105,6 +105,8 @@ struct Browser {
     environment:u64=0
     starting:bool=false
     engine_failed:bool=false
+    engine:str=""         // its name and version, when it says so
+    engine_note:str=""    // what the user should know about it
     patterns:Vec<u64> =[]
     orphans:Vec<Orphan> =[]
     script:u64=0
@@ -155,6 +157,7 @@ struct Browser {
     most:u64=200          // how many visits it shows
     focus:i64=-1          // what the keyboard has chosen on it
     forgetting:bool=false // the engine still has to forget what it has visited
+    forgotten:Vec<str> =[] // cleared addresses that a page may still have a way back to
     wiping:bool=false     // web data is to be cleared when a page is ready
     changed:bool=false
     changed_at:u64=0

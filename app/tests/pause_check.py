@@ -46,5 +46,12 @@ for name, script in (('hundratusen punkter', "'a'+'.'.repeat(100000)"), ('en hal
     ok('sidan byter till en adress med ' + name, v.process.poll() is None and v.alive() and time.time() - began < 2, f'svar efter {time.time() - began:.1f} s')
     if v.process.poll() is not None or not v.alive(): break
     visit('alice.github.io')
+# I ett privat fönster gäller pausen bara där, och fönstret skriver inget om den.
+visit('alice.github.io'); v.do('pause'); until(lambda: 'alice.github.io' in paused().split()); before = paused(); v.close(); cdp += 1
+v = Vyre(exe, folder, 'https://hemlig.example/', port=f'{cdp} --host-resolver-rules="MAP * 127.0.0.1:{s.server_port}" --ignore-certificate-errors', private=True)
+until(lambda: v.title().startswith('hemlig')); time.sleep(.3); ok('ett privat fönster har Shield på', ad('hemlig.example') == 'stoppad')
+v.do('pause'); time.sleep(1); ok('och kan pausa det', ad('hemlig.example') == 'hämtad'); ok('utan att det skrivs', paused() == before, paused())
+v.do('memory'); time.sleep(.3); ok('inte heller när en annan inställning ändras', paused() == before and 'hemlig' not in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8').read(), paused())
+visit('alice.github.io'); v.do('pause'); time.sleep(1); ok('en pausad webbplats får Shield igen i det fönstret', ad('alice.github.io') == 'stoppad' and paused() == before, paused())
 if v.process.poll() is None: v.process.terminate()
 print(good, 'ok,', bad, 'fel'); sys.exit(bad > 0)

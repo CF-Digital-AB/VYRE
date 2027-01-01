@@ -8,6 +8,10 @@ Build the browser in public CI and add the reviewed Chrome distribution on a tru
 - A successful developer artifact from that run, or a fresh local Windows build of the same commit.
 - The reviewed **extension/dist/chrome** directory. Use the compiled Chrome MV3 files only. Do not point the command at the parent dist folder, the source tree, a Firefox build or a user profile.
 
+## Name the candidate
+
+Every candidate has a name of its own, so that a report can say which one it is about. Write it as `CANDIDATE` in `app/src/settings.blood`, such as `rc.3`, before the build, and raise it as soon as a candidate has been published. Leave it empty for the finished version. It is written nowhere else. Settings, the setup program and the list of installed apps then say `VYRE 0.10.0 rc.3`, and `tools/package.py` puts it in the file names, as in `VYRE-0.10.0-rc.3-windows-x64.zip`. The version itself stays three numbers.
+
 ## Prepare a candidate
 
 To use the exact Windows executable tested by GitHub Actions, run this from the checkout with GitHub CLI installed and authenticated. The command checks the run against your local HEAD, collects the Linux and macOS packages from the same run and never publishes files.
@@ -27,7 +31,7 @@ The release ZIP, the setup program and their checksums appear under `build/packa
 
 ## The setup program
 
-`VYRE-<version>-windows-x64-setup.exe` is VYRE.exe with the same files as the ZIP after it. No other installer is involved. `tools/package.py` makes both from the same reviewed files, so with `--extension` the setup program carries `tillagg/cf-auth-pass` as well. `app/src/bundle.blood` describes the format. Before it writes anything, the setup program checks the size and SHA-256 of every file and refuses a path that leads out of its folder. The digests find a damaged download. They do not prove who made the file. Only the published checksum or a signature can do that.
+`VYRE-<version>-<candidate>-windows-x64-setup.exe` is VYRE.exe with the same files as the ZIP after it. No other installer is involved. `tools/package.py` makes both from the same reviewed files, so with `--extension` the setup program carries `tillagg/cf-auth-pass` as well. `app/src/bundle.blood` describes the format. Before it writes anything, the setup program checks the size and SHA-256 of every file and refuses a path that leads out of its folder. The digests find a damaged download. They do not prove who made the file. Only the published checksum or a signature can do that.
 
 The program is unsigned, so Windows SmartScreen may warn. The last click for the default browser belongs to the user, because Windows does not let a program make that choice.
 
@@ -37,11 +41,14 @@ Administrators and tests can use these options.
 | --- | --- |
 | `setup.exe --tyst` | Installs or updates for the current user without a window. |
 | `setup.exe --tyst --skrivbord` | Also makes a shortcut on the desktop. |
+| `setup.exe --tyst --aldre` | Installs even when a newer version is there already. |
 | `setup.exe --packa-upp <new folder>` | Only unpacks the files. |
 | `VYRE.exe --avinstallera` | Asks and uninstalls. |
 | `VYRE.exe --avinstallera --tyst` | Uninstalls without a window and keeps the profile. Add `--ta-bort-profil` to delete the profile. |
 
-The exit code is 0 when everything went well, 1 for a damaged package, 2 when VYRE did not close within 25 seconds, 3 when a file could not be changed, 4 when Windows did not accept a registry value or shortcut and 5 when the user gave up. VYRE is never ended by force.
+The exit code is 0 when everything went well, 1 for a damaged package, 2 when VYRE did not close within 25 seconds, 3 when a file could not be changed, 4 when Windows did not accept a registry value or shortcut, 5 when the user gave up and 6 when a newer version is installed and `--aldre` was not given. Nothing is changed or closed then. With a window, the setup program says that it is older and lets the user decide. VYRE is never ended by force.
+
+A setup program that was started as an administrator installs VYRE but does not offer to start it, because the browser would get the same rights.
 
 `tools/setup_test.py` installs, updates and removes VYRE for real. It only runs in GitHub Actions because it changes the registry, the Start menu and the profile.
 
@@ -69,6 +76,10 @@ VYRE uses the list to tell which sites belong to different people, such as those
 python tools/suffixes.py 'D:\lists\public_suffix_list.dat'
 ```
 
+## Note the web engine that was tested
+
+VYRE warns when WebView2 is more than four versions older than the one it was released with. Settings shows the version under About. Write its first number in `ENGINE_TESTED` in `app/src/web.blood` before a release.
+
 ## Test the extracted ZIP
 
 Use a fresh scratch directory and synthetic credentials. These tests run a local page, simulate HTTPS responses and check vault retention. The second test deletes its own synthetic vault.
@@ -76,7 +87,7 @@ Use a fresh scratch directory and synthetic credentials. These tests run a local
 ```powershell
 $work = Join-Path $env:TEMP ("vyre-release-" + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
-Expand-Archive .\build\packages\VYRE-0.10.0-windows-x64.zip $work
+Expand-Archive .\build\packages\VYRE-0.10.0-rc.3-windows-x64.zip $work
 $exe = Join-Path $work 'VYRE\VYRE.exe'
 python app/tests/extension_check.py $exe $work ruta
 python app/tests/extension_check.py $exe $work data
@@ -90,4 +101,4 @@ The macOS app has an ad hoc signature and is not notarized by Apple, so the firs
 
 ## Publish
 
-Before publishing, verify that the version, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP and setup program, the Linux and macOS archives and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.
+Before publishing, verify that the version, candidate, source tag, notices, extension pin and checksums match. Publish only the bundled Windows ZIP and setup program, the Linux and macOS archives and their checksums alongside the corresponding VYRE source tag. Never upload the private project, a standalone extension archive, the test directory or a profile.

@@ -32,6 +32,7 @@ const ON_EXTRAS: u64 = 26
 const ON_EXTRA: u64 = 27
 const ON_EXTRA_GONE: u64 = 28
 const ON_EXTRA_SET: u64 = 29
+const ON_NEWER: u64 = 31
 
 fn start_engine(mut b:Browser) needs { Sys } {
     if b.environment!=0 || b.starting || b.engine_failed { return }
@@ -51,8 +52,10 @@ fn engine_ready(mut b:Browser,hr:i32,result:u64) needs { Sys } {
     b.environment=e
     for i in 0..b.tabs.len() { if b.tabs[i].life==.Opening { make_view(b,i) } }
     if b.pane.open && b.pane.view==0 { make_box(b) }
-    let worry=web_worry(b.core)
-    if !worry.is_empty() { tell(mut b,tr(b,worry)) }
+    // Asked every time: after a crash the engine may be a newer one.
+    b.engine=web_word(b.core,Event { source:FROM_WEB, a:ON_ENGINE, b:0, c:e, d:0 })
+    b.engine_note=web_worry(b.core)
+    if !b.engine_note.is_empty() { tell(mut b,tr(b,b.engine_note)) }
 }
 
 // Starts a page for the tab. The answer comes later, in view_ready.

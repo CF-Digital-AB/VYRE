@@ -94,6 +94,12 @@ Det som dina tillägg har sparat, till exempel lösenordsvalv, finns kvar.|What 
 Rensa webbdata|Clear web data|清除网站数据|Hapus data web
 Kakor, inloggningar och cache är raderade|Cookies, sign-ins and cache have been deleted|Cookie、登录状态和缓存已删除|Cookie, login, dan cache telah dihapus
 Webbmotorn startades om|The web engine was restarted|网页引擎已重新启动|Mesin web dimulai ulang
+Webbmotorn är uppdaterad. Starta om VYRE.|The web engine has been updated. Restart VYRE.|网页引擎已更新，请重新启动 VYRE。|Mesin web telah diperbarui. Mulai ulang VYRE.
+Webbmotorn är gammal. Uppdatera Windows och Microsoft Edge.|The web engine is out of date. Update Windows and Microsoft Edge.|网页引擎版本过旧，请更新 Windows 和 Microsoft Edge。|Mesin web sudah usang. Perbarui Windows dan Microsoft Edge.
+VYRE öppnar bara webbsidor och filer på datorn åt andra program|VYRE only opens web pages and files on this computer for other programs|VYRE 只为其他程序打开网页和本机文件|VYRE hanya membuka halaman web dan file di komputer ini untuk program lain
+Nyare versioner av VYRE|Newer versions of VYRE|VYRE 的更新版本|Versi VYRE yang lebih baru
+Se efter|Check|查看|Periksa
+Webbmotorn som visar sidorna|The web engine that shows the pages|用于显示网页的引擎|Mesin web yang menampilkan halaman
 Microsoft Edge WebView2 Runtime saknas eller gick inte att starta. Den följer med Windows 11 och kan installeras från Microsofts webbplats.|Microsoft Edge WebView2 Runtime is missing or could not be started. It comes with Windows 11 and can be installed from Microsoft's website.|Microsoft Edge WebView2 Runtime 缺失或无法启动。它随 Windows 11 提供，也可从 Microsoft 网站安装。|Microsoft Edge WebView2 Runtime tidak ada atau gagal dimulai. Komponen ini disertakan dalam Windows 11 dan dapat dipasang dari situs web Microsoft.
 VYRE är redan öppet men svarar inte. Vänta en stund, eller tvinga det att avslutas, och försök igen.|VYRE is already open but isn't responding. Wait a moment, or force it to quit, and try again.|VYRE 已打开但没有响应。请稍候，或强制退出后重试。|VYRE sudah terbuka tetapi tidak merespons. Tunggu sebentar, atau hentikan paksa, lalu coba lagi.
 Mappen innehåller inget tillägg som VYRE kan använda|The folder has no extension that VYRE can use|该文件夹中没有 VYRE 可用的扩展|Folder tidak berisi ekstensi yang dapat digunakan VYRE
@@ -243,6 +249,9 @@ VYRE är installerat|VYRE is installed|VYRE 已安装|VYRE telah dipasang
 VYRE kunde inte installeras|VYRE could not be installed|VYRE 无法安装|VYRE tidak dapat dipasang
 Installera VYRE|Install VYRE|安装 VYRE|Pasang VYRE
 Uppdatera VYRE|Update VYRE|更新 VYRE|Perbarui VYRE
+Installera äldre version|Install older version|安装旧版本|Pasang versi lama
+Installera äldre|Install older|安装旧版本|Pasang yang lama
+Du har version %1, som är nyare än %2. En äldre version kan ha fel som är rättade i den nyare.|You have version %1, which is newer than %2. An older version may have faults that are fixed in the newer one.|您已安装版本 %1，比 %2 更新。旧版本可能存在新版本中已修复的问题。|Anda memiliki versi %1, yang lebih baru dari %2. Versi lama mungkin memiliki masalah yang sudah diperbaiki di versi baru.
 Väntar på att VYRE stängs. Flikarna sparas, utom de privata.|Waiting for VYRE to close. Tabs are saved, except private ones.|正在等待 VYRE 关闭。标签页会被保存，隐私窗口除外。|Menunggu VYRE ditutup. Tab disimpan, kecuali yang privat.
 Tar bort filerna|Removing the files|正在删除文件|Menghapus file
 Kopierar filerna|Copying the files|正在复制文件|Menyalin file
@@ -257,6 +266,7 @@ Programmet tas bort. Dina flikar, favoriter och inloggningar ligger kvar i %1|Th
 VYRE är din standardwebbläsare.|VYRE is your default browser.|VYRE 是您的默认浏览器。|VYRE adalah peramban default Anda.
 Ett steg är kvar: %1.|One step is left: %1.|还差一步：%1。|Tinggal satu langkah: %1.
 Version %1 är klar att använda.|Version %1 is ready to use.|版本 %1 已可使用。|Versi %1 siap digunakan.
+Version %1 är installerad. Öppna VYRE från Startmenyn. Härifrån skulle webbläsaren få en administratörs rättigheter.|Version %1 is installed. Open VYRE from the Start menu. From here the browser would get the rights of an administrator.|版本 %1 已安装。请从“开始”菜单打开 VYRE。从这里打开会让浏览器获得管理员权限。|Versi %1 telah dipasang. Buka VYRE dari menu Start. Dari sini browser akan mendapat hak administrator.
 Version %1. Installeras bara för dig och behöver ingen administratör.|Version %1. Installed only for you, and no administrator is needed.|版本 %1。仅为您安装，无需管理员权限。|Versi %1. Dipasang hanya untuk Anda dan tidak memerlukan administrator.
 Version %1 ersätts med %2. Flikar och inställningar finns kvar.|Version %1 is replaced with %2. Tabs and settings are kept.|版本 %1 将替换为 %2。标签页和设置会保留。|Versi %1 diganti dengan %2. Tab dan pengaturan tetap ada.
 Ta också bort mina uppgifter|Remove my data as well|同时删除我的数据|Hapus juga data saya

@@ -18,6 +18,38 @@ test "the default browser is shown only when it is known" {
         assert k==n/2
     }
 }
+test "the page tells which web engine there is, and what is wrong with it" {
+    let w=words_for("en")
+    for r in settings_rows(w,Settings {},[],false) { assert !r.title.contains("WebView2") }
+    for note in ["","Webbmotorn är uppdaterad. Starta om VYRE."] {
+        let said:Vec<str> = []
+        for r in settings_rows(w,Settings {},[],false,true,0,"WebView2 159.0.4402.78",note) { if r.title=="WebView2 159.0.4402.78" { said.push(r.note.clone()) } }
+        assert said==[if note.is_empty() {"The web engine that shows the pages"} else {"The web engine has been updated. Restart VYRE."}]
+    }
+}
+test "a private window keeps its pauses to itself" {
+    let saved=settings_read("version=2\ntema=ljust\npausade=svt.se a.se\n")
+    let s=saved.clone()
+    s.paused=["svt.se","secret.example"]
+    s.theme="mörkt"
+    let text=settings_write(without_trace(s,saved))
+    assert settings_read(text).paused==["svt.se","a.se"] && settings_read(text).theme=="mörkt" && !text.contains("secret")
+}
+test "the page tells which version and which candidate it is" {
+    let n:u64=0
+    for r in settings_rows(words_for("sv"),Settings {},[],false) { if r.title==(if CANDIDATE.is_empty() {"VYRE $VERSION"} else {"VYRE $VERSION $CANDIDATE"}) { n=n+1 } }
+    assert n==1
+}
+test "the page has one way to newer versions of VYRE" {
+    for private_mode in [false,true] {
+        let n:u64=0
+        for r in settings_rows(words_for("sv"),Settings {},[],private_mode) { if r.key=="nyare" { assert r.sort==.Press; n=n+1 } }
+        assert n==1 && is_web(RELEASES)
+    }
+}
+test "an engine is old when it is more than four versions behind" {
+    assert far_behind(154,159) && far_behind(120,159) && !far_behind(155,159) && !far_behind(159,159) && !far_behind(200,159) && !far_behind(0,159)
+}
 test "one search engine is chosen and Qwant comes first" {
     let titles:Vec<str> = []
     let on:Vec<str> = []

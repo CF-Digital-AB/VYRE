@@ -63,6 +63,7 @@ fn append_file(path:str,text:str) needs { Sys } {
     let _=Sys.write(h,data,data.len().to_u32(),mut done,0)
     let _=Sys.close(h)
 }
+fn drop_file(path:str) needs { Sys } { let _=Sys.delete(wide(path)) }
 fn home_folder() -> str needs { Sys } {
     let v:[u16;260]=[0;260]
     let _=Sys.folder(0,28,0,0,mut v)

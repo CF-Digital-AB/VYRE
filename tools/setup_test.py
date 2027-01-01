@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -35,7 +36,7 @@ CLIENT = r"Software\Clients\StartMenuInternet\VYRE"
 APP_PATH = r"Software\Microsoft\Windows\CurrentVersion\App Paths\VYRE.exe"
 KEYS = (UNINSTALL, CLIENT, APP_PATH, r"Software\Classes\VYREHTML", r"Software\Classes\VYREURL")
 MAIN, PRIVATE, SETUP = "VYRE8.Main", "VYRE8.Privat", "VYRE8.Setup"
-WENT_WELL, BAD_PACKAGE, STILL_OPEN, NOT_WRITTEN, GAVE_UP = 0, 1, 2, 3, 5
+WENT_WELL, BAD_PACKAGE, STILL_OPEN, NOT_WRITTEN, GAVE_UP, TOO_OLD = 0, 1, 2, 3, 5, 6
 TAB, ENTER, ESCAPE, SPACE, UP, DOWN = 9, 13, 27, 32, 38, 40
 TRAPS = ("propsys.dll", "profapi.dll", "linkinfo.dll", "cfgmgr32.dll", "cscapi.dll", "edputil.dll", "wldp.dll", "ntmarta.dll",
          "dwmapi.dll", "version.dll", "uxtheme.dll", "textshaping.dll", "windows.storage.dll", "apphelp.dll", "urlmon.dll")
@@ -333,6 +334,11 @@ def looks(setup):
     nothing_installed("giving up changes nothing")
 
 
+def full(version):
+    """The version as VYRE writes it, with the candidate that it is."""
+    return f"{version} {package.candidate()}".strip()
+
+
 def installed(setup, expected, version):
     exe = str(PROGRAM)
     have = files_in(PLACE)
@@ -341,7 +347,7 @@ def installed(setup, expected, version):
     check("the files are those of the ZIP", have == expected, f"missing {expected.keys() - have.keys()}, more {have.keys() - expected.keys()}")
     check("the list has every file", sorted(names) == sorted(expected), names)
     check("nothing is left from the unpacking", not PLACE.with_name("VYRE.ny").exists())
-    want = {(UNINSTALL, "DisplayName"): "VYRE", (UNINSTALL, "DisplayVersion"): version, (UNINSTALL, "Publisher"): "CF Digital AB",
+    want = {(UNINSTALL, "DisplayName"): "VYRE", (UNINSTALL, "DisplayVersion"): full(version), (UNINSTALL, "Publisher"): "CF Digital AB",
             (UNINSTALL, "InstallLocation"): str(PLACE), (UNINSTALL, "DisplayIcon"): exe + ",0", (UNINSTALL, "UninstallString"): f'"{exe}" --avinstallera',
             (UNINSTALL, "QuietUninstallString"): f'"{exe}" --avinstallera --tyst', (UNINSTALL, "NoModify"): 1, (UNINSTALL, "NoRepair"): 1,
             (UNINSTALL, "EstimatedSize"): sum(map(len, expected.values())) // 1024,
@@ -524,12 +530,36 @@ def update_in_window(exe, files):
     check("the window says that it is an update", title(hwnd) == "Uppdatera VYRE", title(hwnd))
     picture("40-update", hwnd)
     double_click(hwnd, 440, 321)
-    check("the update is done after a double-click", until(lambda: value(UNINSTALL, "DisplayVersion") == "0.10.2", 40))
+    check("the update is done after a double-click", until(lambda: value(UNINSTALL, "DisplayVersion") == full("0.10.2"), 40))
     time.sleep(1.5)
     picture("41-updated", hwnd)
     check("VYRE was closed for it", not windows(MAIN))
     press(hwnd, ENTER)
     check("the last button starts VYRE", window(MAIN) and until(lambda: process.poll() is not None) and process.returncode == WENT_WELL, process.returncode)
+
+
+def back_to_older(site, exe, files):
+    """An older setup program must not pass for an update."""
+    setup = WORK / "older-setup.exe"
+    setup.write_bytes(package.setup_bytes(exe, {**files, "LICENSE": files["LICENSE"] + b"\nolder"}, "0.10.1"))
+    before, opened = files_in(PLACE), windows(MAIN)
+    check("a silent installation of an older version is refused", run([setup, "--tyst"]) == TOO_OLD)
+    check("nothing has changed", files_in(PLACE) == before and value(UNINSTALL, "DisplayVersion") == full("0.10.2") and windows(MAIN) == opened)
+    process = subprocess.Popen([setup])
+    hwnd = window(SETUP)
+    time.sleep(0.7)
+    check("the window says that it is older", title(hwnd) == "Installera äldre version", title(hwnd))
+    picture("42-older", hwnd)
+    press(hwnd, ESCAPE)
+    check("giving up changes nothing", until(lambda: process.poll() is not None) and process.returncode == GAVE_UP and files_in(PLACE) == before, process.returncode)
+    check("an older version is installed when it is asked for", run([setup, "--tyst", "--aldre"]) == WENT_WELL and value(UNINSTALL, "DisplayVersion") == full("0.10.1"))
+    setup.write_bytes(package.setup_bytes(exe, files, "0.10.2"))
+    check("and the newer one again after it", run([setup, "--tyst"]) == WENT_WELL and value(UNINSTALL, "DisplayVersion") == full("0.10.2"))
+    subprocess.Popen([PROGRAM, site.at + "/steered"], env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9479"})
+    check("VYRE opens again", window(MAIN) and site.got("/steered"), site.seen)
+    with socket.socket() as door:
+        door.settimeout(3)
+        check("the environment cannot open a debugging port in the user's own profile", door.connect_ex(("127.0.0.1", 9479)) != 0)
 
 
 def stuck(setup):
@@ -715,7 +745,8 @@ def main():
         check("the shortcuts start VYRE", [s.lower() for s in links()] == [str(PROGRAM).lower()] * 2, links())
         check("a silent installation leaves the question to VYRE", not (HOME / "standardfraga.txt").exists())
     steps = [lambda: refused(setup), lambda: looks(setup), first, lambda: question(opens(site)), lambda: own_profile(site),
-             lambda: update(site, exe, files, folder_file), lambda: update_in_window(exe, files), lambda: remove(folder_file)]
+             lambda: update(site, exe, files, folder_file), lambda: update_in_window(exe, files), lambda: back_to_older(site, exe, files),
+             lambda: remove(folder_file)]
     for step in steps:
         try:
             step()

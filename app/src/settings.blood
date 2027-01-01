@@ -1,6 +1,12 @@
 namespace vyre
 
 const VERSION: str = "0.10.0"
+// Which candidate for the version this is, as rc.3, and empty in the finished
+// one. tools/package.py reads it here for the names of the files.
+const CANDIDATE: str = "rc.3"
+fn full_version(version:str) -> str { if CANDIDATE.is_empty() {version.clone()} else {"$version $CANDIDATE"} }
+// VYRE never looks for a newer version by itself. The user can.
+const RELEASES: str = "https://github.com/CF-Digital-AB/VYRE/releases"
 
 // What the settings page shows, and where. Lengths are for a screen at 100 %.
 @derive(Copy, Eq)
@@ -31,6 +37,10 @@ fn setting(mut s:Settings,key:str,v:str) -> bool {
     true
 }
 
+// What a private window writes. Which sites it has paused says where the user
+// has been, so the file keeps the ones that it has.
+fn without_trace(s:Settings,saved:Settings) -> Settings { let out=s.clone(); out.paused=saved.paused.clone(); out }
+
 fn switch_row(title:str,note:str,key:str,on:bool) -> Row {
     Row { sort:.Switch, title:title.clone(), note:note.clone(), key:key.clone(), value:if on {"av"} else {"på"}, on }
 }
@@ -39,8 +49,9 @@ fn press_row(title:str,note:str,key:str,button:str) -> Row {
 }
 fn head_row(title:str,note:str="") -> Row { Row { sort:.Head, title:title.clone(), note:note.clone() } }
 // `w` is the word list of the language that VYRE speaks. `usual` is 1 when VYRE
-// is the default browser, 2 when it is not and 0 when nobody can tell.
-fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plugins:bool=true,usual:u64=0) -> Vec<Row> {
+// is the default browser, 2 when it is not and 0 when nobody can tell. `engine`
+// is the web engine, and `engine_note` what the user should know about it.
+fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plugins:bool=true,usual:u64=0,engine:str="",engine_note:str="") -> Vec<Row> {
     let out:Vec<Row> = [Row { sort:.Title, title:say(w,"Inställningar") }]
     out.push(head_row(say(w,"Sökmotor"),say(w,"Används i adressfältet och på startsidan")))
     for e in engines() {
@@ -89,10 +100,16 @@ fn settings_rows(w:Map<str,str>,s:Settings,extras:[Extra],private_mode:bool,plug
         }
     }
     out.push(head_row(say(w,"Om")))
-    out.push(Row { sort:.Text, title:"VYRE $VERSION", note:"by CF Digital AB · Privacy first" })
+    out.push(Row { sort:.Text, title:"VYRE ${full_version(VERSION)}", note:"by CF Digital AB · Privacy first" })
+    if !engine.is_empty() { out.push(Row { sort:.Text, title:engine.clone(), note:say(w,if engine_note.is_empty() {"Webbmotorn som visar sidorna"} else {engine_note}) }) }
+    out.push(press_row(say(w,"Nyare versioner av VYRE"),"github.com/CF-Digital-AB/VYRE","nyare",say(w,"Se efter")))
     out.push(press_row("CF Note","cfnote.app","cfnote",say(w,"Öppna")))
     out
 }
+
+// Both are first numbers of a version, and 0 is not known. A new one comes
+// every few weeks, so this many behind means that the updates have stopped.
+fn far_behind(engine:u64,tested:u64) -> bool { engine!=0 && engine+4<tested }
 
 const CHOICE: i32 = 108
 const NARROW: i32 = 560       // the choices stand below the text
