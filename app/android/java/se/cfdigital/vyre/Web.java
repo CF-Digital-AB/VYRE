@@ -101,7 +101,7 @@ final class Web extends WebView {
     private long weight;
     /** The last address that a form was sent to. It cannot be asked for again. */
     private volatile String posted = "";
-    private volatile boolean shielded = true;
+    private final Ward ward = new Ward();
     /** Whether Shield is on for what lies before and after this page. These threads may not ask the core. */
     private volatile Map<String, Boolean> ways = Map.of();
     private final AtomicInteger stopped = new AtomicInteger();
@@ -109,7 +109,7 @@ final class Web extends WebView {
     private volatile int before = -1;
     private final AtomicBoolean counting = new AtomicBoolean();
 
-    private boolean told = true, busy, begun, refused, looking;
+    private boolean busy, begun, refused, looking;
     private int status = 200, icons, words;
     private long second, placed;
     /** When somebody last set something on its way here, or 0 when the page has gone on by itself since then. */
@@ -166,7 +166,11 @@ final class Web extends WebView {
         setWebViewClient(new Client());
         setWebChromeClient(new Chrome());
         setWebViewRenderProcessClient(new Renderer());
-        setDownloadListener((url, agent, disposition, type, size) -> m.pages.loads.wanted(this, url, disposition, type, size));
+        setDownloadListener((url, agent, disposition, type, size) -> {
+            // A page may be on its way all the same, when the file came from a frame.
+            if (itself(url)) ward.stays();
+            m.pages.loads.wanted(this, url, disposition, type, size);
+        });
         setOnLongClickListener(v -> Links.held(m, this));
     }
 
@@ -236,7 +240,7 @@ final class Web extends WebView {
 
     private boolean guards(String url) {
         String on = m.core.text("guarded", url).trim();
-        return on.isEmpty() ? shielded : on.equals("1");
+        return on.isEmpty() ? ward.here() : on.equals("1");
     }
 
     // --------------------------------------------------------------- What the page says
@@ -280,13 +284,23 @@ final class Web extends WebView {
 
     // --------------------------------------------------------------- What the core and the settings decide
 
-    /** Whether Shield is on for the page. The core says so before the page is loaded. */
+    /** Shield has changed. The core says so before a page is loaded too, and for the one on show that is then too early. */
     void shield(boolean on) {
-        shielded = told = on;
+        String to = coming;
+        ward.turn(address, address.isEmpty() ? on : guards(address));
+        if (to != null) ward.turn(to, guards(to));
     }
 
+    /** Whether Shield is on for the page on show. */
     boolean guarded() {
-        return shielded;
+        return ward.here();
+    }
+
+    /** What a request says of the page that it comes from: its address, only its site, or nothing. */
+    static String from(WebResourceRequest r) {
+        String from = "";
+        for (Map.Entry<String, String> h : r.getRequestHeaders().entrySet()) if (h.getKey().equalsIgnoreCase("Referer") || from.isEmpty() && h.getKey().equalsIgnoreCase("Origin")) from = h.getValue();
+        return from;
     }
 
     /** The address of the document on show, not of one that is on its way. */
@@ -548,6 +562,7 @@ final class Web extends WebView {
     /** The user chose not to leave the page, so nothing is on its way any more. */
     void stays() {
         arrived();
+        ward.stays();
         // With nothing there but WebView's own error page, the reason comes back.
         if (wreck) tell("stop");
         else tell("!loading", 0);
@@ -622,13 +637,13 @@ final class Web extends WebView {
     /** Something is on its way to `url`. Shield has to be right before the new page's first requests, which come before the core has heard of it. */
     private void going(String url) {
         coming = url;
-        shielded = guards(url);
+        ward.coming(url, guards(url));
     }
 
     /** Whatever was on its way is here, or never came. */
     private void arrived() {
         coming = null;
-        shielded = told;
+        ward.still();
         if (before >= 0) stopped.addAndGet(before);
         before = -1;
     }
@@ -684,9 +699,9 @@ final class Web extends WebView {
             // The new page's first requests may have been stopped already.
             if (before < 0) stopped.set(0);
             before = -1;
-            arrived();
             // The core will say the same, but the page does not wait for it.
-            told = shielded = guards(url);
+            ward.begun(url, guards(url));
+            arrived();
             icons = 0;
             if (refusals >= 5) getSettings().setJavaScriptCanOpenWindowsAutomatically(true);
             refusals = 0;
@@ -749,17 +764,19 @@ final class Web extends WebView {
                     }
                     coming = url;
                     Boolean on = ways.get(Names.page(url));
-                    if (on != null) shielded = on;
+                    ward.coming(url, on != null ? on : ward.here());
                     // Where a form goes WebView has not told. The answer takes longer than to ask.
-                    else clock.post(() -> {
+                    if (on == null) clock.post(() -> {
                         if (!gone && url.equals(coming)) going(url);
                     });
                     int old = stopped.getAndSet(0);
                     if (before < 0) before = old;
                     return null;
                 }
-                String page = coming;
-                if (!shielded || !m.core.blocks(url, page == null ? address : page)) return null;
+                String from = from(r);
+                if (!ward.guards(from)) return null;
+                String page = ward.page(from);
+                if (!m.core.blocks(url, page == null ? address : page)) return null;
                 stopped.incrementAndGet();
                 if (counting.compareAndSet(false, true)) clock.postDelayed(Web.this::count, 2000);
                 return nothing();

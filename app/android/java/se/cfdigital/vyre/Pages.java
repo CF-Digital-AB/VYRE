@@ -427,9 +427,7 @@ final class Pages implements Part {
             @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) {
                 try {
                     if (!guard) return null;
-                    String from = "", host;
-                    for (Map.Entry<String, String> h : r.getRequestHeaders().entrySet()) if (h.getKey().equalsIgnoreCase("Referer") || from.isEmpty() && h.getKey().equalsIgnoreCase("Origin")) from = h.getValue();
-                    host = Names.host(from);
+                    String from = Web.from(r), host = Names.host(from);
                     if (host.isEmpty()) return null;
                     for (Web w : all.values()) if (!w.guarded() && Names.host(w.address()).equals(host)) return null;
                     return m.core.blocks(r.getUrl().toString(), from) ? Web.nothing() : null;
