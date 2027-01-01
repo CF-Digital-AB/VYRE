@@ -106,7 +106,7 @@ final class Root extends ViewGroup implements Part {
             if (screen != s) return;
         }
         if (s != null) {
-            fold.open();
+            whole();
             note.hide();
             if (s.view() != null) {
                 addView(s.view(), indexOfChild(status));
@@ -160,10 +160,20 @@ final class Root extends ViewGroup implements Part {
         if (s != null) {
             focused = findFocus();
             addView(s);
-        } else if (focused != null) {
-            View back = focused;
+            // Back goes to Android's keyboard first, and would leave the sheet.
+            if (dock.writing() && !away) {
+                writes = true;
+                keyboard(this, false);
+            }
+        } else {
+            if (focused != null && !isInTouchMode()) focused.requestFocus();
             focused = null;
-            if (!isInTouchMode()) back.requestFocus();
+            // Another sheet may take its place.
+            if (writes) post(() -> {
+                if (sheet != null) return;
+                writes = false;
+                if (dock.writing()) dock.write();
+            });
         }
         cover();
         requestLayout();
@@ -171,6 +181,8 @@ final class Root extends ViewGroup implements Part {
 
     /** Where the keyboard or the screen reader stood before the sheet. */
     private View focused;
+    /** The keyboard went away for a sheet and comes back after it. */
+    private boolean writes;
 
     /** The card of the last used tabs. Null takes it away. */
     void quick(Quick q) {
@@ -196,11 +208,20 @@ final class Root extends ViewGroup implements Part {
             quick.track(e);
             return true;
         }
-        return super.dispatchTouchEvent(e);
+        finger = screen == null || sheet != null ? -1 : e.getY();
+        try {
+            return super.dispatchTouchEvent(e);
+        } finally {
+            finger = -1;
+        }
     }
+
+    /** Where the finger is that the list just now does something for, or -1, and where it was for the message on show. */
+    private float finger = -1, under = -1;
 
     /** A message above the toolbar. Without an action the last two are null. */
     void note(String text, String action, Runnable act) {
+        if (note.getVisibility() != VISIBLE || under < 0) under = finger;
         note.show(text, action, act);
         requestLayout();
     }
@@ -307,7 +328,7 @@ final class Root extends ViewGroup implements Part {
     }
 
     private void alone() {
-        fold.open();
+        whole();
         at.alone = game || full != null;
         Window w = m.getWindow();
         if (at.alone) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -464,18 +485,29 @@ final class Root extends ViewGroup implements Part {
         else postDelayed(settle, 160);
     }
 
+    /** Stops the toolbar where it is. Not told to forget it first, the animation would take this for its end. */
     private void catchFold() {
-        if (folding != null) folding.cancel();
+        ValueAnimator a = folding;
         folding = null;
+        if (a != null) a.cancel();
+    }
+
+    /** The whole toolbar at once: another page, a screen or another window. */
+    private void whole() {
+        removeCallbacks(settle);
+        catchFold();
+        fold.open();
     }
 
     private void settle() {
-        float end = folds() ? fold.rest(stands) : 0;
+        float end = folds() ? fold.rest(stands, !m.pages.front().canScrollVertically(1)) : 0;
         if (end >= 0) foldTo(end);
     }
 
     /** The whole toolbar again. */
     void unfold() {
+        // The page may have been scrolling until just now, and then it has been decided for the thin one.
+        removeCallbacks(settle);
         foldTo(0);
     }
 
@@ -554,7 +586,12 @@ final class Root extends ViewGroup implements Part {
         }
         if (screen != null) {
             Screen s = screen;
-            if (!s.back() && screen == s) screen(null);
+            if (!s.back()) {
+                if (screen == s) screen(null);
+            } else if (screen == s && s.view() != null && s.view().getAlpha() < 1) {
+                // Only something in it has ended, and the gesture had already moved all of it.
+                s.view().animate().translationY(0).alpha(1).setDuration(m.look.still() ? 0 : 120).setInterpolator(Look.EASE);
+            }
             return true;
         }
         return false;
@@ -585,6 +622,7 @@ final class Root extends ViewGroup implements Part {
     void keyboard(View field, boolean show) {
         InputMethodManager k = m.getSystemService(InputMethodManager.class);
         if (show) {
+            away = false;
             field.requestFocus();
             // The window may not have the focus yet, just after a start.
             field.post(() -> {
@@ -695,12 +733,16 @@ final class Root extends ViewGroup implements Part {
     /** What decides the places may have changed. */
     void arrange() {
         boolean own = dock.writing(), row = screen != null && screen.strip() && !own, seen = screen != null && screen.view() == null;
-        boolean same = at.ours == own && at.strip == row && at.seen == seen && at.slim == fold.slim && at.leftHand == m.look.left && at.extra == dock.extra();
+        // The whole toolbar comes back behind a keyboard, but the page gets one new height and not two. WebView looks for the
+        // field that is written in only at the first, and then the keyboard is not there yet.
+        boolean slim = fold.slim || at.slim && keyboard > at.bottom + at.high, picks = dock.choosing();
+        boolean same = at.ours == own && at.strip == row && at.seen == seen && at.slim == slim && at.picks == picks && at.leftHand == m.look.left && at.extra == dock.extra();
         same &= lies == (m.lists.over().getVisibility() == VISIBLE);
         at.ours = own;
         at.strip = row;
         at.seen = seen;
-        at.slim = fold.slim;
+        at.slim = slim;
+        at.picks = picks;
         at.leftHand = m.look.left;
         at.extra = dock.extra();
         strip.setVisibility(row ? VISIBLE : GONE);
@@ -805,12 +847,17 @@ final class Root extends ViewGroup implements Part {
         }
         requestLayout();
         if (keyboard > 0 && fold.at > 0) unfold();
+        if (keyboard != before) arrange();
         // It is also gone for a moment when the phone is turned, and when something else lies over VYRE.
-        if (before > 0 && keyboard == 0 && screen != null && hasWindowFocus() && SystemClock.uptimeMillis() - turned > 1000) screen.keyboardClosed();
+        boolean put = before > 0 && keyboard == 0 && hasWindowFocus() && SystemClock.uptimeMillis() - turned > 1000;
+        if (keyboard > 0 || put) away = put;
+        if (put && screen != null && sheet == null) screen.keyboardClosed();
         return out.build();
     }
 
     private long turned = -10_000;
+    /** The user has put the keyboard away. */
+    private boolean away;
 
     /** The window is about to get another size, or the phone another text size. */
     void turning() {
@@ -820,7 +867,7 @@ final class Root extends ViewGroup implements Part {
     @Override public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
         // Back from somewhere else in the middle of a word.
-        if (has && dock.writing() && sheet == null && keyboard == 0) dock.write();
+        if (has && dock.writing() && sheet == null && keyboard == 0 && !away) dock.write();
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
@@ -829,7 +876,7 @@ final class Root extends ViewGroup implements Part {
         boolean low = at.low, wide = at.wide;
         at.work();
         if (oldW == 0 && low == at.low && wide == at.wide) return;
-        fold.open();
+        whole();
         post(() -> {
             if (screen == null) dock.page();
             else screen.dock(dock);
@@ -862,6 +909,8 @@ final class Root extends ViewGroup implements Part {
         note.measure(MeasureSpec.makeMeasureSpec(at.note.w(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(at.note.h(), MeasureSpec.AT_MOST));
         // In full screen it is at the top, under the button if there is one, as films have theirs at the bottom.
         int y = full != null ? at.note.t + m.look.dp(leave == null ? 16 : 72) : at.note.b - note.getMeasuredHeight();
+        // Over the finger it would take the next touch at the same place, and that one is for the next row.
+        if (full == null && under > y - m.look.dp(8) && under < at.note.b) y = Math.max(at.note.t, Math.round(under) - m.look.dp(36) - note.getMeasuredHeight());
         note.layout(at.note.l, y, at.note.r, y + note.getMeasuredHeight());
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);

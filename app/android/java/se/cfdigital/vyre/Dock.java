@@ -62,14 +62,17 @@ final class Dock extends ViewGroup {
     /** The overview: the pill is its search, and the tabs button leads back. */
     void tabs(String hint, Runnable search) {
         row.page(true);
-        row.pill.hint(hint);
+        row.pill.search(hint);
         row.doPill = search;
         row.change(TABS);
     }
 
-    /** A field on the keyboard with everything in it chosen. Asked for again by the same one, it keeps what is written. */
+    /**
+     * A field on the keyboard with everything in it chosen. Asked for again by the same one, it keeps what
+     * is written. After a selection it also comes back without the keyboard, as the matches are being read.
+     */
     void field(String text, String hint, Typed to) {
-        boolean same = row.to == to && writing();
+        boolean same = row.to == to && (writing() || choosing());
         row.field(text, hint, to, same);
         boolean find = m.root.screen() != null && m.root.screen().view() == null;
         if (find && !same) found("", null, null);
@@ -118,6 +121,11 @@ final class Dock extends ViewGroup {
     /** Something is being written in the field. */
     boolean writing() {
         return shape == FIELD || shape == FOUND;
+    }
+
+    /** Tabs are being chosen. */
+    boolean choosing() {
+        return shape == CHOSEN;
     }
 
     /** What the toolbar needs above its row, in pixels: with large text find says there how many there are. */
@@ -264,8 +272,9 @@ final class Dock extends ViewGroup {
             forward.named(m.core.say("Framåt"));
             forward.able(!over && Main.is(t, "forward"));
             plus.set(R.drawable.i_plus, m.look.text);
-            plus.named(m.core.say("Ny flik"));
-            Spoken.as(plus, "android.widget.Button").action(m.core.say("Ny privat flik"), () -> m.lists.newTab(true));
+            plus.named(m.core.say(m.look.secret ? "Ny privat flik" : "Ny flik"));
+            Spoken s = Spoken.as(plus, "android.widget.Button");
+            if (!m.look.secret) s.action(m.core.say("Ny privat flik"), () -> m.lists.newTab(true));
             tabs.show(t, over);
             more.set(R.drawable.i_more, m.look.text);
             more.named(m.core.say("Meny"));
@@ -326,7 +335,7 @@ final class Dock extends ViewGroup {
             title.setTextColor(m.look.text);
             title.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_NONE);
             doPill = search;
-            if (search != null) pill.hint(name);
+            if (search != null) pill.search(name);
         }
 
         void chosen(String text, String close, Runnable away, Runnable share, Runnable shutThem, Runnable options) {
@@ -579,6 +588,12 @@ final class Dock extends ViewGroup {
             invalidate();
         }
 
+        /** A search in a list. What belongs to the page does not belong to it. */
+        void search(String s) {
+            Spoken.as(this, "android.widget.Button");
+            hint(s);
+        }
+
         void hint(String s) {
             text = said = s;
             state = "start";
@@ -654,7 +669,7 @@ final class Dock extends ViewGroup {
     private TextPaint pen(float size, int color, boolean strong) {
         TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         p.setTextSize(m.look.barSp(size));
-        p.setTypeface(Typeface.create(strong ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        p.setTypeface(m.look.font(strong ? "sans-serif-medium" : "sans-serif"));
         p.setColor(color);
         return p;
     }

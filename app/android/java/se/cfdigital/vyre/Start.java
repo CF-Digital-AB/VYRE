@@ -196,7 +196,7 @@ final class Start extends ViewGroup {
             beside(k.step == 0 || cardWide >= k.dp(440));
             card.measure(exactly(cardWide), most(h - m.root.at.top - k.dp(20)));
         }
-        int columns = Grid.columns(k, at.low);
+        int inside = Math.min(w - k.dp(32), k.dp(at.low ? 720 : 480)), columns = Grid.columns(k, at.low, inside);
         at.dp = getResources().getDisplayMetrics().density;
         int whole = w + m.root.at.left + m.root.at.right;
         at.w = whole;
@@ -220,7 +220,7 @@ final class Start extends ViewGroup {
         lake.set(at);
         clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, at.big * at.dp);
         none.setTextColor(at.low ? k.muted : ink());
-        grid.measure(exactly(Math.min(w - k.dp(32), k.dp(at.low ? 720 : 480))), MeasureSpec.UNSPECIFIED);
+        grid.measure(exactly(inside), MeasureSpec.UNSPECIFIED);
         for (View v : new View[] {clock, date}) v.measure(most(w - k.dp(16)), MeasureSpec.UNSPECIFIED);
         none.measure(most(Math.min(w - k.dp(40), k.dp(480))), MeasureSpec.UNSPECIFIED);
         words.measure(most(Math.min(w - k.dp(40), k.dp(320))), MeasureSpec.UNSPECIFIED);

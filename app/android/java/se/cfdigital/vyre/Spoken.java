@@ -25,6 +25,11 @@ final class Spoken extends View.AccessibilityDelegate {
         return s;
     }
 
+    /** The extra actions, for the tests. */
+    List<String> names() {
+        return names;
+    }
+
     /** A switch, or one of several choices. */
     Spoken checked(boolean on) {
         checked = on;

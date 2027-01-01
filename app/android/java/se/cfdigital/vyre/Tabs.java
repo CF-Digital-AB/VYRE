@@ -62,7 +62,10 @@ final class Tabs extends Screen implements Owner, Strip.Taps, Typed {
     }
 
     @Override String name() {
-        return m.core.say("Flikar, %1 öppna", m.tab.getOrDefault("count", ""));
+        // The list's own number. The one in Main.tab is for the kind of tab that is on show.
+        String n = all.isEmpty() ? "0" : all.get(0)[1];
+        if (!secret) return m.core.say("Flikar, %1 öppna", n);
+        return n.equals("0") ? m.core.say("Inga privata flikar") : n.equals("1") ? m.core.say("1 privat flik") : m.core.say("%1 privata flikar", n);
     }
 
     @Override boolean strip() {
@@ -696,6 +699,7 @@ final class Tabs extends Screen implements Owner, Strip.Taps, Typed {
         picked.clear();
         secret = !secret;
         build(false);
+        rows.setAccessibilityPaneTitle(name());
         int i = current();
         rows.hold(i < 0 ? items.size() - 1 : i, i < 0 ? 1 : .62f);
         m.draw("bar");

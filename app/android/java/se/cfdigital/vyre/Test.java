@@ -2,6 +2,7 @@ package se.cfdigital.vyre;
 
 import android.content.pm.ApplicationInfo;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -9,6 +10,7 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.TextView;
+import android.window.BackEvent;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -23,8 +25,10 @@ import java.nio.file.StandardCopyOption;
  * APK has neither.
  *
  * order.txt: lines for the core. The file is taken away when they have been carried out.
+ * "~back" and a part is instead a gesture of Back that is let go when it has come so far, which adb has no finger for.
  * state.txt: the views tab, app and tabs, after every change.
- * lage.txt: what can be touched or read, each with left, top, right, bottom, kind and name.
+ * lage.txt: what can be touched or read, each with left, top, right, bottom, kind and name. Before the
+ * name also what a screen reader offers ("+Next tab"), and what it says of a whole screen ("=Tabs, 3 open").
  */
 final class Test {
     private final Main m;
@@ -60,7 +64,8 @@ final class Test {
             File order = new File(folder, "order.txt");
             if (order.exists()) {
                 String[] lines = new String(Files.readAllBytes(order.toPath()), StandardCharsets.UTF_8).split("\n");
-                m.core.turn(lines);
+                if (lines[0].startsWith("~back ")) back(Float.parseFloat(lines[0].substring(6).trim()));
+                else m.core.turn(lines);
                 changed = true;
                 Files.delete(order.toPath());
             }
@@ -74,16 +79,27 @@ final class Test {
         }
     }
 
+    private void back(float part) {
+        if (Build.VERSION.SDK_INT < 34) return;
+        Backs b = new Backs(m);
+        b.onBackProgressed(new BackEvent(0, 0, part, BackEvent.EDGE_LEFT));
+        b.onBackInvoked();
+    }
+
     /** What a screen reader cannot reach lies under something else. */
     private void walk(View v, StringBuilder out) {
         if (v.getVisibility() != View.VISIBLE || v.getImportantForAccessibility() == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) return;
         CharSequence name = v.getContentDescription() != null ? v.getContentDescription() : v instanceof TextView ? ((TextView) v).getText() : "";
         if (name.length() == 0 && v instanceof TextView && ((TextView) v).getHint() != null) name = ((TextView) v).getHint();
         Rect r = new Rect();
-        if ((name.length() > 0 || v.isClickable() || v instanceof Web) && v.getGlobalVisibleRect(r))
+        CharSequence pane = v.getAccessibilityPaneTitle();
+        if ((name.length() > 0 || v.isClickable() || v instanceof Web || pane != null) && v.getGlobalVisibleRect(r)) {
+            StringBuilder more = new StringBuilder(pane == null ? "" : " =" + pane);
+            if (v.getAccessibilityDelegate() instanceof Spoken) for (String s : ((Spoken) v.getAccessibilityDelegate()).names()) more.append(" +").append(s);
             out.append(r.left).append(' ').append(r.top).append(' ').append(r.right).append(' ').append(r.bottom).append(' ')
-                    .append(v.isClickable() ? "tap" : "text").append(' ').append(v.getClass().getSimpleName()).append('\t')
+                    .append(v.isClickable() ? "tap" : "text").append(' ').append(v.getClass().getSimpleName()).append(more).append('\t')
                     .append(name.toString().replace('\n', ' ')).append('\n');
+        }
         // Buttons that are drawn in a view are there for a screen reader, with numbers from 1.
         AccessibilityNodeProvider drawn = v instanceof Web ? null : v.getAccessibilityNodeProvider();
         for (int i = 1; drawn != null; i++) {

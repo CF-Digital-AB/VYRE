@@ -3,7 +3,6 @@ package se.cfdigital.vyre;
 import android.annotation.SuppressLint;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -221,7 +220,7 @@ final class Strip extends ViewGroup {
             this.icon = icon;
             this.color = color;
             pen.setTextSize(m.look.barSp(14));
-            pen.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            pen.setTypeface(m.look.font("sans-serif-medium"));
             pen.setColor(m.look.text);
             setContentDescription(name);
             setDefaultFocusHighlightEnabled(false);

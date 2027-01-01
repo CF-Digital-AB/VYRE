@@ -5,8 +5,10 @@ import android.graphics.Paint;
 import android.text.TextPaint;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -57,12 +59,12 @@ final class Menu {
         Map<String, String> t = m.tab;
         String id = t.get("id"), state = t.getOrDefault("state", "start"), url = t.getOrDefault("url", "");
         boolean site = !url.isEmpty(), page = m.pages.front() != null && (state.equals("safe") || state.equals("plain"));
-        boolean marked = Main.is(t, "marked"), low = m.root.at.low;
-        sheet.wide(low ? 600 : 480);
+        boolean marked = Main.is(t, "marked");
+        sheet.wide(480, 640);
         memory(t);
         sheet.line();
 
-        List<View> grid = new ArrayList<>();
+        Cells grid = new Cells();
         grid.add(cell(R.drawable.i_settings, m.core.say("Inställningar"), true, null, () -> m.lists.open("setup")));
         grid.add(cell(R.drawable.i_download, m.core.say("Nedladdningar"), true, null, () -> m.lists.open("loads")));
         grid.add(cell(R.drawable.i_history, m.core.say("Historik"), true, null, () -> m.lists.open("past")));
@@ -71,22 +73,11 @@ final class Menu {
         grid.add(cell(R.drawable.i_game, m.core.say("Spelläge"), page, Main.is(t, "game"), () -> m.core.turn(Core.line("game", id, 1))));
         boolean desktop = Main.is(t, "desktop");
         grid.add(cell(R.drawable.i_desktop, m.core.say("Datorversion av sidan"), site || page, desktop, () -> m.core.turn(Core.line("desktop", id, desktop ? 0 : 1))));
-        View secret = cell(R.drawable.i_private, m.core.say("Ny privat flik"), true, null, () -> m.lists.newTab(true));
+        Line secret = cell(R.drawable.i_private, m.core.say("Ny privat flik"), true, null, () -> m.lists.newTab(true));
         // It says why when it is touched, so it is not dead, only faint.
         if (!m.pages.canBePrivate()) secret.setAlpha(.38f);
         grid.add(secret);
-        int columns = m.look.step > 0 ? low ? 2 : 1 : low ? 4 : 2;
-        LinearLayout box = new LinearLayout(m);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(m.look.dp(8), 0, m.look.dp(8), 0);
-        for (int i = 0; i < grid.size(); i += columns) {
-            LinearLayout row = new LinearLayout(m);
-            List<View> few = new ArrayList<>(grid.subList(i, Math.min(grid.size(), i + columns)));
-            if (m.look.left) Collections.reverse(few);
-            for (View v : few) row.addView(v, new LinearLayout.LayoutParams(0, -1, 1));
-            box.addView(row);
-        }
-        sheet.bare(box);
+        sheet.bare(grid);
 
         List<View> tiles = new ArrayList<>();
         tiles.add(new Tile(R.drawable.i_forward, m.core.say("Framåt"), Main.is(t, "forward"), () -> m.core.turn(Core.line("forward", id))));
@@ -134,8 +125,8 @@ final class Menu {
 
     /** `on` is null for what is not a switch. */
     private Line cell(int icon, String name, boolean able, Boolean on, Runnable run) {
-        Line v = new Line(m, name, null).icon(icon, m.look.text).begin(12, 52);
-        v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), m.look.dp(m.root.at.low ? 0 : 8), v.getPaddingBottom());
+        Line v = new Line(m, name, null).icon(icon, m.look.text).begin(12, 46);
+        v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), m.look.dp(4), v.getPaddingBottom());
         if (on != null && on) v.end(sheet.new Mark(R.drawable.i_check, m.look.accent), m.look.dp(24), 8);
         v.act(() -> {
             sheet.close();
@@ -146,6 +137,67 @@ final class Menu {
         v.setEnabled(able);
         v.setAlpha(able ? 1 : .38f);
         return v;
+    }
+
+    /**
+     * The grid between the two: four beside each other in a window that is low and wide, otherwise two,
+     * and half as many with large text. Never so many that a word has to be broken.
+     */
+    @android.annotation.SuppressLint("ViewConstructor")
+    private final class Cells extends ViewGroup {
+        private int columns;
+
+        Cells() {
+            super(Menu.this.m);
+            setPadding(m.look.dp(8), 0, m.look.dp(8), 0);
+        }
+
+        void add(Line v) {
+            addView(v);
+        }
+
+        private float longest() {
+            float most = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                Line v = (Line) getChildAt(i);
+                // A mark after the words.
+                float beside = v.getPaddingLeft() + v.getPaddingRight() + (v.getChildCount() > 1 ? v.getChildAt(1).getLayoutParams().width : 0);
+                // Not by spaces: Chinese has none, and may be broken anywhere.
+                String s = v.text.getText().toString();
+                BreakIterator parts = BreakIterator.getLineInstance();
+                parts.setText(s);
+                for (int from = 0, to = parts.next(); to >= 0; from = to, to = parts.next())
+                    most = Math.max(most, beside + (float) Math.ceil(v.text.getPaint().measureText(s.substring(from, to).trim())));
+            }
+            return most;
+        }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws), inside = w - getPaddingLeft() - getPaddingRight(), all = 0;
+            columns = m.root.at.low && inside >= m.look.dp(540) ? 4 : 2;
+            if (m.look.step > 0) columns /= 2;
+            while (columns > 1 && longest() > inside / columns) columns /= 2;
+            for (int i = 0; i < getChildCount(); i += columns) {
+                int high = 0, wide = MeasureSpec.makeMeasureSpec(inside / columns, MeasureSpec.EXACTLY);
+                for (int j = i; j < Math.min(i + columns, getChildCount()); j++) {
+                    getChildAt(j).measure(wide, MeasureSpec.UNSPECIFIED);
+                    high = Math.max(high, getChildAt(j).getMeasuredHeight());
+                }
+                for (int j = i; j < Math.min(i + columns, getChildCount()); j++) getChildAt(j).measure(wide, MeasureSpec.makeMeasureSpec(high, MeasureSpec.EXACTLY));
+                all += high;
+            }
+            setMeasuredDimension(w, all);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int y = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                int n = i % columns, x = getPaddingLeft() + (m.look.left ? columns - 1 - n : n) * v.getMeasuredWidth();
+                v.layout(x, y, x + v.getMeasuredWidth(), y + v.getMeasuredHeight());
+                if (n == columns - 1) y += v.getMeasuredHeight();
+            }
+        }
     }
 
     /** One of the five that are used most: an icon over a word. */

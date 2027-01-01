@@ -39,8 +39,8 @@ final class Places {
     boolean seen;
     /** The toolbar is folded, or about to be, and the page has the room it leaves. */
     boolean slim;
-    /** The row of folders is there. */
-    boolean strip;
+    /** The row of folders is there, and tabs are chosen that it can move. */
+    boolean strip, picks;
     /** Only the page: game mode and full-screen video. */
     boolean alone;
     boolean leftHand;
@@ -94,9 +94,11 @@ final class Places {
 
         int gap = px(8), message = Math.min(inside - 2 * gap, px(560));
         x = left + (inside - message) / 2;
-        int edge = alone ? h - bottom : above;
-        note.set(x, top, x + message, edge - gap);
-        sheet.set(left, top + px(56), w - right, h);
+        // Over the row of folders and not over the lowest tab, which is the one that is closed next.
+        int edge = alone ? h - bottom : picks ? above : bar;
+        note.set(x, top, x + message, edge - (strip && !picks ? px(2) : gap));
+        // A low window has no room to give away, and there the space beside or above a sheet is still enough to close it.
+        sheet.set(left, top + px(low ? 16 : 56), w - right, h);
     }
 
     /** The left edge of something `width` wide that is kept at the thumb's side, and in the middle where nothing is near. */

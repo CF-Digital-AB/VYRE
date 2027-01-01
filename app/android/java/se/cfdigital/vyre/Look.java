@@ -185,9 +185,17 @@ final class Look {
     Paint pen(int style, int color) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTextSize(sp(SIZE[style]));
-        p.setTypeface(Typeface.create(FAMILY[style], Typeface.NORMAL));
+        p.setTypeface(font(FAMILY[style]));
         p.setColor(color);
         return p;
+    }
+
+    /** Android makes its own text views bolder for whoever has asked for bold text, but not what is drawn with a pen. */
+    Typeface font(String family) {
+        Typeface t = Typeface.create(family, Typeface.NORMAL);
+        int more = Build.VERSION.SDK_INT >= 31 ? m.getResources().getConfiguration().fontWeightAdjustment : 0;
+        if (more == 0 || more == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) return t;
+        return Typeface.create(t, Math.max(1, Math.min(1000, t.getWeight() + more)), false);
     }
 
     GradientDrawable shape(int color, float radius) {

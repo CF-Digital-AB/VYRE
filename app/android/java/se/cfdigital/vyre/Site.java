@@ -14,7 +14,8 @@ final class Site {
         if (url.isEmpty() && m.pages.front() != null && (safe || "plain".equals(m.tab.get("state")))) url = m.pages.front().address();
         String site = Names.server(url), host = Names.host(url);
         if (site.isEmpty()) return;
-        Sheet s = new Sheet(m, site).title(site);
+        // Whose it is comes first, whatever fits.
+        Sheet s = new Sheet(m, site).title(site).read();
         if (safe) s.row(R.drawable.i_lock, m.core.say("Säker anslutning"), m.core.say("Bara %1 kan läsa det du skickar", site), null);
         else if ("plain".equals(m.tab.get("state"))) s.row(R.drawable.i_warn, m.core.say("Anslutningen är inte säker"), m.core.say("Andra på nätverket kan läsa det du skickar. Skriv inga lösenord här."), null);
         for (String[] p : m.core.rows("may", site)) {

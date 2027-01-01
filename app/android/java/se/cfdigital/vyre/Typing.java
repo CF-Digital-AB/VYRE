@@ -5,7 +5,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +14,7 @@ final class Typing extends Screen implements Typed, Owner {
     private final String text, tab;
     private final FrameLayout all;
     private final Rows rows;
-    private final ScrollView quiet;
+    private final Foot quiet;
     private final TextView count;
     private Grid grid;
     private boolean used;
@@ -29,9 +28,8 @@ final class Typing extends Screen implements Typed, Owner {
         rows.reverse();
         rows.outside(() -> m.root.screen(null));
         rows.setVisibility(View.GONE);
-        quiet = new ScrollView(m);
+        quiet = new Foot(m);
         quiet.setFillViewport(true);
-        quiet.setVerticalScrollBarEnabled(false);
         // Only heard: how many suggestions there are.
         count = new TextView(m);
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -72,8 +70,9 @@ final class Typing extends Screen implements Typed, Owner {
         for (String[] p : m.core.rows("start")) if (p[0].equals("mark") && p.length > 4) marks.add(p);
         grid = new Grid(m, this::leave);
         boolean low = m.root.at.low;
-        grid.show(marks, k.text, Grid.columns(k, low), low ? 1 : 2);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.min(m.root.at.screen.w() - k.dp(32), k.dp(low ? 720 : 480)), -2);
+        int inside = Math.min(m.root.at.screen.w() - k.dp(32), k.dp(low ? 720 : 480));
+        grid.show(marks, k.text, Grid.columns(k, low, inside), low ? 1 : 2);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(inside, -2);
         p.setMargins(0, k.dp(8), 0, k.dp(8));
         list.addView(grid, p);
         if (Clip.hasLink(m)) {
@@ -195,7 +194,7 @@ final class Typing extends Screen implements Typed, Owner {
 
     /** Not when something else has the keyboard, as a sheet over this. */
     @Override void keyboardClosed() {
-        if (m.root.sheet() == null) m.root.screen(null);
+        m.root.screen(null);
     }
 
     /** A new tab that was opened for this and never used goes again. */

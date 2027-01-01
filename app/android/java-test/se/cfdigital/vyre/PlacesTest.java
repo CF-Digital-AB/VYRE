@@ -38,7 +38,12 @@ final class PlacesTest {
         p.slim = false;
         p.strip = true;
         p.work();
-        is(p.folders.t == 790 && p.folders.b == 838 && p.screen.b == 790 && p.note.b == 782, "row of folders");
+        is(p.folders.t == 790 && p.folders.b == 838 && p.screen.b == 790, "row of folders");
+        // A message is at least 52 high, and the lowest tab has its cross in the middle of 64.
+        is(p.note.b == 836 && p.note.b - 52 > p.screen.b - 16, "a message leaves the lowest tab alone");
+        p.picks = true;
+        p.work();
+        is(p.note.b == 782, "and the folders that chosen tabs can be moved to");
     }
 
     /** The owner's phone: three buttons, and a camera in the status bar. */
@@ -91,7 +96,7 @@ final class PlacesTest {
     /** No window gives a rectangle that is turned inside out, and what stands over the toolbar never reaches into it. */
     private static void every() {
         for (int w = 200; w <= 1400; w += 60) for (int h = 200; h <= 1400; h += 60) for (int keyboard = 0; keyboard <= 420; keyboard += 140)
-            for (int f = 0; f < 128; f++) {
+            for (int f = 0; f < 256; f++) {
                 Places p = new Places();
                 p.dp = 1 + (f & 3) * .75f;
                 p.w = p.px(w);
@@ -103,9 +108,10 @@ final class PlacesTest {
                 p.slim = (f & 16) != 0;
                 p.strip = (f & 32) != 0;
                 p.shorten = (f & 64) != 0;
+                p.picks = (f & 128) != 0;
                 p.work();
                 for (Places.Box b : new Places.Box[] {p.page, p.over, p.status, p.folders, p.screen, p.dock, p.row, p.note, p.sheet}) is(b.w() >= 0 && b.h() >= 0, "turned");
-                is(p.screen.b <= Math.max(p.screen.t, p.folders.t) && p.note.b <= Math.max(p.note.t, p.folders.t), "over the toolbar");
+                is(p.screen.b <= Math.max(p.screen.t, p.folders.t) && p.note.b <= Math.max(p.note.t, p.picks ? p.folders.t : p.dock.t), "over the toolbar");
                 is(p.fold > 0 && p.listLeft >= 0 && p.listRight <= p.screen.w(), "rows");
             }
     }
@@ -134,11 +140,11 @@ final class PlacesTest {
         is(f.at == 0, "14 dp are not enough");
         scroll(f, y, 424, 5, now);
         is(Math.abs(f.at - 8 / 32f) < .01f && f.slim && resizes == 1, "after 16 it follows the finger, " + f.at);
-        is(f.rest(y[0]) == -1, "it waits for the finger");
+        is(f.rest(y[0], false) == -1, "it waits for the finger");
         scroll(f, y, 600, 9, now);
         is(f.at == 1, "folded");
         f.finger(false);
-        is(f.rest(y[0]) == 1 && !f.rested(1), "it stays folded");
+        is(f.rest(y[0], false) == 1 && !f.rested(1), "it stays folded");
         for (int n = 0; n < 10; n++) {
             resizes = 0;
             now[0] += 1000;
@@ -148,7 +154,7 @@ final class PlacesTest {
             scroll(f, y, y[0] - 60, 5, now);
             is(f.at == 0 && f.slim, "whole again, and the page waits");
             f.finger(false);
-            if (f.rest(y[0]) == 0 && f.rested(0)) resizes++;
+            if (f.rest(y[0], false) == 0 && f.rested(0)) resizes++;
             is(resizes == 1 && !f.slim, "one new height on the way out");
             scroll(f, y, y[0] + 32, 32, now);
             is(f.at == 0, "what the page does by itself afterwards does not count");
@@ -161,7 +167,7 @@ final class PlacesTest {
         f.finger(true);
         scroll(f, y, 0, 3, now);
         f.finger(false);
-        is(f.at == 0 && f.rest(0) == 0, "whole at the top");
+        is(f.at == 0 && f.rest(0, false) == 0, "whole at the top");
 
         // At the end of the page the room it gets pushes it back up.
         f = new Fold();
@@ -173,8 +179,11 @@ final class PlacesTest {
         float before = f.at;
         f.scrolled(990, -30, 32, 1, now[0] + 40);
         is(f.at == before, "the push does not unfold it");
+        f.finger(false);
+        is(before < .5f && f.rest(990, false) == 0 && f.rest(990, true) == 1, "and there it folds all the way, or it would cover the last line");
+        is(f.rest(0, true) == 0, "but not on a page that is no longer than the window");
         f.open();
-        is(f.at == 0 && !f.slim, "another page");
+        is(f.at == 0 && !f.slim && f.rest(990, true) == 0, "another page");
     }
 
     public static void main(String[] args) {
