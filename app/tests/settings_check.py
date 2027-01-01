@@ -9,6 +9,7 @@ def ok(name, v, note=''):
     print(f'{"ok   " if v else "FEL  "}{name} {note}', flush=True)
     if v: good += 1
     else: bad += 1
+def kept(key, value): return until(lambda: saved().get(key) == value, 5)  # det skrivs strax efter klicket
 def saved():
     try: return dict(l.split('=', 1) for l in open(os.path.join(folder, 'installningar.txt'), encoding='utf-8').read().split('\n') if '=' in l)
     except OSError: return {}
@@ -42,12 +43,12 @@ if part == 'sida':
     ok('en gammal fil med Google får Qwant', value(v, 'sök') == 'qwant'); ok('fem sökmotorer i rätt ordning', [k[1] for k in r if k[0] == 'sök'] == ['qwant', 'duckduckgo', 'google', 'bing', 'yahoo'])
     v.shot(shots + r'\installningar.png')
     for key, val in (('sök', 'duckduckgo'), ('sök', 'google'), ('minne', 'generös'), ('återställ', 'av'), ('klocka', 'av'), ('favoriter', 'av'), ('formulär', 'av'), ('tema', 'mörkt'), ('flikar', 'två'), ('flikar', 'vänster')):
-        pick(v, key, val); ok(f'{key} = {val} sparas', saved().get(key) == val)
-    pick(v, 'sajt', 'exempel.se'); ok('Shield slås på igen för en webbplats', saved()['pausade'] == '' and not any(k[0] == 'sajt' for k in rows(v)))
-    pick(v, 'shield', 'av'); ok('Shield av', saved()['shield'] == 'av'); pick(v, 'shield', 'på'); ok('Shield på', saved()['shield'] == 'på')
+        pick(v, key, val); ok(f'{key} = {val} sparas', kept(key, val))
+    pick(v, 'sajt', 'exempel.se'); ok('Shield slås på igen för en webbplats', kept('pausade', '') and not any(k[0] == 'sajt' for k in rows(v)))
+    pick(v, 'shield', 'av'); ok('Shield av', kept('shield', 'av')); pick(v, 'shield', 'på'); ok('Shield på', kept('shield', 'på'))
     pick(v, 'tema', 'ljust'); pick(v, 'flikar', 'en'); v.key(0x24); top = rows(v)['sök', 'qwant'][2][1]; v.key(0x23); end = rows(v)['mapp', ''][2]; a = view(v)
     ok('End visar slutet', end[1] + end[3] <= a[1] + a[3]); v.key(0x24); ok('Home visar början', rows(v)['sök', 'qwant'][2][1] == top)
-    v.key(0x28); v.key(0x28); v.key(0x20); ok('piltangent och blanksteg väljer', saved()['sök'] == 'duckduckgo', saved()['sök'])
+    v.key(0x28); v.key(0x28); v.key(0x20); ok('piltangent och blanksteg väljer', kept('sök', 'duckduckgo'), saved()['sök'])
     for _ in range(9): v.key(0x28)
     v.shot(shots + r'\installningar-tangent.png'); v.key(0x0d)
     folder_file = os.path.join(folder, 'prov-mapp.txt'); to = os.path.join(folder, 'mina filer'); os.makedirs(to); open(folder_file, 'w', encoding='utf-8').write(to); pick(v, 'hämtningar', ''); ok('mappen för nedladdningar sparas', saved()['hämtningar'] == to)
@@ -59,7 +60,7 @@ if part == 'sida':
     pick(v, 'webbdata', ''); ok('kakorna rensas', until(lambda: page(port, '/ett').js('document.cookie') == '', 8))
     ok('stängs utan fel', v.close() == 0)
     v = start(); ok('kvar efter omstart', saved()['sök'] == 'duckduckgo' and saved()['klocka'] == 'av'); v.do('setup'); ok('valen visas igen', value(v, 'sök') == 'duckduckgo')
-    pick(v, 'webbdata', ''); ok('rensar även när ingen sida är öppen', until(lambda: any('about:blank' in x['url'] for x in json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json'))), 10)); v.close(); finish()
+    pick(v, 'webbdata', ''); ok('rensar även när ingen sida är öppen', until(lambda: any('about:blank' in x['url'] for x in pages(port)), 10)); v.close(); finish()
 
 if part == 'cfnote':
     v = start(); v.key(0x1b, v.edit()); time.sleep(.4); x, y, wide, high = v.places()['cfnote', 0]; pt = lambda dx: (y + high // 2) << 16 | (x + dx)
